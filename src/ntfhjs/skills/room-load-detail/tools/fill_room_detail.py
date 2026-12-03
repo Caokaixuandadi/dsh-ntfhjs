@@ -129,6 +129,13 @@ def flat(v, n: int = HOURS, default=0.0):
     return [float(default)] * n
 
 
+def shift_profile(arr, offset: int):
+    """把「8:00 起」的 24 个逐时系数整体平移 offset 小时（使用时段不从 8:00 开始时用）。"""
+    if not offset:
+        return list(arr)
+    return [arr[(i - offset) % HOURS] for i in range(HOURS)]
+
+
 # 附录 H 的逐时表（表H.0.2 t_wlc、表H.0.3 C_clc）列头是「时刻 1…24」，
 # 而明细的逐时列是「8:00 → 次日 7:00」。取表行时必须右旋 7 位，
 # 否则整条曲线错 7 小时（1.2.x 及以前就是这么错的：t_wlc 峰值出现在 21:00 而不是 14:00）。
@@ -176,19 +183,21 @@ def folded_hours(use_hours):
 
 
 def hours_text(hours) -> str:
-    """{8..17} → "08:00—18:00"；散点 → "08:00、10:00"。"""
-    hs = sorted(set(hours))
-    if not hs:
+    """{8..17} → "08:00—18:00"；跨 24 点的时段合成一段，如 "16:00—08:00"。"""
+    s = set(hours or ())
+    if not s:
         return "—"
-    runs, start, prev = [], hs[0], hs[0]
-    for h in hs[1:]:
-        if h == prev + 1:
-            prev = h
-            continue
-        runs.append((start, prev))
-        start = prev = h
-    runs.append((start, prev))
-    return "、".join(f"{a:02d}:00—{(b + 1) % 24:02d}:00" for a, b in runs)
+    order = [(8 + i) % HOURS for i in range(HOURS)]
+    runs, cur = [], []
+    for h in order:
+        if h in s:
+            cur.append(h)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    return "、".join(f"{r[0]:02d}:00—{(r[-1] + 1) % HOURS:02d}:00" for r in runs)
 
 
 def peak_hour_label(series) -> str:
@@ -362,7 +371,8 @@ def hourly_tables(param_db: dict, city: str, city_row: dict | None = None,
 
 # ---------------------------------------------------------------- 计算
 
-def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float | None = None) -> dict:
+def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float | None = None,
+                 use_hours=None) -> dict:
     """算 24 列各分项冷负荷 + 冬季热负荷，返回 series 与汇总。"""
     area = float(room.get("area") or 0)
     if area <= 0:
@@ -376,6 +386,22 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     rows: dict[str, dict] = {}  # 每块要写回模板的输入
 
     def z(): return [0.0] * HOURS
+
+    # 使用时段不是 8:00 起时，把房间给了的 8:00 起点逐时系数整体平移到实际起点
+    # （X / C_LQ 是「从开机到计算时刻的持续时间」的函数，起点一变就必须跟着移）
+    offset = 0
+    if use_hours:
+        first = next((h for h in ((8 + i) % HOURS for i in range(HOURS)) if h in use_hours), 8)
+        offset = (first - 8) % HOURS
+
+    def shift(arr):
+        if not offset:
+            return arr
+        return [arr[(i - offset) % HOURS] for i in range(HOURS)]
+
+    if offset:
+        warn(f"使用时段从 {(8 + offset) % HOURS:02d}:00 开始（不是 8:00），"
+             f"逐时系数已整体平移 {offset} h")
 
     # 2.1.1 外墙：CL = K·F·(t_wlq − tn)
     wall = env.get("wall") or []
@@ -473,14 +499,14 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     phi = float(pick(p, "phi", default=1.0))
     qs = float(pick(p, "qs", default=0))
     qq = float(pick(p, "qq", default=0))
-    clq = flat(pick(p, "clq", default="24h"), default=1.0)
+    clq = shift(flat(pick(p, "clq", default="24h"), default=1.0))
     people_s = [n * phi * (qs * clq[i] + qq) for i in range(HOURS)]
     series["人体"] = people_s
 
     # 3.2 照明（三选一）
     lt = room.get("light") or {}
     scheme = int(pick(lt, "scheme", default=1))
-    X = flat(pick(lt, "X", default="24h"), default=1.0)
+    X = shift(flat(pick(lt, "X", default="24h"), default=1.0))
     if scheme == 2:
         n1 = float(pick(lt, "n1", default=1.0)); N = float(pick(lt, "N", default=0))
         light_s = [1.2 * n1 * N * X[i] for i in range(HOURS)]
@@ -504,7 +530,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
         qs_equip = n1 * n2 * n3 * n4 * N if N else 0.0
         if N and pick(eq, "kind") == "motor":
             qs_equip = n1 * n2 * n3 * N / max(eta, 1e-6)
-    eX = flat(pick(eq, "X", default="24h"), default=1.0)
+    eX = shift(flat(pick(eq, "X", default="24h"), default=1.0))
     equip_s = [qs_equip * eX[i] for i in range(HOURS)]
     series["设备"] = equip_s
 
@@ -512,7 +538,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     fd = room.get("food") or {}
     fn = float(pick(fd, "n", default=0))
     fpp = float(pick(fd, "per_person", default=17.4))
-    fX = flat(pick(fd, "X", default="24h"), default=1.0)
+    fX = shift(flat(pick(fd, "X", default="24h"), default=1.0))
     food_s = [fn * fpp * fX[i] for i in range(HOURS)]
     series["食物"] = food_s
 
@@ -532,6 +558,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     idx = peak / area if area else 0.0
     return {
         "series": series, "peak": peak, "index_w_m2": idx,
+        "offset": offset,
         "g_fresh": L, "h_w": float(hw), "h_n": float(hn),
         "inner_const": inner_total,
         "winter": winter_calc(room, tn),
@@ -541,6 +568,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
             "city": room.get("city"),
             "approx_twlq": bool(room.get("_twlq_approx")),
             "approx_twlm": bool(room.get("_twlm_approx")),
+            "offset_h": offset,
         },
     }
 
@@ -705,13 +733,13 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     write_hourly(ws, rn, [float(pick(p, "n", default=0))] * HOURS)
     write_hourly(ws, rphi, [float(pick(p, "phi", default=1.0))] * HOURS)
     write_hourly(ws, rqs, [float(pick(p, "qs", default=0))] * HOURS)
-    write_hourly(ws, rclq, flat(pick(p, "clq", default="24h"), default=1.0))
+    write_hourly(ws, rclq, shift_profile(flat(pick(p, "clq", default="24h"), default=1.0), res.get("offset") or 0))
     write_hourly(ws, rqq, [float(pick(p, "qq", default=0))] * HOURS)
 
     # 3.2 照明
     lt = room.get("light") or {}
     scheme = int(pick(lt, "scheme", default=1))
-    X = flat(pick(lt, "X", default="24h"), default=1.0)
+    X = shift_profile(flat(pick(lt, "X", default="24h"), default=1.0), res.get("offset") or 0)
     if scheme == 1:
         rn1, rN, rX = R["light"][1]
         write_hourly(ws, rn1, [float(pick(lt, "n1", default=1.0))] * HOURS)
@@ -731,7 +759,7 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
 
     # 3.3 设备
     eq = room.get("equip") or {}
-    eX = flat(pick(eq, "X", default="24h"), default=1.0)
+    eX = shift_profile(flat(pick(eq, "X", default="24h"), default=1.0), res.get("offset") or 0)
     q_f = pick(eq, "q_f")
     if q_f not in (None, 0):
         ws.cell(row=129, column=2).value = area          # 3.3.3 F 空调区面积
@@ -748,7 +776,7 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     rf_n, rf_pp, rf_x = R["food"]
     write_hourly(ws, rf_n, [float(pick(fd, "n", default=0))] * HOURS)
     write_hourly(ws, rf_pp, [float(pick(fd, "per_person", default=17.4))] * HOURS)
-    write_hourly(ws, rf_x, flat(pick(fd, "X", default="24h"), default=1.0))
+    write_hourly(ws, rf_x, shift_profile(flat(pick(fd, "X", default="24h"), default=1.0), res.get("offset") or 0))
 
     # 四、新风
     ws[R["fresh_L"]].value = res["g_fresh"]
@@ -809,7 +837,8 @@ def fill_heat(ws, room: dict, res: dict, cfg: dict) -> None:
 # ---------------------------------------------------------------- 主流程
 
 def fill_one(room: dict, cfg: dict) -> dict:
-    res = compute_room(room, cfg["cp"], cfg["ht"], cfg["param_db"], cfg.get("t_ground"))
+    res = compute_room(room, cfg["cp"], cfg["ht"], cfg["param_db"], cfg.get("t_ground"),
+                       use_hours=cfg.get("use_hours"))
     tpl = Path(cfg["template"])
     out = Path(cfg["out"])
     out.mkdir(parents=True, exist_ok=True)

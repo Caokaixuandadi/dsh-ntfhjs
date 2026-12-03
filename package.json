@@ -1,6 +1,6 @@
-﻿{
+{
   "name": "dsh-ntfhjs",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "description": "暖通负荷计算：从 CAD 图纸框选空调房间、按围护类型染色、按 GB50736 算围护与室内热源逐时负荷，出房间明细表与工程计算书。",
   "exports": {

@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.3.0'
+const VERSION = '1.4.0'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [
@@ -54,7 +54,7 @@ const DATA_ITEMS = [
   { kind: '国标', key: '实用供热空调设计手册_第二版_陆耀庆.pdf', label: '陆耀庆手册' },
   { kind: '国标', key: 'GB50189-2015_公共建筑节能设计标准.pdf', label: 'GB50189' },
   { kind: '模板', key: '围护结构参数录入表_v4.xlsx', label: '围护结构参数录入表' },
-  { kind: '模板', key: '室内热源参数表_v16.xlsx', label: '室内热源参数表' },
+  { kind: '模板', key: '室内热源参数表_v17.xlsx', label: '室内热源参数表' },
   { kind: '模板', key: '工程计算书模板.xlsx', label: '工程计算书模板' },
   { kind: '_data', key: '城市气象库.json', label: '城市气象库.json' },
   { kind: '_data', key: '规范参数库.json', label: '规范参数库.json' },
@@ -68,6 +68,7 @@ const DATA_ITEMS = [
 const STALE_TEMPLATES = [
   { key: '房间负荷计算明细_模板_v4.xlsx', why: '旧版式，比 v5 少 2 行' },
   { key: '室内热源参数表_v15.xlsx', why: '旧版式，最左边没有 A/B 房间名称与备注列' },
+  { key: '室内热源参数表_v16.xlsx', why: '旧版式，缺少 F 列「使用时段备注」（使用时段不是 5–8 小时默认窗口时算不准）' },
 ]
 
 // ---------------------------------------------------------------- 小工具
