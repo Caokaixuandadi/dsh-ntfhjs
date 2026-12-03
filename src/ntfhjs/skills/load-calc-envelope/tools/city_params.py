@@ -142,12 +142,53 @@ def fit_line(xs, ys):
 
 # ------------------------------------------------------------------ 查附录 H
 
+def as_list(value) -> list:
+    """兼容「、」分隔的字符串与列表两种写法。"""
+    if isinstance(value, (list, tuple, set)):
+        return [str(x).strip() for x in value if str(x).strip()]
+    if isinstance(value, str):
+        out = []
+        for part in value.replace("，", "、").replace(",", "、").split("、"):
+            part = part.strip()
+            if part:
+                out.append(part)
+        return out
+    return []
+
+
+def province_index(city_db: dict) -> dict:
+    """省/自治区 → 该省在气象库里的城市名集合（用于「同省代表城市」回退）。"""
+    idx: dict = {}
+    for key, row in (city_db.get("cities") or {}).items():
+        prov = str(row.get("province") or "")
+        if not prov:
+            continue
+        idx.setdefault(prov, set()).add(str(row.get("name") or key.split("|")[-1]))
+    return idx
+
+
+def same_province_group(rule: dict, idx: dict, city_row: dict):
+    """表H.0.3 注没列本城市时，看同省有没有被列进去的城市。"""
+    prov = str((city_row or {}).get("province") or "")
+    if not prov:
+        return None
+    same = idx.get(prov) or set()
+    for group, members in rule.items():
+        hit = [m for m in as_list(members) if m in same]
+        if hit:
+            return group, f"表H.0.3 注未列本城市，按同省「{hit[0]}」归到「{group}」适用范围", "B"
+    return None
+
+
 def cclc_group(param_db: dict, city_row: dict, name: str):
     rule = (((param_db.get("hourlyTables") or {}).get("solar_clc") or {})
             .get("适用城市规则") or {})
     for group, members in rule.items():
-        if name == group or name in members:
+        if name == group or name in as_list(members):
             return group, f"表H.0.3 注已列入「{group}」适用范围", "A"
+    got = same_province_group(rule, (city_row or {}).get("_prov_names") or {}, city_row)
+    if got:
+        return got
     zone = str((city_row or {}).get("thermal_zone") or "")
     for key, group in ZONE_TO_GROUP:
         if key in zone:
@@ -163,11 +204,15 @@ def hourly_block(param_db: dict, key: str, city_row: dict, mass: str = "轻质")
     ht = param_db.get("hourlyTables") or {}
     name = key.split("|")[-1]
     warn = []
+    group, why, conf_cclc = cclc_group(param_db, city_row, name)
 
     # 表H.0.2 t_wlc
     twc_rows = ht.get("window_heat_transfer_twc") or {}
     if isinstance(twc_rows.get(name), list):
         twc, src_twc, conf_twc = [float(x) for x in twc_rows[name]], f"表H.0.2 {name} 行", "A"
+    elif isinstance(twc_rows.get(group), list):
+        twc, src_twc, conf_twc = [float(x) for x in twc_rows[group]], f"表H.0.2 {group} 行（同组代表城市）", "B"
+        warn.append(f"表H.0.2 没有「{name}」行，t_wlc 借同组代表城市「{group}」行")
     elif isinstance(twc_rows.get("长沙"), list):
         twc = [float(x) for x in twc_rows["长沙"]]
         src_twc, conf_twc = "表H.0.2 长沙 行（本城市未转录，借用邻近代表）", "B"
@@ -179,7 +224,6 @@ def hourly_block(param_db: dict, key: str, city_row: dict, mass: str = "轻质")
     # 表H.0.3 C_clc
     solar = ht.get("solar_clc") or {}
     tables = solar.get("tables") if isinstance(solar.get("tables"), dict) else solar
-    group, why, conf_cclc = cclc_group(param_db, city_row, name)
     used_key = f"{group}_{mass}"
     row = tables.get(used_key)
     if not isinstance(row, dict):
@@ -245,6 +289,8 @@ def build(city_db: dict, param_db: dict, query: str, mass: str = "轻质", order
     ts = t_sh_series(twp, dtr, beta24(param_db))          # 时刻 1…24
 
     warn = []
+    crow = dict(crow or {})
+    crow.setdefault("_prov_names", province_index(city_db))
     twc, cclc, dj, src, w2 = hourly_block(param_db, key, crow, mass)   # 也是时刻 1…24
     warn.extend(w2)
     if src["conf"]["twc"] != "A":

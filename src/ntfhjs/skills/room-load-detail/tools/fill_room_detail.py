@@ -301,13 +301,54 @@ ZONE_TO_GROUP = (
 )
 
 
+def as_list(value) -> list:
+    """兼容「、」分隔的字符串与列表两种写法。"""
+    if isinstance(value, (list, tuple, set)):
+        return [str(x).strip() for x in value if str(x).strip()]
+    if isinstance(value, str):
+        out = []
+        for part in value.replace("，", "、").replace(",", "、").split("、"):
+            part = part.strip()
+            if part:
+                out.append(part)
+        return out
+    return []
+
+
+def province_index(city_db: dict) -> dict:
+    """省/自治区 → 该省在气象库里的城市名集合（用于「同省代表城市」回退）。"""
+    idx: dict = {}
+    for key, row in (city_db.get("cities") or {}).items():
+        prov = str(row.get("province") or "")
+        if not prov:
+            continue
+        idx.setdefault(prov, set()).add(str(row.get("name") or key.split("|")[-1]))
+    return idx
+
+
+def same_province_group(rule: dict, idx: dict, city_row: dict):
+    """表H.0.3 注没列本城市时，看同省有没有被列进去的城市。"""
+    prov = str((city_row or {}).get("province") or "")
+    if not prov:
+        return None
+    same = idx.get(prov) or set()
+    for group, members in rule.items():
+        hit = [m for m in as_list(members) if m in same]
+        if hit:
+            return group, f"表H.0.3 注未列本城市，按同省「{hit[0]}」归到「{group}」适用范围", "B"
+    return None
+
+
 def cclc_group(param_db: dict, city_row: dict, name: str):
     """表H.0.3 注的适用城市 → (代表城市, 说明, 置信度)。"""
     rule = (((param_db.get("hourlyTables") or {}).get("solar_clc") or {})
             .get("适用城市规则") or {})
     for group, members in rule.items():
-        if name == group or name in members:
+        if name == group or name in as_list(members):
             return group, f"表H.0.3 注已列入「{group}」适用范围", "A"
+    got = same_province_group(rule, (city_row or {}).get("_prov_names") or {}, city_row)
+    if got:
+        return got
     zone = str((city_row or {}).get("thermal_zone") or "")
     for key, group in ZONE_TO_GROUP:
         if key in zone:
@@ -326,9 +367,14 @@ def hourly_tables(param_db: dict, city: str, city_row: dict | None = None,
     name = str(city or "").split("|")[-1]
     warn: list[str] = []
 
+    group, why, _ = cclc_group(param_db, city_row or {}, name)
     twc_rows = h.get("window_heat_transfer_twc") or {}
     if isinstance(twc_rows.get(name), list):
         twc = table_to_8507(twc_rows[name]); src_twc = f"表H.0.2 {name} 行"
+    elif isinstance(twc_rows.get(group), list):
+        twc = table_to_8507(twc_rows[group])
+        src_twc = f"表H.0.2 {group} 行（同组代表城市）"
+        warn.append(f"表H.0.2 没有「{name}」行 → t_wlc 借同组代表城市「{group}」行")
     elif isinstance(twc_rows.get("长沙"), list):
         twc = table_to_8507(twc_rows["长沙"])
         src_twc = "表H.0.2 长沙 行（本城市未转录，借用代表城市）"
@@ -339,7 +385,6 @@ def hourly_tables(param_db: dict, city: str, city_row: dict | None = None,
 
     solar = h.get("solar_clc") or {}
     tables = solar.get("tables") if isinstance(solar.get("tables"), dict) else solar
-    group, why, _ = cclc_group(param_db, city_row or {}, name)
     row = tables.get(f"{group}_{mass}")
     used = f"{group}·{mass}"
     if not isinstance(row, dict):
@@ -921,6 +966,7 @@ def main() -> int:
         print("[错误] 找不到 城市气象库.json（用 --city-db 指到 _data 目录）")
         return 2
     city_db = load_json(Path(args.city_db) if args.city_db else data_dir / "城市气象库.json", "城市气象库")
+    prov_idx = province_index(city_db)
     param_db = load_json(Path(args.param_db) if args.param_db else data_dir / "规范参数库.json", "规范参数库")
 
     rooms = []
@@ -945,6 +991,7 @@ def main() -> int:
         if args.tn_winter:
             room.setdefault("winter", {})["tn"] = args.tn_winter
         cp = city_params(city_db, room.get("city") or "长沙")
+        cp.setdefault("_prov_names", prov_idx)
         ht = hourly_tables(param_db, room.get("city") or "长沙", cp,
                            room.get("mass") or args.mass)
         for m in ht["warn"]:
