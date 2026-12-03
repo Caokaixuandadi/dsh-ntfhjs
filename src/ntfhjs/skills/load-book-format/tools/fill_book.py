@@ -1,0 +1,752 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+fill_book.py —— 把《房间负荷计算明细》的侧车 JSON 灌进《工程计算书》模板 v2
+
+用法：
+    python fill_book.py --book 工程计算书_模板_v2.xlsx \
+                        --rooms 03_负荷\\rooms.json \
+                        --details 03_负荷\\明细 \\
+                        --out 工程计算书_已填.xlsx
+
+参数：
+    --book      工程计算书模板（v2，含 5 个「X层负荷计算详尽表」+「负荷计算简略表」+「房间参数汇总表」）
+    --rooms     房间配置 JSON（rooms.json，list 或 {"rooms": [...]}）
+    --details   侧车 JSON 所在目录（*.verify.json），缺省时到 --rooms 同目录与 明细/ out/ 子目录找
+    --out       输出文件（缺省：<book 名>_已填.xlsx；与 --book 相同则原地覆盖）
+    --per-floor 每层房间块数（缺省 20，模板就是这个数）
+    --dry-run   只报告将要写什么，不落盘
+
+口径（与插件其余脚本一致）：
+    围护结构 = wall + roof + curtain + solar + inner + slab + ground
+    照明     = light
+    人体     = people
+    食物     = food（为 0 时不写）
+    设备     = equip
+    新风     = fresh
+    最大冷负荷 = max(围护+照明+人体+食物+设备)       ← 不含新风
+    总冷负荷   = max(上述 + 新风) = results.peak     ← 含新风
+    总湿负荷   = 人体散湿 + 食物散湿   (kg/h)
+    总热负荷   = winter.total          (W → kW)
+
+依赖：openpyxl
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import glob
+import json
+import math
+import os
+import re
+import sys
+from typing import Dict, List, Optional
+
+try:
+    import openpyxl
+    from openpyxl.utils import get_column_letter
+except ImportError:  # pragma: no cover
+    sys.exit("需要 openpyxl：pip install openpyxl")
+
+HOURS = 24
+BLOCK_ROWS = 20           # 模板每个房间块占 20 行（1 标题 / 2 表头 / 3 空 / 4 时刻 / 5–13 负荷源 / 14 小计 / 15–20 参数表）
+FLOOR_SHEETS = {
+    1: '一层负荷计算详尽表', 2: '二层负荷计算详尽表', 3: '三层负荷计算详尽表',
+    4: '四层负荷计算详尽表', 5: '五层负荷计算详尽表',
+}
+FLOOR_CN = {1: '一层', 2: '二层', 3: '三层', 4: '四层', 5: '五层'}
+BRIEF_SHEET = '负荷计算简略表'
+SUMMARY_SHEET = '房间参数汇总表'
+
+# 逐时表：B 列标签 → sidecar series 组合
+SOURCES = [
+    ('围护结构', ['wall', 'roof', 'curtain', 'solar', 'inner', 'slab', 'ground']),
+    ('照明', ['light']),
+    ('人体', ['people']),
+    ('食物', ['food']),
+    ('设备', ['equip']),
+    ('新风', ['fresh']),
+]
+
+# 参数表标签（去掉括号里的单位与空白后）→ 取值键
+LABEL_KEYS = {
+    '房间编号': 'code',
+    '房间名称': 'name',
+    '所在楼层': 'floor_cn',
+    '房间面积': 'area',
+    '房间净高': 'height',
+    '房间体积': 'volume',
+    '夏季室内温度': 'tn_summer',
+    '冬季室内温度': 'tn_winter',
+    '夏季相对湿度': 'rh_summer',
+    '冬季相对湿度': 'rh_winter',
+    '建筑类型': 'building_type',
+    '房间功能': 'function',
+    '房间使用时段': 'use_hours',
+    '使用时段备注': 'use_note',
+    '人员密度': 'people_density',
+    '人数': 'people_n',
+    '劳动强度': 'labor',
+    '人体显热': 'qs',
+    '人体潜热': 'qq',
+    '人体散湿': 'w_per_person',
+    '群集系数': 'phi',
+    '最小新风量': 'fresh_per_person',
+    '换气次数': 'ach',
+    '照明型式': 'light_type',
+    '灯具安装功率': 'light_N',
+    '照明功率密度': 'lpd',
+    '照明系数n1': 'light_n1',
+    '照明系数n0': 'light_n0',
+    '照明冷负荷系数X': 'light_X',
+    '设备型式': 'equip_type',
+    '设备安装功率': 'equip_N',
+    'qf': 'q_f',
+    'q_f': 'q_f',
+    '外墙东': 'wall_E', '外墙南': 'wall_S', '外墙西': 'wall_W', '外墙北': 'wall_N',
+    '外墙小计': 'wall_total',
+    '外窗东': 'win_E', '外窗南': 'win_S', '外窗西': 'win_W', '外窗北': 'win_N',
+    '外窗小计': 'win_total',
+    '天窗': 'sky_area', '屋面': 'roof_area', '内墙邻空调': 'inner_wall_area',
+    '楼板邻空调': 'slab_area', '地面': 'ground_area', '内窗内门': 'inner_open_area',
+    '外墙K': 'K_wall', '外窗K': 'K_win', '屋面K': 'K_roof', '天窗K': 'K_sky',
+    '内墙K': 'K_inner_wall', '楼板K': 'K_slab',
+    '窗墙比东': 'wwr_E', '窗墙比南': 'wwr_S', '窗墙比西': 'wwr_W', '窗墙比北': 'wwr_N',
+    '玻璃遮阳系数SC': 'SC', '玻璃修正系数Cs': 'C_s',
+    '外遮阳修正Cw': 'C_w', '内遮阳修正Cn': 'C_n', '综合修正系数Cz': 'C_z',
+    '外表面放热系数αw': 'alpha_w',
+    '外表面放热系数α_w': 'alpha_w',
+}
+
+LIGHT_TYPES = {1: '白炽灯（镇流器室外）', 2: '明装荧光灯', 3: '暗装荧光灯'}
+LABOR_TYPES = {1: '静坐', 2: '极轻', 3: '轻', 4: '中等', 5: '重'}
+
+
+# ---------------------------------------------------------------- 工具
+def norm_label(text) -> str:
+    """把标签压成可比较的键：去换行、空格、括号与单位。"""
+    if text is None:
+        return ''
+    s = str(text)
+    s = re.sub(r'[\r\n\t ]+', '', s)
+    s = re.split(r'[（(]', s)[0]          # 单位里常有嵌套括号，统一在第一个左括号处截断
+    return s.strip()
+
+
+# ---------------------------------------------------------------- 湿空气（新风湿负荷）
+def p_ws_kpa(t_c: float) -> float:
+    """饱和水蒸气分压（kPa），ASHRAE 式，t 为 ℃。"""
+    t = t_c + 273.15
+    return math.exp(-5.8002206e3 / t + 1.3914993 - 4.8640239e-2 * t
+                    + 4.1764768e-5 * t ** 2 - 1.4452093e-8 * t ** 3
+                    + 6.5459673 * math.log(t)) / 1000.0
+
+
+def d_from_rh(t_c: float, rh_pct: float, p_kpa: float = 101.325) -> float:
+    """由干球温度与相对湿度求含湿量 d（g/kg 干空气）。"""
+    pv = max(rh_pct, 0.0) / 100.0 * p_ws_kpa(t_c)
+    pv = min(pv, p_kpa - 0.1)
+    return 0.622 * pv / (p_kpa - pv) * 1000.0
+
+
+def d_from_wb(t_db: float, t_wb: float, p_kpa: float) -> float:
+    """由干/湿球温度求含湿量 d（g/kg 干空气），P 为 kPa。"""
+    pv = p_ws_kpa(t_wb) - 0.000662 * p_kpa * (t_db - t_wb)
+    pv = max(min(pv, p_kpa - 0.1), 0.0)
+    return 0.622 * pv / (p_kpa - pv) * 1000.0
+
+
+CITY_DB: Optional[dict] = None      # 由 --data-dir 载入「城市气象库.json」，用于算新风湿负荷
+
+
+def default_data_dir() -> Optional[str]:
+    for env in ('NTFHJS_DATA', 'NTFHJS_DATA_DIR'):
+        p = os.environ.get(env)
+        if p and os.path.isdir(p):
+            return p
+    home = os.environ.get('DSH_HOME') or os.environ.get('DEEPSEEK_HOME') \
+        or os.path.join(os.path.expanduser('~'), '.dsh')
+    p = os.path.join(home, 'ntfhjs', '_data')
+    return p if os.path.isdir(p) else None
+
+
+def load_city_db(data_dir: Optional[str]) -> Optional[dict]:
+    if not data_dir:
+        return None
+    p = os.path.join(data_dir, '城市气象库.json')
+    if not os.path.isfile(p):
+        return None
+    with open(p, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def city_summer(city: str) -> Optional[dict]:
+    """按城市名取夏季室外参数（干球/湿球/大气压）。"""
+    if not CITY_DB or not city:
+        return None
+    cities = CITY_DB.get('cities') or {}
+    q = str(city).strip()
+    row = cities.get(q)
+    if row is None:
+        by = CITY_DB.get('by_name') or {}
+        hit = by.get(q)
+        if isinstance(hit, list) and hit:
+            row = cities.get(hit[0])          # by_name 是「城市名 → [省|市, …]」
+        elif isinstance(hit, dict):
+            row = hit
+    if row is None:
+        for k, v in cities.items():
+            if str(k).split('|')[-1] == q:
+                row = v
+                break
+    if not isinstance(row, dict):
+        return None
+    s = row.get('summer') or {}
+    if s.get('dry_bulb_C') is None:
+        return None
+    p_kpa = (s.get('pressure_hPa') or 1013.25) / 10.0
+    return {'t_db': float(s['dry_bulb_C']), 't_wb': float(s.get('wet_bulb_C') or s['dry_bulb_C']),
+            'p_kpa': p_kpa, 'daily_mean': s.get('daily_mean_C')}
+
+
+def as_list(v) -> list:
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return v
+    return [v]
+
+
+def pick(d: Optional[dict], *keys, default=None):
+    d = d or {}
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return default
+
+
+def hourly_sum(series: Dict[str, list], names: List[str]) -> List[float]:
+    out = [0.0] * HOURS
+    for n in names:
+        vals = series.get(n) or []
+        for i in range(min(HOURS, len(vals))):
+            out[i] += float(vals[i])
+    return out
+
+
+def parse_hours(text) -> Optional[List[int]]:
+    """'8:00-18:00, 13:00-14:00' / '8-18' → 小时集合（末端不含）。"""
+    if not text:
+        return None
+    if isinstance(text, list):
+        try:
+            return sorted({int(h) % 24 for h in text})
+        except Exception:
+            return None
+    hours: List[int] = set()
+    for part in re.split(r'[,，;；、]', str(text)):
+        part = part.strip()
+        m = re.match(r'^(\d{1,2})(?::\d{2})?\s*[-~—]\s*(\d{1,2})(?::\d{2})?$', part)
+        if not m:
+            continue
+        a, b = int(m.group(1)), int(m.group(2))
+        if a == b:
+            continue
+        span = (b - a) % 24 or 24
+        for k in range(span):
+            hours.add((a + k) % 24)
+    return sorted(hours) if hours else None
+
+
+def hours_text(hours: Optional[List[int]]) -> str:
+    if not hours:
+        return ''
+    hs = sorted(set(hours))
+    days = [(8 + i) % 24 for i in range(24)]
+    ordered = [h for h in days if h in hs]
+    if len(ordered) == 24:
+        return '24 小时连续'
+    # 连续段
+    segs: List[List[int]] = []
+    for h in ordered:
+        if segs and (h - 1) % 24 == segs[-1][-1]:
+            segs[-1].append(h)
+        else:
+            segs.append([h])
+    if len(segs) > 1:
+        first, last = segs[0][0], segs[-1][-1]
+        if (first - 1) % 24 == last and len(segs) == 2:
+            segs = [segs[-1] + segs[0]]
+    parts = []
+    for seg in segs:
+        a, b = seg[0], seg[-1]
+        parts.append('%02d:00—%02d:00' % (a, (b + 1) % 24))
+    n = len(ordered)
+    return '%d 小时（%s）' % (n, '、'.join(parts))
+
+
+def find_sheet(wb, name: str):
+    if name in wb.sheetnames:
+        return wb[name]
+    pat = re.compile('^' + re.escape(name.replace('详尽表', '')) + r'.*详尽表$')
+    for n in wb.sheetnames:
+        if pat.match(n):
+            return wb[n]
+    return None
+
+
+# ---------------------------------------------------------------- 读数
+def load_rooms(path: str) -> List[dict]:
+    data = json.load(open(path, encoding='utf-8'))
+    if isinstance(data, dict):
+        for k in ('rooms', 'items', 'data'):
+            if isinstance(data.get(k), list):
+                return data[k]
+        return list(data.values())
+    return list(data)
+
+
+def load_details(rooms_path: str, details_dir: Optional[str]) -> Dict[str, dict]:
+    cands: List[str] = []
+    if details_dir:
+        cands.append(os.path.join(details_dir, '*.json'))
+        cands.append(os.path.join(details_dir, '*.verify.json'))
+    base = os.path.dirname(os.path.abspath(rooms_path))
+    for sub in ('明细', 'out', 'detail', 'details', ''):
+        cands.append(os.path.join(base, sub, '*.verify.json'))
+    files: List[str] = []
+    for pat in cands:
+        files.extend(glob.glob(pat))
+    out: Dict[str, dict] = {}
+    for f in files:
+        try:
+            d = json.load(open(f, encoding='utf-8'))
+        except Exception:
+            continue
+        code = pick(d.get('room') or {}, 'code') or ''
+        if not code:
+            m = re.search(r'(?:明细_)?([A-Za-z0-9]+-\d+)', os.path.basename(f))
+            code = m.group(1) if m else os.path.basename(f)
+        out[str(code)] = d
+    return out
+
+
+# ---------------------------------------------------------------- 派生量
+def build_values(room: dict, side: dict, floor_no: int) -> dict:
+    """把房间配置 + 侧车算成一整套要写的值（键见 LABEL_KEYS）。"""
+    meta = side.get('meta') or {}
+    results = side.get('results') or {}
+    series = results.get('series') or {}
+    winter = side.get('winter') or {}
+
+    env = room.get('envelope') or {}
+    people = room.get('people') or {}
+    light = room.get('light') or {}
+    equip = room.get('equip') or {}
+    fresh = room.get('fresh') or {}
+    food = room.get('food') or {}
+
+    area = float(pick(room, 'area', default=pick(meta, 'area', default=0.0)) or 0.0)
+    height = float(pick(room, 'height', '净高', default=pick(room, 'h', default=3.3)) or 3.3)
+    n = float(pick(people, 'n', default=0) or 0)
+    phi = float(pick(people, 'phi', default=1.0) or 1.0)
+    qs = float(pick(people, 'qs', default=0) or 0)
+    qq = float(pick(people, 'qq', default=0) or 0)
+
+    # 围护结构面积（按朝向拆，没写 orient 的只进小计）
+    def split_areas(items) -> Dict[str, float]:
+        res = {'E': 0.0, 'S': 0.0, 'W': 0.0, 'N': 0.0, 'total': 0.0}
+        for it in as_list(items):
+            if not isinstance(it, dict):
+                continue
+            f = float(pick(it, 'F', 'area', default=0) or 0)
+            res['total'] += f
+            o = str(pick(it, 'orient', 'orientation', default='') or '').upper()
+            if o in ('E', 'S', 'W', 'N'):
+                res[o] += f
+        return res
+
+    wall = split_areas(env.get('wall'))
+    roof = split_areas(env.get('roof'))
+    curtain = split_areas(env.get('curtain'))
+    inner_wall = split_areas(env.get('inner_wall'))
+    slab = split_areas(env.get('slab'))
+    ground = split_areas(env.get('ground'))
+    inner_open = split_areas(env.get('inner_window'))
+    tmp = split_areas(env.get('inner_door'))
+    inner_open['total'] += tmp['total']
+
+    def first_k(items) -> float:
+        for it in as_list(items):
+            if isinstance(it, dict) and pick(it, 'K') is not None:
+                return float(pick(it, 'K'))
+        return 0.0
+
+    sc = 0.0
+    for it in as_list(env.get('curtain')):
+        if isinstance(it, dict) and pick(it, 'SC') is not None:
+            sc = float(pick(it, 'SC'))
+            break
+    c_s = sc / 0.99 if sc else 0.0
+    c_w = float(pick(room, 'C_w', default=1.0) or 1.0)
+    c_n = float(pick(room, 'C_n', default=1.0) or 1.0)
+
+    scheme = int(pick(light, 'scheme', default=1) or 1)
+    light_n = float(pick(light, 'N', default=0) or 0)
+    lpd = light_n / area if area else 0.0
+
+    use_hours = parse_hours(pick(room, 'use_hours', 'hours')) or parse_hours(meta.get('use_hours'))
+    food_n = float(pick(food, 'n', default=0) or 0)
+
+    # 湿负荷（kg/h）：人体 w ≈ qq·1.44 g/(h·人)；食物 11.5 g/(h·人)
+    w_person = qq * 1.44
+    m_people = n * phi * w_person / 1000.0
+    m_food = food_n * 11.5 / 1000.0
+
+    w_total = float(pick(winter, 'total', default=0) or 0)
+
+    # 没写使用时段时：若房间的冷负荷系数全是 24h（全天恒定），就注明「按 24 h 系数」
+    _all24 = all(str(pick(d, k, default='24h')).strip() == '24h'
+                 for d, k in ((people, 'clq'), (light, 'X'), (equip, 'X'), (food, 'X')))
+
+    vals = {
+        'code': str(pick(room, 'code', default='')),
+        'name': str(pick(room, 'name', default='')),
+        'floor_cn': FLOOR_CN.get(floor_no, ''),
+        'area': round(area, 2),
+        'height': round(height, 2),
+        'volume': round(area * height, 1),
+        'tn_summer': float(pick(room.get('summer') or {}, 'tn', default=26.0) or 26.0),
+        'tn_winter': float(pick(room.get('winter') or {}, 'tn', default=20.0) or 20.0),
+        'rh_summer': float(pick(room.get('summer') or {}, 'rh', default=50.0) or 50.0),
+        'rh_winter': float(pick(room.get('winter') or {}, 'rh', default=40.0) or 40.0),
+        'building_type': str(pick(room, 'building_type', default='公共建筑') or '公共建筑'),
+        'function': str(pick(room, 'function', 'name', default='')),
+        'use_hours': hours_text(use_hours) or ('未标注（按 24 h 系数）' if _all24 else ''),
+        'use_note': str(pick(room, 'use_note', default='') or ''),
+        'people_density': round(n / area, 3) if area else 0.0,
+        'people_n': n,
+        'labor': str(pick(room, 'labor', default=LABOR_TYPES.get(int(pick(people, 'labor', default=2) or 2), '极轻'))),
+        'qs': qs,
+        'qq': qq,
+        'w_per_person': round(w_person, 1),
+        'phi': phi,
+        'fresh_per_person': round(float(pick(fresh, 'L', default=0) or 0) / n, 1) if n else 0.0,
+        'ach': float(pick(fresh, 'ach', 'n_ach', default=0) or 0),
+        'light_type': LIGHT_TYPES.get(scheme, ''),
+        'light_N': light_n,
+        'lpd': round(lpd, 2),
+        'light_n1': float(pick(light, 'n1', default=1.0) or 1.0),
+        'light_n0': float(pick(light, 'n0', default=0.8) or 0.8),
+        'light_X': float(pick(light, 'X', default=1.0)) if not isinstance(pick(light, 'X', default=1.0), str) else 1.0,
+        'equip_type': '单位面积功率' if float(pick(equip, 'q_f', default=0) or 0) else '电热设备',
+        'equip_N': float(pick(equip, 'N', default=0) or 0),
+        'q_f': float(pick(equip, 'q_f', default=0) or 0),
+        'wall_E': round(wall['E'], 2), 'wall_S': round(wall['S'], 2),
+        'wall_W': round(wall['W'], 2), 'wall_N': round(wall['N'], 2),
+        'wall_total': round(wall['total'], 2),
+        'win_E': round(curtain['E'], 2), 'win_S': round(curtain['S'], 2),
+        'win_W': round(curtain['W'], 2), 'win_N': round(curtain['N'], 2),
+        'win_total': round(curtain['total'], 2),
+        'sky_area': 0.0,
+        'roof_area': round(roof['total'], 2),
+        'inner_wall_area': round(inner_wall['total'], 2),
+        'slab_area': round(slab['total'], 2),
+        'ground_area': round(ground['total'], 2),
+        'inner_open_area': round(inner_open['total'], 2),
+        'K_wall': first_k(env.get('wall')),
+        'K_win': first_k(env.get('curtain')),
+        'K_roof': first_k(env.get('roof')),
+        'K_sky': 0.0,
+        'K_inner_wall': first_k(env.get('inner_wall')),
+        'K_slab': first_k(env.get('slab')),
+        'wwr_E': round(curtain['E'] / wall['E'], 3) if wall['E'] else 0.0,
+        'wwr_S': round(curtain['S'] / wall['S'], 3) if wall['S'] else 0.0,
+        'wwr_W': round(curtain['W'] / wall['W'], 3) if wall['W'] else 0.0,
+        'wwr_N': round(curtain['N'] / wall['N'], 3) if wall['N'] else 0.0,
+        'SC': sc,
+        'C_s': round(c_s, 3),
+        'C_w': c_w,
+        'C_n': c_n,
+        'C_z': round(c_w * c_n * c_s, 3),
+        'alpha_w': 19.0,
+    }
+
+    # 逐时序列
+    series_out = {
+        '围护结构': hourly_sum(series, ['wall', 'roof', 'curtain', 'solar', 'inner', 'slab', 'ground']),
+        '照明': hourly_sum(series, ['light']),
+        '人体': hourly_sum(series, ['people']),
+        '食物': hourly_sum(series, ['food']),
+        '设备': hourly_sum(series, ['equip']),
+        '新风': hourly_sum(series, ['fresh']),
+    }
+    total = hourly_sum(series, ['wall', 'roof', 'curtain', 'solar', 'inner', 'slab', 'ground',
+                                'people', 'light', 'equip', 'food', 'fresh'])
+    indoor = [series_out['围护结构'][i] + series_out['照明'][i] + series_out['人体'][i]
+              + series_out['食物'][i] + series_out['设备'][i] for i in range(HOURS)]
+
+    warns = []
+    env_hourly = series_out['围护结构']
+    if any(v < -1.0 for v in env_hourly):
+        warns.append('围护结构逐时出现负值（地面/邻室温差口径），请用 v1.3 及以上 fill_room_detail 重算明细')
+    if wall['E'] == 0 and wall['S'] == 0 and wall['W'] == 0 and wall['N'] == 0 and wall['total'] > 0:
+        warns.append('外墙只给了总面积、没有按朝向拆，窗墙比按 0 写（要窗墙比就给 wall 加 orient）')
+    if not any(series_out['照明']) and float(pick(light, 'N', default=0) or 0) > 0:
+        warns.append('侧车照明系列全 0，但配置里灯具功率不为 0，请检查明细是否漏算照明')
+    if not any(series_out['设备']) and (float(pick(equip, 'q_f', default=0) or 0) > 0 or float(pick(equip, 'N', default=0) or 0) > 0):
+        warns.append('侧车设备系列全 0，但配置里有设备功率，请检查明细是否漏算设备')
+
+    peak_total = float(pick(results, 'peak', default=max(total)) or max(total))
+    peak_indoor = max(indoor) if any(indoor) else 0.0
+    peak_fresh = max(series_out['新风']) if any(series_out['新风']) else 0.0
+    peak_idx = total.index(max(total))
+    peak_hour = str(meta.get('peak_hour') or ('%02d:00' % ((8 + peak_idx) % 24)))
+
+    # 新风湿负荷 = 1.2·L·(d_w − d_n)/1000 (kg/h)
+    #   d_w：城市气象库的夏季干/湿球 → 含湿量；d_n：室内设计温度/相对湿度的含湿量
+    fresh_L = float(pick(fresh, 'L', default=0) or 0)
+    fresh_moist = 0.0
+    moist_note = ''
+    city = str(pick(room, 'city', default='') or meta.get('city') or '')
+    cs = city_summer(city)
+    if cs and fresh_L:
+        d_w = d_from_wb(cs['t_db'], cs['t_wb'], cs['p_kpa'])
+        d_n = d_from_rh(float(pick(room.get('summer') or {}, 'tn', default=26.0) or 26.0),
+                        float(pick(room.get('summer') or {}, 'rh', default=50.0) or 50.0),
+                        cs['p_kpa'])
+        fresh_moist = 1.2 * fresh_L * max(d_w - d_n, 0.0) / 1000.0
+        moist_note = ('%s 室外 %.1f/%.1f ℃ → d_w=%.1f g/kg、d_n=%.1f g/kg'
+                      % (city, cs['t_db'], cs['t_wb'], d_w, d_n))
+    moist_total = m_people + m_food
+
+    subtotal = {
+        'peak_hour': peak_hour,
+        'peak_kw': peak_indoor / 1000.0,
+        'total_kw': peak_total / 1000.0,
+        'total_index': peak_total / area if area else 0.0,
+        'fresh_kw': peak_fresh / 1000.0,
+        'fresh_index': peak_fresh / area if area else 0.0,
+        'moist_kg_h': moist_total,
+        'moist_index': moist_total * 1000.0 / area if area else 0.0,
+        'fresh_moist_kg_h': fresh_moist,
+        'fresh_moist_index': fresh_moist * 1000.0 / area if area else 0.0,
+        'fresh_L': fresh_L,
+        'moist_note': moist_note,
+        'heat_kw': w_total / 1000.0,
+        'heat_index': w_total / area if area else 0.0,
+    }
+    return {'vals': vals, 'series': series_out, 'subtotal': subtotal,
+            'peak_total': peak_total, 'warnings': warns}
+
+
+# ---------------------------------------------------------------- 写入
+def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
+    warns: List[str] = []
+    vals, series, sub = data['vals'], data['series'], data['subtotal']
+
+    # 房间号（A 列，块第 5 行 = base+4）
+    ws.cell(row=base + 4, column=1).value = room_no
+
+    # 逐时 5~6 行：按 B 列标签定位
+    for r in range(base + 4, base + 13):
+        label = norm_label(ws.cell(row=r, column=2).value)
+        for name, _names in SOURCES:
+            if label == name:
+                arr = series.get(name) or [0.0] * HOURS
+                if name == '食物' and not any(arr):
+                    break
+                if name == '食物' and not ws.cell(row=r, column=2).value:
+                    ws.cell(row=r, column=2).value = '食物'
+                for i in range(HOURS):
+                    cell = ws.cell(row=r, column=3 + i)
+                    cell.value = int(round(arr[i]))
+                    cell.number_format = '#,##0'
+                break
+
+    # 房间小计（块第 14 行）
+    rs = base + 13
+    cells = {
+        3: sub['peak_hour'], 5: round(sub['peak_kw'], 3), 7: round(sub['total_kw'], 3),
+        9: round(sub['total_index'], 1), 11: round(sub['fresh_kw'], 3), 13: round(sub['fresh_index'], 1),
+        15: round(sub['moist_kg_h'], 3), 17: round(sub['moist_index'], 2),
+        19: round(sub['fresh_moist_kg_h'], 3), 21: sub['fresh_L'],
+        23: round(sub['heat_kw'], 3), 25: round(sub['heat_index'], 1),
+    }
+    for col, v in cells.items():
+        ws.cell(row=rs, column=col).value = v
+
+    # 参数表：扫 4 组标签列
+    for r in range(base + 4, base + 20):
+        for lc in (27, 31, 35, 39):
+            key = LABEL_KEYS.get(norm_label(ws.cell(row=r, column=lc).value))
+            if not key or key not in vals:
+                continue
+            v = vals[key]
+            if isinstance(v, float):
+                v = round(v, 3)
+            ws.cell(row=r, column=lc + 2).value = v
+        # 体积/面积这类需要联动的：已在上面的 vals 里
+    return warns
+
+
+def write_brief(ws, row: int, floor_no: int, data: dict):
+    v, sub = data['vals'], data['subtotal']
+    rowv = [
+        FLOOR_CN.get(floor_no, ''), v['code'], v['name'], v['area'],
+        sub['peak_hour'], round(sub['peak_kw'], 3), round(sub['total_kw'], 3), round(sub['total_index'], 1),
+        round(sub['fresh_kw'], 3), round(sub['fresh_index'], 1),
+        round(sub['moist_kg_h'], 3), round(sub['moist_index'], 2),
+        round(sub['fresh_moist_kg_h'], 3), sub['fresh_L'],
+        round(sub['heat_kw'], 3), round(sub['heat_index'], 1),
+    ]
+    for i, val in enumerate(rowv, start=1):
+        cell = ws.cell(row=row, column=i)
+        if isinstance(cell, openpyxl.cell.cell.MergedCell):
+            continue   # 楼层列整层合并，只有首行可写
+        cell.value = val
+
+
+SUMMARY_COLS = [
+    '序号', '楼层', '房间编号', '房间名称', '房间面积', '外墙东', '外墙南', '外墙西', '外墙北', '外墙小计',
+    '外窗东', '外窗南', '外窗西', '外窗北', '外窗小计', '屋面', '天窗', '内墙', '楼板', '地面', '内窗内门',
+    '窗墙比南', '窗墙比北', '建筑类型', '房间功能', '使用时段', '使用时段备注', '人员密度', '人数', '劳动强度',
+    '显热', '潜热', '散湿', '群集系数', '最小新风量', '照明型式', '灯具功率', '照明功率密度',
+    '设备型式', '设备功率', '设备单位面积功率',
+]
+# 与 LABEL_KEYS 的键一一对应
+SUMMARY_KEYS = [
+    'idx', 'floor_cn', 'code', 'name', 'area', 'wall_E', 'wall_S', 'wall_W', 'wall_N', 'wall_total',
+    'win_E', 'win_S', 'win_W', 'win_N', 'win_total', 'roof_area', 'sky_area', 'inner_wall_area',
+    'slab_area', 'ground_area', 'inner_open_area', 'wwr_S', 'wwr_N', 'building_type', 'function',
+    'use_hours', 'use_note', 'people_density', 'people_n', 'labor', 'qs', 'qq', 'w_per_person', 'phi',
+    'fresh_per_person', 'light_type', 'light_N', 'lpd', 'equip_type', 'equip_N', 'q_f',
+]
+
+
+def write_summary(ws, row: int, idx: int, data: dict):
+    v = dict(data['vals'])
+    v['idx'] = idx
+    for i, key in enumerate(SUMMARY_KEYS, start=1):
+        ws.cell(row=row, column=i).value = v.get(key)
+
+
+# ---------------------------------------------------------------- 主流程
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description='把房间明细侧车数据灌进工程计算书模板 v2')
+    ap.add_argument('--book', required=True)
+    ap.add_argument('--rooms', required=True)
+    ap.add_argument('--details', default=None)
+    ap.add_argument('--out', default=None)
+    ap.add_argument('--per-floor', type=int, default=20)
+    ap.add_argument('--data-dir', default=None,
+                    help='插件 _data 目录（内有「城市气象库.json」，用于算新风湿负荷）；缺省自动找 %%USERPROFILE%%\\.dsh\\ntfhjs\\_data')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args(argv)
+
+    global CITY_DB
+    data_dir = a.data_dir or default_data_dir()
+    CITY_DB = load_city_db(data_dir)
+    if CITY_DB:
+        print('城市气象库：%s（%d 城）' % (os.path.join(data_dir, '城市气象库.json'),
+                                          len((CITY_DB.get('cities') or {}))))
+    else:
+        print('  ! 没找到城市气象库（--data-dir），新风湿负荷会留 0')
+
+    rooms = load_rooms(a.rooms)
+    details = load_details(a.rooms, a.details)
+    print('房间 %d 个，找到侧车 %d 个' % (len(rooms), len(details)))
+
+    wb = openpyxl.load_workbook(a.book)
+    brief = wb[BRIEF_SHEET] if BRIEF_SHEET in wb.sheetnames else None
+    summary = wb[SUMMARY_SHEET] if SUMMARY_SHEET in wb.sheetnames else None
+    if brief is None:
+        print('  ! 没有「%s」' % BRIEF_SHEET)
+
+    # 逐时列（C..Z）默认只有 5.5 字符宽，负值/千分位会印成 ######，写数前先撑到 7.2
+    if not a.dry_run:
+        for name in FLOOR_SHEETS.values():
+            ws = find_sheet(wb, name)
+            if ws is None:
+                continue
+            for col in range(3, 3 + HOURS):
+                letter = openpyxl.utils.get_column_letter(col)
+                dim = ws.column_dimensions.get(letter)
+                cur = (dim.width if dim is not None and dim.width else 0) or 0
+                if cur < 7.2:
+                    ws.column_dimensions[letter].width = 7.2
+
+    # 按层分组，按编号排序
+    by_floor: Dict[int, List[dict]] = {}
+    skipped: List[str] = []
+    for room in rooms:
+        code = str(pick(room, 'code', default=''))
+        m = re.match(r'^\s*(\d+)\s*[Ff]', code) or re.match(r'^\s*(\d+)\s*层', code)
+        floor_no = int(m.group(1)) if m else 1
+        if code not in details:
+            skipped.append(code)
+            continue
+        by_floor.setdefault(floor_no, []).append(room)
+
+    total_written = 0
+    warns_all: List[str] = []
+    for floor_no in sorted(by_floor):
+        sheet_name = FLOOR_SHEETS.get(floor_no)
+        ws = find_sheet(wb, sheet_name) if sheet_name else None
+        if ws is None:
+            print('  ! 第 %d 层找不到详尽表，跳过 %d 间' % (floor_no, len(by_floor[floor_no])))
+            continue
+        rs = sorted(by_floor[floor_no], key=lambda r: str(pick(r, 'code', default='')))
+        if len(rs) > a.per_floor:
+            warns_all.append('第 %d 层 %d 间超过模板 %d 块，多余 %d 间未写'
+                             % (floor_no, len(rs), a.per_floor, len(rs) - a.per_floor))
+            rs = rs[:a.per_floor]
+        for idx, room in enumerate(rs):
+            code = str(pick(room, 'code'))
+            side = details[code]
+            data = build_values(room, side, floor_no)
+            base = 1 + BLOCK_ROWS * idx
+            warns_all.extend(data.get('warnings') or [])
+            if not a.dry_run:
+                warns_all.extend(write_block(ws, base, code, data))
+                if brief is not None:
+                    write_brief(brief, 4 + (floor_no - 1) * 21 + idx, floor_no, data)
+                if summary is not None:
+                    write_summary(summary, 3 + total_written, total_written + 1, data)
+            total_written += 1
+        # 本层没用到的块/行：把模板自带的房间号与示例灰值清掉，免得和真房间撞号
+        if not a.dry_run:
+            for idx in range(len(rs), a.per_floor):
+                base = 1 + BLOCK_ROWS * idx
+                ws.cell(row=base + 4, column=1).value = None
+                for r in range(base + 4, base + 13):
+                    for c in range(3, 3 + HOURS):
+                        ws.cell(row=r, column=c).value = None
+                for c in (3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25):
+                    ws.cell(row=base + 13, column=c).value = None
+                if brief is not None:
+                    row = 4 + (floor_no - 1) * 21 + idx
+                    for c in range(2, 17):
+                        cell = brief.cell(row=row, column=c)
+                        if not isinstance(cell, openpyxl.cell.cell.MergedCell):
+                            cell.value = None
+        print('  第 %d 层：写入 %d 间 → %s' % (floor_no, len(rs), ws.title))
+
+    if skipped:
+        print('  ! %d 间没有侧车 JSON，未写：%s' % (len(skipped), '、'.join(skipped[:8]) + ('…' if len(skipped) > 8 else '')))
+
+    if a.dry_run:
+        print('dry-run：共 %d 间可写' % total_written)
+        return 0
+
+    out = a.out or os.path.splitext(a.book)[0] + '_已填.xlsx'
+    wb.save(out)
+    print('已保存：%s（写入 %d 间）' % (out, total_written))
+    for w in dict.fromkeys(warns_all):
+        print('  ! %s' % w)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
