@@ -242,3 +242,9 @@
 - Release：https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/tag/v1.3.3，附件 `ntfhsjv1.3.3.zip` 286 MB
 - 提交身份已重写为 `Caokaixuandadi <364142192+Caokaixuandadi@users.noreply.github.com>`，全部 10 个提交（SHA 因此全变，旧历史备份在 `.tmp\ntfhjs-before-identity.bundle`）
 - 本机 git 走 FlClash 的本地代理（`http.proxy = http://127.0.0.1:7890`）才能连 github.com；`api.github.com` 与 `ssh.github.com:443` 直连可通
+
+## 许可与分发边界（v1.3.3+）
+
+- 仓库根目录 `LICENSE` 是**专有许可**：允许下载/安装/自用，禁止修改后再提供、禁止再分发、禁止商用。
+- `package.json` 的 `license` 字段写 `SEE LICENSE IN LICENSE`（npm 约定的自定义许可写法），`files` 里加 `LICENSE` 保证打出来的包带协议。
+- 技术事实：插件是明文 JS + Markdown 技能，**任何拿到安装包的人都能在本地改动**，代码层面无法阻止；能约束的是「对外提供/发布」这一行为，靠许可协议。

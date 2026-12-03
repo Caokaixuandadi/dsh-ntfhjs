@@ -20,7 +20,8 @@
     "docs/DETAIL.md",
     "icon.svg",
     "README.md",
-    "src/ntfhjs/skills"
+    "src/ntfhjs/skills",
+    "LICENSE"
   ],
   "engines": {
     "dsh": ">=0.2.0"
@@ -33,6 +34,17 @@
     "暖通",
     "负荷计算"
   ],
-  "author": "zhens",
-  "license": "MIT"
+  "author": {
+    "name": "Caokaixuandadi",
+    "url": "https://github.com/Caokaixuandadi/dsh-ntfhjs"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Caokaixuandadi/dsh-ntfhjs.git"
+  },
+  "homepage": "https://github.com/Caokaixuandadi/dsh-ntfhjs#readme",
+  "bugs": {
+    "url": "https://github.com/Caokaixuandadi/dsh-ntfhjs/issues"
+  }
 }

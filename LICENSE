@@ -1,21 +1,35 @@
-MIT License
+暖通负荷计算插件（dsh-ntfhjs）专有许可协议
+Proprietary License for dsh-ntfhjs
+版本 1.0　生效日期：2026-12-04
 
-Copyright (c) 2026 zhens
+版权所有 (c) 2026 Caokaixuandadi。保留所有权利。
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+一、允许（Permission）
+1. 你可以下载、安装并在自己的电脑上运行本软件（含为自用而复制到本机其他目录）。
+2. 你可以在自己承接的工程项目中**使用**本软件输出的计算结果、表格与文档。
+3. 你可以把本软件连同本许可协议原样提供给为你提供服务的同事，但不得公开发布。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+二、禁止（Prohibition）
+1. **不得修改**本软件的源代码、配置、技能文档与模板后对外提供，也不得制作衍生版本对外发布。
+2. **不得再分发**：不得将本软件（无论是否修改）上传至任何公开仓库、网盘、论坛、包管理器（含 npm、GitHub Packages 等）或以其他方式向不特定多数人提供。
+3. 不得销售、出租、以本软件作为付费服务或收费交付物的一部分。
+4. 不得移除或篡改本软件中的版权声明、作者标识与本许可协议。
+5. 不得将本软件用于违反中华人民共和国法律法规的用途。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+三、免责（Disclaimer）
+本软件按「现状」提供，不附带任何明示或默示的担保，包括但不限于适销性、特定用途适用性与不侵权的担保。作者不对因使用本软件产生的任何直接或间接损失承担责任。计算结果须由具备相应资格的人员复核后方可用于正式工程设计与施工。
+
+四、终止（Termination）
+违反本协议任一条款，本许可自违反之日起自动终止，你应立即停止使用并删除全部副本。
+
+五、其它（Miscellaneous）
+本协议未明确授予的权利均由作者保留。本协议适用中华人民共和国法律。
+
+────────────────────────────────────────────
+
+English summary (for clarity only; the Chinese text above prevails):
+Copyright (c) 2026 Caokaixuandadi. All rights reserved.
+PERMITTED: download, install and run this software on your own computers; use its outputs in your own engineering projects; pass it on verbatim, together with this license, to a colleague working for you — but not to the public.
+PROHIBITED: modifying the software (source, config, skills, templates) and distributing the modified version; redistributing or publishing the software in any form to the public (public repositories, file-sharing sites, package registries including npm and GitHub Packages); selling, renting or bundling it into paid deliverables; removing copyright notices.
+NO WARRANTY. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. ENGINEERING RESULTS MUST BE REVIEWED BY A QUALIFIED PROFESSIONAL BEFORE USE IN DESIGN OR CONSTRUCTION.
+This license terminates automatically upon any breach.
