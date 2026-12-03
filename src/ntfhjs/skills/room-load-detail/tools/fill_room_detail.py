@@ -129,6 +129,113 @@ def flat(v, n: int = HOURS, default=0.0):
     return [float(default)] * n
 
 
+# 附录 H 的逐时表（表H.0.2 t_wlc、表H.0.3 C_clc）列头是「时刻 1…24」，
+# 而明细的逐时列是「8:00 → 次日 7:00」。取表行时必须右旋 7 位，
+# 否则整条曲线错 7 小时（1.2.x 及以前就是这么错的：t_wlc 峰值出现在 21:00 而不是 14:00）。
+TABLE_ROTATE = 7
+
+
+def table_to_8507(seq):
+    """把附录 H（时刻 1…24）的 24 个值转成明细的 8:00→次日7:00 时序。"""
+    vals = [float(x) for x in seq]
+    if len(vals) != HOURS:
+        return vals
+    return [vals[(i + TABLE_ROTATE) % HOURS] for i in range(HOURS)]
+
+
+def parse_use_hours(text):
+    """'8-18' / '8:00-18:00' / '8:00-12:00,13:00-18:00' → 使用小时集合（0…23，末端不含）。
+
+    例：'8-18' = 8:00 上班 18:00 下班，使用 8…17 时共 10 个整点；跨夜写 '22-7'。
+    """
+    hours = set()
+    for part in str(text).replace("，", ",").replace("~", "-").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        a, _, b = part.partition("-")
+        h1 = int(float(a.split(":")[0]) or 0)
+        h2 = int(float(b.split(":")[0])) if b else (h1 + 1)
+        if h2 == h1:
+            h2 = h1 + 1
+        h, guard = h1, 0
+        while guard < 25:
+            hours.add(h % 24)
+            guard += 1
+            h += 1
+            if h % 24 == h2 % 24:
+                break
+    return hours
+
+
+def folded_hours(use_hours):
+    """返回需要折叠的 24 小时里「非使用」的那些（按 8:00→7:00 顺序的整点）。"""
+    if not use_hours:
+        return []
+    return [h for h in ((8 + i) % 24 for i in range(HOURS)) if h not in use_hours]
+
+
+def hours_text(hours) -> str:
+    """{8..17} → "08:00—18:00"；散点 → "08:00、10:00"。"""
+    hs = sorted(set(hours))
+    if not hs:
+        return "—"
+    runs, start, prev = [], hs[0], hs[0]
+    for h in hs[1:]:
+        if h == prev + 1:
+            prev = h
+            continue
+        runs.append((start, prev))
+        start = prev = h
+    runs.append((start, prev))
+    return "、".join(f"{a:02d}:00—{(b + 1) % 24:02d}:00" for a, b in runs)
+
+
+def peak_hour_label(series) -> str:
+    """峰值出现时刻，按明细列（8:00→次日7:00）。"""
+    t = series.get("total") or []
+    if not t:
+        return "—"
+    return f"{(8 + t.index(max(t))) % HOURS:02d}:00"
+
+
+_SAID: set[str] = set()
+
+
+def warn(msg: str) -> None:
+    """打印一次告警（同一句只出现一次，批量时不会刷屏）。"""
+    if msg in _SAID:
+        return
+    _SAID.add(msg)
+    print(f"  ! {msg}")
+
+
+def fold_detail_hours(ws, use_hours) -> list[int]:
+    """把非使用时段的时间列折叠（隐藏）并在表尾写一句说明。返回被折叠的时刻。
+
+    只隐藏列、不改数值：值仍算在表里，侧车 *.verify.json 也照样是全 24 列，
+    复核脚本和计算书取值都不受影响；交付时想看就右键取消隐藏。
+    """
+    folded = folded_hours(use_hours)
+    if not folded:
+        return []
+    from openpyxl.styles import Alignment
+    from openpyxl.utils import get_column_letter
+
+    for h in folded:
+        ws.column_dimensions[get_column_letter(hourly_col((h - 8) % HOURS))].hidden = True
+    row = 184
+    ws.cell(row=row, column=1).value = (
+        f"注 7　非使用时段（{hours_text(folded)}）已折叠：这些列只是隐藏，"
+        f"值仍在表里（侧车 JSON 全 24 列）。本房间使用时段 {hours_text(use_hours)}；"
+        f"要显示就选中 B:Y 右键「取消隐藏」。")
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=25)
+    c = ws.cell(row=row, column=1)
+    c.alignment = Alignment(wrap_text=True, vertical="center")
+    ws.row_dimensions[row].height = 32
+    return folded
+
+
 # ---------------------------------------------------------------- 数据加载
 
 def load_json(p: Path, what: str):
@@ -176,21 +283,86 @@ def deep(d, dotted: str, default=None):
     return cur if cur not in (None, "") else default
 
 
-def hourly_tables(param_db: dict, city: str) -> dict:
+ZONE_TO_GROUP = (
+    ("严寒", "北京"),
+    ("寒冷", "北京"),
+    ("夏热冬暖", "广州"),
+    ("夏热冬冷", "上海"),
+    ("温和", "上海"),
+)
+
+
+def cclc_group(param_db: dict, city_row: dict, name: str):
+    """表H.0.3 注的适用城市 → (代表城市, 说明, 置信度)。"""
+    rule = (((param_db.get("hourlyTables") or {}).get("solar_clc") or {})
+            .get("适用城市规则") or {})
+    for group, members in rule.items():
+        if name == group or name in members:
+            return group, f"表H.0.3 注已列入「{group}」适用范围", "A"
+    zone = str((city_row or {}).get("thermal_zone") or "")
+    for key, group in ZONE_TO_GROUP:
+        if key in zone:
+            return group, f"表H.0.3 注未列本城市，按热工分区「{zone}」归到 {group}", "C"
+    return "上海", "表H.0.3 注未列本城市，默认归到上海", "C"
+
+
+def hourly_tables(param_db: dict, city: str, city_row: dict | None = None,
+                  mass: str = "轻质") -> dict:
+    """按城市挑附录 H 的代表行（表H.0.2/0.3/0.4），并转成 8:00→次日7:00 时序。
+
+    表不是「哪座城市都有行」：本地只转录了 长沙（H.0.2、H.0.4）与 上海·轻质（H.0.3）。
+    所以这里必须把「实际用了哪一行」返回给调用方写进表里，不能假装查到了本城市行。
+    """
     h = param_db.get("hourlyTables") or {}
-    twc = h.get("window_heat_transfer_twc") or {}
-    row = twc.get(city) or twc.get("长沙") or twc.get("上海")
-    if not row:
-        print("[错误] 规范参数库缺 window_heat_transfer_twc 行")
+    name = str(city or "").split("|")[-1]
+    warn: list[str] = []
+
+    twc_rows = h.get("window_heat_transfer_twc") or {}
+    if isinstance(twc_rows.get(name), list):
+        twc = table_to_8507(twc_rows[name]); src_twc = f"表H.0.2 {name} 行"
+    elif isinstance(twc_rows.get("长沙"), list):
+        twc = table_to_8507(twc_rows["长沙"])
+        src_twc = "表H.0.2 长沙 行（本城市未转录，借用代表城市）"
+        warn.append(f"表H.0.2 没有「{name}」行 → t_wlc 用长沙行，正式交付前请查 PDF p259–260")
+    else:
+        print("[错误] 规范参数库缺 hourlyTables.window_heat_transfer_twc")
         sys.exit(2)
-    cclc = ((h.get("solar_clc") or {}).get("上海_轻质")) or {}
-    dj = ((h.get("djmax") or {}).get(city)) or ((h.get("djmax") or {}).get("长沙")) or {}
-    return {"twc": list(row), "cclc": cclc, "djmax": dj}
+
+    solar = h.get("solar_clc") or {}
+    group, why, _ = cclc_group(param_db, city_row or {}, name)
+    row = solar.get(f"{group}_{mass}")
+    used = f"{group}·{mass}"
+    if not isinstance(row, dict):
+        row = solar.get("上海_轻质")
+        used = "上海·轻质"
+        if group != "上海" or mass != "轻质":
+            warn.append(f"表H.0.3 只有「上海·轻质」，{group}·{mass} 缺行 → 借用上海·轻质")
+    if not isinstance(row, dict):
+        print("[错误] 规范参数库缺 hourlyTables.solar_clc.上海_轻质")
+        sys.exit(2)
+    cclc = {o: table_to_8507(row[o]) for o in ("E", "S", "W", "N") if isinstance(row.get(o), list)}
+    src_cclc = f"{why}；取行 表H.0.3 {used}"
+
+    dj_rows = h.get("djmax") or {}
+    if isinstance(dj_rows.get(name), dict):
+        dj, src_dj = dj_rows[name], f"表H.0.4 {name} 列"
+    elif isinstance(dj_rows.get(group), dict):
+        dj, src_dj = dj_rows[group], f"表H.0.4 {group} 列"
+    elif isinstance(dj_rows.get("长沙"), dict):
+        dj, src_dj = dj_rows["长沙"], "表H.0.4 长沙 列（本城市未转录）"
+        warn.append(f"表H.0.4 没有「{name}」列 → D_jmax 用长沙列（PDF p264）")
+    else:
+        print("[错误] 规范参数库缺 hourlyTables.djmax")
+        sys.exit(2)
+
+    return {"twc": list(twc), "cclc": cclc, "djmax": dict(dj),
+            "src": {"twc": src_twc, "cclc": src_cclc, "djmax": src_dj},
+            "warn": warn, "group": group}
 
 
 # ---------------------------------------------------------------- 计算
 
-def compute_room(room: dict, cp: dict, ht: dict, param_db: dict) -> dict:
+def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float | None = None) -> dict:
     """算 24 列各分项冷负荷 + 冬季热负荷，返回 series 与汇总。"""
     area = float(room.get("area") or 0)
     if area <= 0:
@@ -208,6 +380,8 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict) -> dict:
     # 2.1.1 外墙：CL = K·F·(t_wlq − tn)
     wall = env.get("wall") or []
     twlq = room.get("t_wlq")
+    if isinstance(twlq, list) and len(twlq) >= HOURS:
+        room["_twlq_from_json"] = True  # 房间 JSON 里给的逐时值按「8:00→次日7:00」理解，不再旋转
     wall_s = z()
     if wall and wall[0].get("F"):
         if not (isinstance(twlq, list) and len(twlq) >= HOURS):
@@ -215,7 +389,8 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict) -> dict:
             twp = float(cp.get("summer_daily_mean") or (tn + 6))
             dr = float(cp.get("summer_daily_range") or 8)
             beta = ((param_db.get("hourlyTables") or {}).get("outdoor_hourly_temp") or {}).get("beta_24") or [0.0] * 24
-            twlq = [twp + b * dr + 1 for b in beta]
+            # beta_24 是「时刻 1…24」时序，热惰性修正 +1 后同样要旋到 8:00→7:00
+            twlq = table_to_8507([twp + b * dr + 1 for b in beta])
             room["_twlq_approx"] = True
         K = float(pick(wall[0], "K", default=0))
         F = float(pick(wall[0], "F", default=0))
@@ -262,10 +437,10 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict) -> dict:
     series["日射"] = solar_s
 
     # 2.2 稳态：内围护 / 内窗 / 内门 / 楼板 / 地面（温差 >3 ℃ 才计）
-    def steady(item) -> float:
+    def steady(item, default_nei=None) -> float:
         K = float(pick(item, "K", default=0))
         F = float(pick(item, "F", default=0))
-        t_nei = float(pick(item, "t_neighbor", default=tn))
+        t_nei = float(pick(item, "t_neighbor", default=tn if default_nei is None else default_nei))
         return K * F * (t_nei - tn) if abs(t_nei - tn) > 3 else 0.0
 
     inner_items = []
@@ -279,7 +454,16 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict) -> dict:
     series["内围护"] = [inner_total] * HOURS
 
     slab_total = sum(steady(it) for it in (env.get("slab") or []))
-    ground_total = sum(steady(it) for it in (env.get("ground") or []))
+    t_soil = float(t_ground if t_ground is not None else tn) or tn
+    ground_total = 0.0
+    for it in env.get("ground") or []:
+        given = it.get("t_neighbor") if isinstance(it, dict) else None
+        if given is not None and float(given) < 5.0:
+            warn(f"地面 t_邻 给了 {float(given):g}℃（像冬季温度），夏季改按室外日平均 {t_soil:g}℃ 计；"
+                 f"相邻空调房间的地面/楼板请写 slab")
+            ground_total += steady({**it, "t_neighbor": t_soil})
+        else:
+            ground_total += steady(it, default_nei=t_soil)
     series["楼板"] = [slab_total] * HOURS
     series["地面"] = [ground_total] * HOURS
 
@@ -483,9 +667,10 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
         ws.cell(row=rF, column=2).value = s["F"]
         ws[R["SC"]].value = s["SC"]
         ws[R["Cz"]].value = round(s["Cz"], 4)
-        ws[R["src_twlc"]].value = f"表H.0.2 {room.get('city')} 行"
-        ws[R["src_cclc"]].value = f"H.0.3 上海·轻质 {s['orient']} 向"
-        ws[R["src_djmax"]].value = f"H.0.4 {room.get('city')} {s['orient']} 向"
+        src = cfg["ht"]["src"]
+        ws[R["src_twlc"]].value = src["twc"]
+        ws[R["src_cclc"]].value = f"{src['cclc']}　{s['orient']} 向"
+        ws[R["src_djmax"]].value = f"{src['djmax']}　{s['orient']} 向"
 
     # 2.2 稳态：内墙 / 内窗 / 内门 / 楼板 / 地面（写 C 列 α、D 列 K、E 列 F、F 列 t邻、G 列 tn）
     env = room.get("envelope") or {}
@@ -624,7 +809,7 @@ def fill_heat(ws, room: dict, res: dict, cfg: dict) -> None:
 # ---------------------------------------------------------------- 主流程
 
 def fill_one(room: dict, cfg: dict) -> dict:
-    res = compute_room(room, cfg["cp"], cfg["ht"], cfg["param_db"])
+    res = compute_room(room, cfg["cp"], cfg["ht"], cfg["param_db"], cfg.get("t_ground"))
     tpl = Path(cfg["template"])
     out = Path(cfg["out"])
     out.mkdir(parents=True, exist_ok=True)
@@ -634,6 +819,7 @@ def fill_one(room: dict, cfg: dict) -> dict:
     wb = openpyxl.load_workbook(dst)
     fill_cold(wb[COLD], room, res, cfg)
     fill_heat(wb[HEAT], room, res, cfg)
+    folded = fold_detail_hours(wb[COLD], cfg.get("use_hours"))
     wb.save(dst)
 
     series = res["series"]
@@ -655,7 +841,11 @@ def fill_one(room: dict, cfg: dict) -> dict:
             "cfg": {"city": room.get("city"), "tn_summer": res["meta"]["tn_summer"]},
         },
         "winter": res["winter"],
-        "meta": res["meta"],
+        "meta": {**res["meta"],
+                 "use_hours": sorted(cfg["use_hours"]) if cfg.get("use_hours") else None,
+                 "folded_hours": folded,
+                 "peak_hour": peak_hour_label(series),
+                 "hourly_sources": cfg["ht"]["src"]},
     }
     side = out / (Path(name).stem + ".verify.json")
     side.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -675,6 +865,11 @@ def main() -> int:
     ap.add_argument("--tn-winter", type=float, default=20.0, help="冬季室内温度，默认 20")
     ap.add_argument("--heights", default="3.3 / 2.8", help="层高 / 吊顶高")
     ap.add_argument("--run-mode", default="24 h 连续", help="运行方式")
+    ap.add_argument("--use-hours",
+                    help="使用时段，如 8-18 / 8:00-18:00 / 8:00-12:00,13:00-18:00；"
+                         "给了就把非使用时段的逐时列折叠（隐藏）。房间 JSON 里的 use_hours 优先")
+    ap.add_argument("--mass", default="轻质", choices=("轻质", "重质"),
+                    help="表H.0.3 房间类型，默认轻质（有空调吊顶的客房可按重质）")
     ap.add_argument("--quiet", action="store_true", help="只打汇总表")
     args = ap.parse_args()
 
@@ -713,12 +908,18 @@ def main() -> int:
         print(f"模板：{tpl}\n输出：{args.out}\n房间：{len(rooms)} 间")
 
     done = []
+    said: set[str] = set()
     for room in rooms:
         if args.tn_summer:
             room.setdefault("summer", {})["tn"] = args.tn_summer
         if args.tn_winter:
             room.setdefault("winter", {})["tn"] = args.tn_winter
         cp = city_params(city_db, room.get("city") or "长沙")
+        ht = hourly_tables(param_db, room.get("city") or "长沙", cp,
+                           room.get("mass") or args.mass)
+        for m in ht["warn"]:
+            warn(m)
+        uh = room.get("use_hours") or room.get("hours") or args.use_hours
         flat_cp = {
             "summer_dry_bulb": deep(cp, "summer.dry_bulb_C"),
             "summer_wet_bulb": deep(cp, "summer.wet_bulb_C"),
@@ -730,25 +931,29 @@ def main() -> int:
             "winter_wind_v0": deep(cp, "winter.max_wind_mps"),
         }
         cfg = {
-            "cp": flat_cp, "ht": hourly_tables(param_db, room.get("city") or "长沙"),
+            "cp": flat_cp, "ht": ht,
             "param_db": param_db, "template": tpl, "out": args.out,
             "project": args.project, "heights": args.heights, "run_mode": args.run_mode,
+            "use_hours": parse_use_hours(uh) if uh else None,
+            "t_ground": flat_cp["summer_daily_mean"],
         }
         r = fill_one(room, cfg)
         done.append(r)
         if not args.quiet:
             res = r["res"]
-            print(f"  ✓ {r['room'].get('code')}：峰值 {res['peak']:.1f} W，"
-                  f"指标 {res['index_w_m2']:.1f} W/m²，冬季 {res['winter']['total']:.1f} W"
+            fold = f"，非使用时段已折叠 {hours_text(cfg['use_hours'] and folded_hours(cfg['use_hours']) or [])}" if cfg["use_hours"] else ""
+            print(f"  ✓ {r['room'].get('code')}：峰值 {res['peak']:.1f} W @ {peak_hour_label(res['series'])}，"
+                  f"指标 {res['index_w_m2']:.1f} W/m²，冬季 {res['winter']['total']:.1f} W{fold}"
                   f" → {Path(r['file']).name}")
 
-    print(f"\n{'编号':<8}{'面积':>9}{'峰值W':>11}{'W/m²':>9}{'冬季W':>10}{'W/m²':>8}")
+    print(f"\n{'编号':<8}{'面积':>9}{'峰值W':>11}{'W/m²':>9}{'峰值时刻':>9}{'冬季W':>10}{'W/m²':>8}")
     for r in done:
         res = r["res"]
         area = res["meta"]["area"]
         wr = res["winter"]["total"]
         print(f"{str(r['room'].get('code')):<8}{area:>9.2f}{res['peak']:>11.1f}"
-              f"{res['index_w_m2']:>9.1f}{wr:>10.1f}{(wr / area if area else 0):>8.1f}")
+              f"{res['index_w_m2']:>9.1f}{peak_hour_label(res['series']):>9}"
+              f"{wr:>10.1f}{(wr / area if area else 0):>8.1f}")
     print(f"\n已输出 {len(done)} 个文件 → {args.out}（侧车 *.verify.json 供 verify_detail.py 复核）")
     return 0
 
