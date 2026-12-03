@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [

@@ -338,14 +338,15 @@ def hourly_tables(param_db: dict, city: str, city_row: dict | None = None,
         sys.exit(2)
 
     solar = h.get("solar_clc") or {}
+    tables = solar.get("tables") if isinstance(solar.get("tables"), dict) else solar
     group, why, _ = cclc_group(param_db, city_row or {}, name)
-    row = solar.get(f"{group}_{mass}")
+    row = tables.get(f"{group}_{mass}")
     used = f"{group}·{mass}"
     if not isinstance(row, dict):
-        row = solar.get("上海_轻质")
+        row = tables.get("上海_轻质")
         used = "上海·轻质"
         if group != "上海" or mass != "轻质":
-            warn.append(f"表H.0.3 只有「上海·轻质」，{group}·{mass} 缺行 → 借用上海·轻质")
+            warn.append(f"表H.0.3 缺「{group}·{mass}」，退回 上海·轻质（请人工核对）")
     if not isinstance(row, dict):
         print("[错误] 规范参数库缺 hourlyTables.solar_clc.上海_轻质")
         sys.exit(2)

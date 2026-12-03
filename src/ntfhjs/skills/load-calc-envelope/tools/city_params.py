@@ -178,17 +178,18 @@ def hourly_block(param_db: dict, key: str, city_row: dict, mass: str = "轻质")
 
     # 表H.0.3 C_clc
     solar = ht.get("solar_clc") or {}
+    tables = solar.get("tables") if isinstance(solar.get("tables"), dict) else solar
     group, why, conf_cclc = cclc_group(param_db, city_row, name)
-    row = solar.get(f"{group}_{mass}")
     used_key = f"{group}_{mass}"
+    row = tables.get(used_key)
     if not isinstance(row, dict):
-        row = solar.get("上海_轻质")
+        row = tables.get("上海_轻质")
         used_key = "上海_轻质"
-        if group != "上海" or mass != "轻质":
-            warn.append(f"表H.0.3 只转录了「上海·轻质」，{group}·{mass} 缺行 → 借 上海·轻质")
+        if isinstance(row, dict):
+            warn.append(f"表H.0.3 缺「{group}·{mass}」，退回 上海·轻质（请人工核对）")
             conf_cclc = "C"
     if not isinstance(row, dict):
-        raise SystemExit("[错误] 规范参数库缺 solar_clc.上海_轻质")
+        raise SystemExit("[错误] 规范参数库缺 solar_clc.tables.上海_轻质")
     cclc = {o: [float(x) for x in row[o]] for o in ("E", "S", "W", "N") if isinstance(row.get(o), list)}
 
     # 表H.0.4 D_jmax
