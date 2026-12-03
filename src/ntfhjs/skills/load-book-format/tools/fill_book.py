@@ -45,9 +45,62 @@ from typing import Dict, List, Optional
 
 try:
     import openpyxl
+    from openpyxl.styles import Color, Font
     from openpyxl.utils import get_column_letter
 except ImportError:  # pragma: no cover
     sys.exit("需要 openpyxl：pip install openpyxl")
+
+# 交付件里不能再出现模板的「灰色示例字」：写值的同时把字体刷回黑体、取消斜体
+INK = Color(rgb='FF000000')
+
+
+def ink(cell):
+    """把模板示例的灰/斜体刷成正常黑体（保留字号与加粗）。"""
+    f = cell.font
+    size = getattr(f, 'sz', None) or 9
+    cell.font = Font(name=f.name, size=size, bold=f.bold, italic=False, color=INK)
+    return cell
+
+
+def _loose(text) -> str:
+    """去掉空白、括号、下划线、斜杠等一切标点，只留中英文与数字。"""
+    return re.sub(r'[^0-9A-Za-z\u4e00-\u9fff]', '', text or '')
+
+
+_LOOSE_INDEX = None
+
+
+def label_lookup(text):
+    """
+    按模板里的标签文字找值键。三级匹配：
+      ① 原样（去空白）
+      ② 宽松（忽略括号/下划线/斜杠）
+      ③ 宽松后缀（模板写「外表面放热系数 α_w (W/m²·K)」，键只写「α_w」）
+    """
+    global _LOOSE_INDEX
+    key = norm_label(text)
+    if not key:
+        return None
+    if key in LABEL_KEYS:
+        return LABEL_KEYS[key]
+    if _LOOSE_INDEX is None:
+        _LOOSE_INDEX = [(_loose(norm_label(k)), v) for k, v in LABEL_KEYS.items()]
+    lk = _loose(key)
+    for kk, val in _LOOSE_INDEX:
+        if kk and (lk == kk or lk.endswith(kk)):
+            return val
+    for kk, val in _LOOSE_INDEX:
+        if kk and lk and kk.endswith(lk):
+            return val
+    return None
+
+
+def setv(cell, value):
+    """写值 + 刷黑（合并单元格只读，跳过）。"""
+    if isinstance(cell, openpyxl.cell.cell.MergedCell):
+        return cell
+    cell.value = value
+    return ink(cell)
 
 HOURS = 24
 BLOCK_ROWS = 20           # 模板每个房间块占 20 行（1 标题 / 2 表头 / 3 空 / 4 时刻 / 5–13 负荷源 / 14 小计 / 15–20 参数表）
@@ -547,7 +600,7 @@ def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
     vals, series, sub = data['vals'], data['series'], data['subtotal']
 
     # 房间号（A 列，块第 5 行 = base+4）
-    ws.cell(row=base + 4, column=1).value = room_no
+    setv(ws.cell(row=base + 4, column=1), room_no)
 
     # 逐时 5~6 行：按 B 列标签定位
     for r in range(base + 4, base + 13):
@@ -560,8 +613,7 @@ def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
                 if name == '食物' and not ws.cell(row=r, column=2).value:
                     ws.cell(row=r, column=2).value = '食物'
                 for i in range(HOURS):
-                    cell = ws.cell(row=r, column=3 + i)
-                    cell.value = int(round(arr[i]))
+                    cell = setv(ws.cell(row=r, column=3 + i), int(round(arr[i])))
                     cell.number_format = '#,##0'
                 break
 
@@ -575,18 +627,22 @@ def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
         23: round(sub['heat_kw'], 3), 25: round(sub['heat_index'], 1),
     }
     for col, v in cells.items():
-        ws.cell(row=rs, column=col).value = v
+        setv(ws.cell(row=rs, column=col), v)
 
-    # 参数表：扫 4 组标签列
+    # 参数表：先把模板示例值整片清掉并刷黑（交付件不许留灰色示例数字），再写真有数据的格子
     for r in range(base + 4, base + 20):
         for lc in (27, 31, 35, 39):
-            key = LABEL_KEYS.get(norm_label(ws.cell(row=r, column=lc).value))
+            setv(ws.cell(row=r, column=lc + 2), None)
+
+    for r in range(base + 4, base + 20):
+        for lc in (27, 31, 35, 39):
+            key = label_lookup(ws.cell(row=r, column=lc).value)
             if not key or key not in vals:
                 continue
             v = vals[key]
             if isinstance(v, float):
                 v = round(v, 3)
-            ws.cell(row=r, column=lc + 2).value = v
+            setv(ws.cell(row=r, column=lc + 2), v)
         # 体积/面积这类需要联动的：已在上面的 vals 里
     return warns
 
@@ -605,7 +661,7 @@ def write_brief(ws, row: int, floor_no: int, data: dict):
         cell = ws.cell(row=row, column=i)
         if isinstance(cell, openpyxl.cell.cell.MergedCell):
             continue   # 楼层列整层合并，只有首行可写
-        cell.value = val
+        setv(cell, val)
 
 
 SUMMARY_COLS = [
@@ -629,7 +685,7 @@ def write_summary(ws, row: int, idx: int, data: dict):
     v = dict(data['vals'])
     v['idx'] = idx
     for i, key in enumerate(SUMMARY_KEYS, start=1):
-        ws.cell(row=row, column=i).value = v.get(key)
+        setv(ws.cell(row=row, column=i), v.get(key))
 
 
 # ---------------------------------------------------------------- 主流程
@@ -719,18 +775,23 @@ def main(argv=None) -> int:
         if not a.dry_run:
             for idx in range(len(rs), a.per_floor):
                 base = 1 + BLOCK_ROWS * idx
-                ws.cell(row=base + 4, column=1).value = None
+                setv(ws.cell(row=base + 4, column=1), None)
+                # 逐时区、小计区、参数表区全部清空并刷黑（模板示例是灰斜体，留着就是交付事故）
                 for r in range(base + 4, base + 13):
                     for c in range(3, 3 + HOURS):
-                        ws.cell(row=r, column=c).value = None
+                        setv(ws.cell(row=r, column=c), None)
                 for c in (3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25):
-                    ws.cell(row=base + 13, column=c).value = None
+                    setv(ws.cell(row=base + 13, column=c), None)
+                for r in range(base + 4, base + 20):
+                    for lc in (27, 31, 35, 39):
+                        setv(ws.cell(row=r, column=lc + 2), None)
                 if brief is not None:
                     row = 4 + (floor_no - 1) * 21 + idx
                     for c in range(2, 17):
                         cell = brief.cell(row=row, column=c)
                         if not isinstance(cell, openpyxl.cell.cell.MergedCell):
-                            cell.value = None
+                            setv(cell, None)
+
         print('  第 %d 层：写入 %d 间 → %s' % (floor_no, len(rs), ws.title))
 
     if skipped:
