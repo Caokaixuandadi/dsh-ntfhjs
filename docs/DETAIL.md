@@ -152,7 +152,8 @@
 ## 发布版 v1.3（2026-12-04）
 
 这一版把今天所有改动收口成对外发布版本，`package.json` / `index.js` 的版本号统一为 **1.3.0**，
-依赖包命名为 `ntfhsjv1.3依赖.zip`（约 296 MB，解压出 `国标\ 模板\ _data\` + `README.txt`）。
+依赖包命名为 `ntfhsjv1.3.zip`（约 286 MB，解压出 `国标\ 模板\ _data\` + `README.txt`）。
+注意：GitHub 会把附件名里的中文（如「依赖」）去掉，所以 Release 上的实际文件名是 `ntfhsjv1.3.3.zip`，本地打包名可以带中文。
 
 包含：
 
@@ -230,7 +231,14 @@
 2. `index.js` `DATA_ITEMS` 由 9 项增为 **10 项**（国标 3 / 模板 4 / `_data` 3），`ntfhjs_status` 会一起检查；
    `dataReadmeText()` 改为「只放这四个最新版」，并写明明细 v5 与技能 assets 同源。
 3. `scripts/build-data-zip.ps1` 的 `$required` 增加 `模板\房间负荷计算明细_模板v5`，旧版 `_v4` 仍在 `$forbidden` 里拦。
-4. 版本号 1.3.3；依赖包改名 `ntfhsjv1.3.3依赖.zip`（模板 4 项，总条目 21）。
+4. 版本号 1.3.3；依赖包改名 `ntfhsjv1.3.3依赖.zip`（模板 4 项，总条目 21）。GitHub Release 上实际保存为 `ntfhsjv1.3.3.zip`（附件名里的中文被去掉），直链 https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/download/v1.3.3/ntfhsjv1.3.3.zip
 
 验证：解包后 `模板/` 4 项齐全；`房间负荷计算明细_模板v5.xlsx` 与技能 assets sha256 相同；
 `fill_room_detail.py` 默认仍读技能 assets（技能目录永远随插件走），数据目录那份只是给人看/备查。
+
+## v1.3.3 正式发布到 GitHub
+
+- 仓库：https://github.com/Caokaixuandadi/dsh-ntfhjs（34 个文件，main，6 个标签 v1.2.0 / v1.3.0 / v1.3.0-release / v1.3.1 / v1.3.2 / v1.3.3）
+- Release：https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/tag/v1.3.3，附件 `ntfhsjv1.3.3.zip` 286 MB
+- 提交身份已重写为 `Caokaixuandadi <364142192+Caokaixuandadi@users.noreply.github.com>`，全部 10 个提交（SHA 因此全变，旧历史备份在 `.tmp\ntfhjs-before-identity.bundle`）
+- 本机 git 走 FlClash 的本地代理（`http.proxy = http://127.0.0.1:7890`）才能连 github.com；`api.github.com` 与 `ssh.github.com:443` 直连可通
