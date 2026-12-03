@@ -36,7 +36,7 @@
 
 - 同步了哪几个技能、各写了几个文件、删掉了哪些陈旧文件
 - 用的是哪个 Python（**优先选带 `ezdxf` 的那个**，Windows 商店的 0 字节 `python.exe` 会被跳过）
-- 依赖数据 10 项是否齐（国标 3 / 模板 4 / `_data` 3）
+- 依赖数据 9 项是否齐（国标 3 / 模板 3 / `_data` 3，模板只认最新版）
 
 技能同步的规矩：
 - 只覆盖**带本插件标记**（`.ntfhjs-installed.json`）的技能，别人同名的技能不动；
@@ -45,7 +45,7 @@
 
 ## 依赖数据（必须单独解压）
 
-技能里的国标、手册、模板不随插件走，另有一个 **ntfhsjv1.3依赖.zip**（约 296 MB）。
+技能里的国标、手册、模板不随插件走，另有一个 **ntfhsjv1.3.2依赖.zip**（约 291 MB）。
 把它解压到：
 
 ```
@@ -113,7 +113,7 @@ pip install -i https://mirrors.aliyun.com/pypi/simple ^
 | `FileNotFoundError: ...\.dsh\ntfhjs\规范参数库.json` | 老版本把 `{WORK}` 当数据根，实际在 `ntfhjs\_data\` | 1.1.0 已修；脚本会依次试 `<你给的>\`、`<你给的>\_data\`、`<上一级>\_data\`、`$DSH_HOME\ntfhjs\_data\`，全找不到会打印试过哪些路径 |
 | `--template/--rooms/--city 给了没反应` | 1.0.0 是老脚本，没有 argparse | 1.1.0 全参数解析，`--help` 可见 |
 | 明细只出冷负荷、热负荷空 | 1.0.0 没写热表 | 1.1.0 写热表 20–26 行 + C56–C61，并用 `--tn-winter` 等参数 |
-| 依赖包 `模板\房间负荷计算明细_模板_v4.xlsx` 行号对不上 | v4 是旧版式，技能按 v5 写死 | 用技能自带 `assets\房间负荷计算明细_模板v5.xlsx`；启动日志会提示 v4 是旧版式 |
+| 依赖包 `模板\房间负荷计算明细_模板_v4.xlsx` 行号对不上 | 依赖包自 v1.3.2 起不再发 v4（技能按 v5 写死） | 用技能自带 `assets\房间负荷计算明细_模板v5.xlsx`；老电脑上留着的那份 v4 直接删掉 |
 | `ERROR: No matching distribution found for ezdxf` | 解释器太新（如 3.15）没有轮子，或没网 | 在插件 config 里 `python` 指到 DSH 自带 3.12 运行时（启动日志里的「来自 bundled-runtime」那个路径）；或 `pip install --no-index --find-links <wheel目录>` |
 | `[错] 找不到 DWG 解析服务` | 1.0.0 把作者机器路径写死 | 1.1.0 自动找 `%LOCALAPPDATA%\DWGMCPServer\current\`、`Program Files`、PATH；也可 `--server` 或环境变量 `NTFHJS_DWG_SERVER` |
 | `spawn EPERM` | DSH 沙箱禁了子进程 | 语法自检会自动跳过（只记一条 warn），不影响同步；要跑脚本请给会话放开子进程权限 |
@@ -128,7 +128,7 @@ pip install -i https://mirrors.aliyun.com/pypi/simple ^
 ```
 数据目录：C:\Users\<你>\.dsh\ntfhjs
 
-依赖数据 0/10 项就位
+依赖数据 0/9 项就位
 缺：国标/GB50736、国标/GB50189、_data/城市气象库.json …
 处置：把「ntfhjs 插件依赖」压缩包里的 国标/、模板/、_data/ 解压到 C:\Users\<你>\.dsh\ntfhjs
 
@@ -141,11 +141,11 @@ Python：D:\Python\Python315\python.exe（3.15.2，来自 PATH）
 
 ## 从 GitHub 安装（分享给别人时照这段抄）
 
-1. 打开仓库的 **Releases**，下载 `ntfhsjv1.3依赖.zip`（数据包，约 296 MB，不要下源码包那个）。
+1. 打开仓库的 **Releases**，下载 `ntfhsjv1.3.2依赖.zip`（数据包，约 291 MB，不要下源码包那个）。
 2. 克隆或下载本仓库，在 DSH 里 **Plugins → Add plugin**，选仓库目录（`package.json` 所在那一层）。
 3. 把数据包里的 `国标\`、`模板\`、`_data\` 三个目录解压到 `%USERPROFILE%\.dsh\ntfhjs\`。
    插件第一次启动会把这个目录和三个子目录建好，里面的 `README.txt` 写着每个目录该放什么。
-4. 重启 DSH。会话里说「查一下 ntfhjs 依赖」，或直接看插件启动日志里「依赖数据 10/10」那一行。
+4. 重启 DSH。会话里说「查一下 ntfhjs 依赖」，或直接看插件启动日志里「依赖数据 9/9」那一行。
 
 数据包固定地址（发布后替换成你的仓库）：
 

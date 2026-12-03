@@ -49,11 +49,11 @@ whenToUse: "用户说“出计算书”“更新计算书”“按上个格式�
 
 ## 模板 v2 一键灌数（`tools/fill_book.py`，推荐）
 
-模板：`{WORK}\工程计算书_模板_v2.xlsx`（8 个表：`工程信息及计算依据` / `负荷计算简略表` / `一层…五层负荷计算详尽表` / `房间参数汇总表`）。
+模板：`{TPL}\工程计算书_模板_v2.xlsx`（依赖数据里的最新版；`{WORK}` 是数据根目录，模板在它的 `模板\` 子目录下）（8 个表：`工程信息及计算依据` / `负荷计算简略表` / `一层…五层负荷计算详尽表` / `房间参数汇总表`）。
 每层 20 个房间块（每块 20 行：逐时表 A1:Y14 + 右侧参数表 AA:AP），简述表 5 层 × 20 行 + 各层小计 + 全楼合计（都是公式），参数表第 3 页起一页一块、A3 横向。
 
 ```powershell
-python tools\fill_book.py --book 工程计算书_模板_v2.xlsx `
+python tools\fill_book.py --book "%USERPROFILE%\.dsh\ntfhjs\模板\工程计算书_模板_v2.xlsx" `
     --rooms 03_负荷\rooms.json --details 04_交付\ `
     --out 工程计算书_已填.xlsx [--per-floor 20] [--dry-run]
 ```
