@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "HVAC Load Calculation",
+    "description": "Extract air-conditioned rooms from CAD floor plans, classify envelope boundaries, compute hourly cooling/heating loads per GB50736, and produce room detail sheets plus a project calculation book. Ships 7 ready-to-use skills: drawing intake, envelope colouring, envelope loads, indoor heat sources, room detail, calculation book, parameter hand-out. The referenced standards, manual and templates ship separately in the ntfhjs plugin-dependencies archive.",
+    "detail": "docs/DETAIL.md"
+  }
+}

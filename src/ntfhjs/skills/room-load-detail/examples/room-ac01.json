@@ -1,0 +1,35 @@
+{
+  "code": "AC-01",
+  "name": "商铺A（东向全玻璃幕墙）",
+  "area": 102.56,
+  "in_door_area": 0,
+  "city": "长沙",
+  "summer": { "tn": 26, "rh": 50 },
+  "winter": { "tn": 20, "rh": 40, "twn": -1.9, "v0": 3.0 },
+  "envelope": {
+    "wall": [],
+    "roof": [],
+    "curtain": [
+      { "K": 1.84, "F": 90.0, "orient": "E", "SC": 0.4 }
+    ],
+    "inner_wall": [
+      { "name": "内墙 2", "K": 2.0, "F": 30.0, "t_neighbor": 30.0, "alpha": 0.4 }
+    ],
+    "inner_window": [],
+    "inner_door": [],
+    "slab": [],
+    "ground": []
+  },
+  "people": { "n": 34, "phi": 0.93, "qs": 61, "qq": 73, "clq": "24h" },
+  "light": { "scheme": 2, "n1": 1.0, "N": 1128, "X": "24h" },
+  "equip": { "q_f": 5, "X": "24h" },
+  "food": { "n": 0, "per_person": 17.4 },
+  "fresh": { "L": 1020, "h_w": 88.21, "h_n": 53.17 },
+  "winter_add": [
+    { "item": "朝向修正 东", "rate": 0.05 },
+    { "item": "风力附加", "rate": 0.0 }
+  ],
+  "winter_leak": [
+    { "item": "渗 1（幕墙缝隙）", "L": 120, "c": 0.7 }
+  ]
+}

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f5fa8"/>
+      <stop offset="1" stop-color="#0d2f57"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="url(#bg)"/>
+  <!-- 雪花（冷负荷） -->
+  <g stroke="#eaf3fb" stroke-width="4.5" stroke-linecap="round">
+    <line x1="46" y1="40" x2="46" y2="80"/>
+    <line x1="28.6" y1="50" x2="63.4" y2="70"/>
+    <line x1="28.6" y1="70" x2="63.4" y2="50"/>
+    <path d="M46 40l-6 6M46 40l6 6M46 80l-6-6M46 80l6-6"/>
+  </g>
+  <!-- 温度计（热负荷） -->
+  <g>
+    <rect x="82" y="34" width="12" height="38" rx="6" fill="none" stroke="#f6b73c" stroke-width="4.5"/>
+    <circle cx="88" cy="80" r="11" fill="#f6b73c"/>
+    <line x1="88" y1="72" x2="88" y2="46" stroke="#f6b73c" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+  <!-- 底部风管线条 -->
+  <path d="M18 104h92" stroke="#5b9bd5" stroke-width="5" stroke-linecap="round" opacity="0.85"/>
+</svg>

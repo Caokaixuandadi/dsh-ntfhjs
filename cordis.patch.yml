@@ -1,0 +1,6 @@
+# dsh-ntfhjs loader patch
+- insert:
+    - id: ntfhjs
+      name: dsh-ntfhjs
+      config:
+        overwriteSkills: true

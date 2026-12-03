@@ -1,0 +1,38 @@
+{
+  "name": "dsh-ntfhjs",
+  "version": "1.2.0",
+  "type": "module",
+  "description": "暖通负荷计算：从 CAD 图纸框选空调房间、按围护类型染色、按 GB50736 算围护与室内热源逐时负荷，出房间明细表与工程计算书。",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/DETAIL.md",
+    "icon.svg",
+    "README.md",
+    "src/ntfhjs/skills"
+  ],
+  "engines": {
+    "dsh": ">=0.2.0"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "hvac",
+    "load-calculation",
+    "gb50736",
+    "暖通",
+    "负荷计算"
+  ],
+  "author": "zhens",
+  "license": "MIT"
+}
