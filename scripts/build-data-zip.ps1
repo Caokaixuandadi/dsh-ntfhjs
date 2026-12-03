@@ -5,7 +5,8 @@
 param(
     [string]$DataRoot = (Join-Path $env:USERPROFILE '.dsh\ntfhjs'),
     [string]$OutDir = (Join-Path $PSScriptRoot '..\dist'),
-    [string]$Version = '1.2.0'
+    [string]$Version = '1.3',
+    [string]$ZipName = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,13 +32,16 @@ $required = @(
     '模板\围护结构参数录入表',
     '模板\室内热源参数表',
     '模板\工程计算书模板',
+    '模板\工程计算书_模板_v2',
     '_data\城市气象库.json',
     '_data\规范参数库.json',
     '_data\规范索引.json'
 )
 $missing = @()
 foreach ($item in $required) {
-    $hit = Get-ChildItem -Path (Join-Path $DataRoot $item) -ErrorAction SilentlyContinue
+    # 没写扩展名的是「前缀匹配」（如 国标\GB50736 → GB50736-2012 …pdf）
+    $pattern = if ($item -match '\.[A-Za-z0-9]+$') { $item } else { "$item*" }
+    $hit = Get-ChildItem -Path (Join-Path $DataRoot $pattern) -ErrorAction SilentlyContinue
     if (-not $hit) { $missing += $item }
 }
 if ($missing.Count -gt 0) {
@@ -45,23 +49,38 @@ if ($missing.Count -gt 0) {
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$zip = Join-Path $OutDir ("ntfhjs-deps-{0}.zip" -f $Version)
+if (-not $ZipName) { $ZipName = ("ntfhjs-deps-{0}.zip" -f $Version) }
+if ($ZipName -notmatch '\.zip$') { $ZipName += '.zip' }
+$zip = Join-Path $OutDir $ZipName
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
-Write-Host "正在压缩（约 280 MB，需要几分钟）…"
-$paths = $needDirs | ForEach-Object { Join-Path $DataRoot $_ }
-Compress-Archive -Path $paths -DestinationPath $zip -CompressionLevel Optimal
-
-# 顺手把数据目录里的说明 README.txt 放进包根，用户解压后一眼能看到放哪
-$readme = Join-Path $DataRoot 'README.txt'
-if (Test-Path $readme) {
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $archive = [System.IO.Compression.ZipFile]::Open($zip, 'Update')
-    try {
-        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $readme, 'README.txt')
-    } finally {
-        $archive.Dispose()
+Write-Host "正在压缩（约 300 MB，需要几分钟）…"
+# 不用 Compress-Archive：PowerShell 5.1 写出的条目名用反斜杠（国标\a.pdf），
+# 解压到 macOS/Linux 或别的解压工具里会变成一个怪文件名。这里手工写正斜杠。
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    foreach ($d in $needDirs) {
+        $dir = Join-Path $DataRoot $d
+        $files = Get-ChildItem $dir -File -Recurse
+        foreach ($f in $files) {
+            $rel = $f.FullName.Substring($DataRoot.Length).TrimStart('\', '/')
+            $entryName = $rel -replace '\\', '/'
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, $f.FullName, $entryName,
+                [System.IO.Compression.CompressionLevel]::Optimal)
+        }
     }
+    # 顺手把数据目录里的说明 README.txt 放进包根，用户解压后一眼能看到放哪
+    $readme = Join-Path $DataRoot 'README.txt'
+    if (Test-Path $readme) {
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, $readme, 'README.txt',
+            [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally {
+    $archive.Dispose()
 }
 
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)

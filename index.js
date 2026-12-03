@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.6.0'
+const VERSION = '1.3.0'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [
@@ -48,7 +48,7 @@ const SKILLS = [
 const SKIP_NAMES = new Set(['__pycache__', '.DS_Store', 'Thumbs.db', '.ntfhjs-installed.json'])
 const SKIP_EXT = new Set(['.pyc', '.pyo'])
 
-/** 依赖数据的 9 项（国标 3 / 模板 3 / _data 3）。 */
+/** 依赖数据的 10 项（国标 3 / 模板 4 / _data 3）。 */
 const DATA_ITEMS = [
   { kind: '国标', key: 'GB50736-2012 民用建筑供暖通风与空气调节设计规范（附条文说明）(1).pdf', label: 'GB50736' },
   { kind: '国标', key: '实用供热空调设计手册_第二版_陆耀庆.pdf', label: '陆耀庆手册' },
@@ -56,6 +56,7 @@ const DATA_ITEMS = [
   { kind: '模板', key: '围护结构参数录入表_v4.xlsx', label: '围护结构参数录入表' },
   { kind: '模板', key: '室内热源参数表_v17.xlsx', label: '室内热源参数表' },
   { kind: '模板', key: '工程计算书模板.xlsx', label: '工程计算书模板' },
+  { kind: '模板', key: '工程计算书_模板_v2.xlsx', label: '工程计算书模板 v2（fill_book.py 用）' },
   { kind: '_data', key: '城市气象库.json', label: '城市气象库.json' },
   { kind: '_data', key: '规范参数库.json', label: '规范参数库.json' },
   { kind: '_data', key: '规范索引.json', label: '规范索引.json' },
@@ -390,7 +391,7 @@ function dataReadmeText(root) {
     '国标\\   GB50736-2012 …pdf、GB50189-2015 …pdf、陆耀庆《实用供热空调设计手册》…pdf',
     '        常用还有：GB55015-2021、GB55016-2021、GBT50034-2024、GB51251-2017',
     '',
-    '模板\\   围护结构参数录入表_v4.xlsx、室内热源参数表_v16.xlsx、工程计算书模板.xlsx',
+    '模板\\   围护结构参数录入表_v4.xlsx、室内热源参数表_v17.xlsx、工程计算书模板.xlsx、工程计算书_模板_v2.xlsx',
     '        （房间明细用插件自带的 v5，别拿 模板\\房间负荷计算明细_模板_v4.xlsx 去算）',
     '',
     '_data\\  城市气象库.json、规范参数库.json、规范索引.json',
