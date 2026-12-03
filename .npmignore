@@ -1,0 +1,9 @@
+# 不随 npm 包发布的东西
+__pycache__/
+*.pyc
+*.pyo
+.tmp/
+dist/
+_install/
+.pytest_cache/
+**/.DS_Store
