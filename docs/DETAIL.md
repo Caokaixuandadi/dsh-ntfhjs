@@ -248,3 +248,14 @@
 - 仓库根目录 `LICENSE` 是**专有许可**：允许下载/安装/自用，禁止修改后再提供、禁止再分发、禁止商用。
 - `package.json` 的 `license` 字段写 `SEE LICENSE IN LICENSE`（npm 约定的自定义许可写法），`files` 里加 `LICENSE` 保证打出来的包带协议。
 - 技术事实：插件是明文 JS + Markdown 技能，**任何拿到安装包的人都能在本地改动**，代码层面无法阻止；能约束的是「对外提供/发布」这一行为，靠许可协议。
+
+## npm 发布记录
+
+- 包名：**`dsh-ntfhjs`**（public，无 scope），npm 页面 https://www.npmjs.com/package/dsh-ntfhjs
+- 首个正式版本：**1.3.3**，发布于 2026-12-04 04:26（UTC 2026-12-03T20:26）
+- 发布产物：tarball `https://registry.npmjs.org/dsh-ntfhjs/-/dsh-ntfhjs-1.3.3.tgz`（1.6 MB，32 个文件，解包 1.9 MB）
+- 许可证：专有（`SEE LICENSE IN LICENSE`），仓库根目录 `LICENSE` 随包发布
+- 维护者：`caokaixuan`；仓库 `github.com/Caokaixuandadi/dsh-ntfhjs`
+- 线上还有一个 **`0.0.0-stage`** —— 这是 npm 新版「暂存发布（staged publishing）」留下的占位版本（2 个文件 332 字节，描述 "Temporary package placeholder for staged publishing"）。`dist-tags.latest` 已指向 1.3.3，正常安装不会拿到它；如需彻底标记为废弃，在有终端的窗口里执行
+  `npm deprecate dsh-ntfhjs@0.0.0-stage "占位版本，请装 1.3.3+"`（该操作同样需要 2FA 网页授权）。
+- 发布动作的 2FA 事实：账号 2FA 模式 `auth-and-writes`，用的是**通行密钥（passkey / Windows Hello）**，没有 6 位验证码；`npm publish` 必须在**有终端的窗口**里跑，CLI 会打印 `https://www.npmjs.com/auth/cli/...` 让你在浏览器授权。在无 TTY 的进程里调用会直接 `EOTP` 退出。

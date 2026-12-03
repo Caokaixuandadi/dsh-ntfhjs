@@ -1,5 +1,7 @@
 # dsh-ntfhjs
 
+[![npm](https://img.shields.io/npm/v/dsh-ntfhjs.svg)](https://www.npmjs.com/package/dsh-ntfhjs)
+
 暖通负荷计算插件。给 DeepSeek Harness 用，装完直接多出 7 个技能（v1.1.0 起自带启动自检）。
 
 > **本包是 1.1.1「重建版」**：2026-12-03 磁盘事故后，按 12-02 的体检报告 + 已恢复的文件 + 规范原文重建。
