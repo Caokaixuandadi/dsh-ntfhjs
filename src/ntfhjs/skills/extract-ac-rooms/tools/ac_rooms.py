@@ -37,6 +37,7 @@ import json
 import math
 import os
 import shutil
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -148,67 +149,123 @@ def _split_csv(text: str) -> tuple:
     return tuple(x.strip() for x in (text or "").split(",") if x.strip())
 
 
-# ══════════════════════════ CAD 调用 ══════════════════════════
-def acad_exe():
-    """accoreconsole.exe 路径：只认环境变量 NTFHJS_ACAD，不猜安装目录。
+# ══════════════════════════ CAD 调用（探测统一交给 cad_env） ══════════════════════════
+_CAD_ENV = None
 
-    没设返回 None；设了但文件不存在抛 EnvError（配置错了要让人知道）。
+
+def _cad_env():
+    """兄弟技能 read-cad-drawing/tools 里的探测层；找不到就退回「只认环境变量」。"""
+    global _CAD_ENV
+    if _CAD_ENV is not None:
+        return _CAD_ENV or None
+    try:                                          # 两个工具目录都在 sys.path 时（技能整体同步后）
+        import cad_env as mod
+        _CAD_ENV = mod
+        return mod
+    except ImportError:
+        pass
+    here = Path(__file__).resolve().parent
+    for cand in (here.parent.parent / "read-cad-drawing" / "tools",
+                 here.parent / "read-cad-drawing" / "tools"):
+        if (cand / "cad_env.py").is_file():
+            sys.path.insert(0, str(cand))
+            try:
+                import cad_env as mod
+                _CAD_ENV = mod
+                return mod
+            except ImportError:
+                break
+    _CAD_ENV = False
+    return None
+
+
+def acad_exe(config=None):
+    """accoreconsole.exe：配置 → NTFHJS_ACAD → 注册表 → 常见目录 → PATH。
+
+    找不到返回 None；显式配了却不存在抛 EnvError（配错了要让人知道）。
     """
-    raw = os.environ.get(ACAD_ENV, "").strip().strip('"')
-    if not raw:
-        return None
-    if not os.path.isfile(raw):
-        raise EnvError("环境变量 {} 指向的文件不存在：{}".format(ACAD_ENV, raw))
-    return raw
+    mod = _cad_env()
+    if mod is None:                               # 退化：老行为，只认环境变量
+        raw = os.environ.get(ACAD_ENV, "").strip().strip('"')
+        if not raw:
+            return None
+        if not os.path.isfile(raw):
+            raise EnvError("环境变量 {} 指向的文件不存在：{}".format(ACAD_ENV, raw))
+        return raw
+    try:
+        info = mod.find_acad(config=config, strict=True)
+    except mod.EnvError as exc:
+        raise EnvError(str(exc))
+    return info.path if info.found else None
 
 
-def _acad_or_none():
+def _acad_or_none(config=None):
     """可选 CAD：没配就返回 None（只交 DXF），配错了打个警告继续。"""
     try:
-        return acad_exe()
+        return acad_exe(config)
     except EnvError as exc:
         sys.stderr.write("警告: {}（跳过 DWG，只交 DXF）\n".format(exc))
         return None
 
 
-def dwg_to_dxf(src: str, work: str) -> str:
-    """DWG → DXF（复制成 ASCII 名，scr 用 GB2312 写；中文路径 CAD 不吃）。"""
+def dwg_to_dxf(src: str, work: str, config=None, timeout: float = 600) -> str:
+    """DWG → DXF（复制成 ASCII 名执行；中文路径 CAD 不认）。"""
     if src.lower().endswith(".dxf"):
         return src
-    acad = acad_exe()
+    mod = _cad_env()
+    acad = acad_exe(config)
     if not acad:
+        if mod is not None:
+            raise EnvError(mod.acad_help_text(mod.find_acad(config=config, strict=False)))
         raise EnvError(
             "输入是 DWG，但没有可用的 AutoCAD：请设置环境变量 NTFHJS_ACAD 指向 "
             "accoreconsole.exe，或先用 CAD 把图纸另存为 DXF 再跑。")
+    dxf = Path(work) / "base.dxf"
+    if mod is not None:
+        rc, output = mod.run_accore(
+            acad, src, work,
+            ['_.DXFOUT', '"{}"'.format(dxf.as_posix()), '16'],
+            timeout=timeout)
+        if not dxf.is_file():
+            raise EnvError("DWG 转 DXF 失败：" + mod.classify_acad_failure(output, rc))
+        return str(dxf)
+    # 退化路径（没有 cad_env 时的老实现）
     ascii_src = os.path.join(work, "src.dwg")
     shutil.copy2(src, ascii_src)
-    dxf = os.path.join(work, "base.dxf")
     scr = os.path.join(work, "dxfout.scr")
-    io.open(scr, "w", encoding="gb2312").write("_.DXFOUT\n{}\n16\n".format(dxf))
+    io.open(scr, "w", encoding="ascii", errors="replace").write(
+        '(setvar "FILEDIA" 0)\n_.DXFOUT\n{}\n16\nquit\n'.format(dxf.as_posix()))
     proc = subprocess.run([acad, "/i", ascii_src, "/s", scr],
                           capture_output=True, text=True, errors="replace")
-    if not os.path.exists(dxf):
+    if not dxf.is_file():
         raise EnvError("AutoCAD DXFOUT 失败（退出码 {}）：确认图纸能正常打开，"
                        "并核对 NTFHJS_ACAD。".format(proc.returncode))
-    return dxf
+    return str(dxf)
 
 
-def dxf_to_dwg(dxf: str, work: str, ver: str = "2018", acad: str | None = None):
+def dxf_to_dwg(dxf: str, work: str, ver: str = "2018", acad: str | None = None,
+               config=None, timeout: float = 600):
     """DXF → DWG；没有 CAD 返回 None（调用方只交 DXF，不算失败）。"""
     if acad is None:
-        acad = acad_exe()
+        acad = acad_exe(config)
     if not acad:
         return None
-    # CAD 不吃中文路径：先复制成 work 里的 ASCII 名再喂给它
-    ascii_dxf = os.path.join(work, "src_{}.dxf".format(ver))
-    shutil.copy2(dxf, ascii_dxf)
-    base = os.path.join(work, "out_{}".format(ver))
-    scr = os.path.join(work, "saveas_{}.scr".format(ver))
-    io.open(scr, "w", encoding="gb2312").write(
-        "FILEDIA\n0\n_.SAVEAS\n{}\n{}.dwg\n".format(ver, base))
-    subprocess.run([acad, "/i", ascii_dxf, "/s", scr], capture_output=True)
-    path = base + ".dwg"
-    return path if os.path.exists(path) else None
+    mod = _cad_env()
+    base = Path(work) / "out_{}".format(ver)
+    if mod is not None:
+        mod.run_accore(acad, dxf, work,
+                       ['_.SAVEAS', ver, '"{}"'.format(base.as_posix())],
+                       timeout=timeout)
+    else:
+        # 退化路径：老实现
+        ascii_dxf = os.path.join(work, "src_{}.dxf".format(ver))
+        shutil.copy2(dxf, ascii_dxf)
+        scr = os.path.join(work, "saveas_{}.scr".format(ver))
+        io.open(scr, "w", encoding="ascii", errors="replace").write(
+            '(setvar "FILEDIA" 0)\n_.SAVEAS\n{}\n{}\nquit\n'.format(ver, base.as_posix()))
+        subprocess.run([acad, "/i", ascii_dxf, "/s", scr], capture_output=True)
+    path = base.with_suffix(".dwg")
+    return str(path) if path.is_file() else None
 
 
 # ══════════════════════════ 房间 JSON 读写 ══════════════════════════

@@ -27,7 +27,7 @@ $py = "{PY}"
 & $py "{SKILLS}\extract-ac-rooms\tools\ac_rooms.py" 图纸.dwg --out 输出目录
 ```
 
-DWG 输入要 AutoCAD：`NTFHJS_ACAD` 指向 `accoreconsole.exe`（不设就只交 DXF，不给裸栈，退出码 2）。
+DWG 输入要 AutoCAD 2018+ 的 `accoreconsole.exe`：插件自动探测（配置 → `NTFHJS_ACAD` → 注册表 → 常见目录 → PATH），找不到才报错（只交 DXF，不给裸栈，退出码 2）。
 DXF 输入不需要 CAD。
 
 产出：
@@ -71,7 +71,7 @@ DXF 输入不需要 CAD。
 
 ### 1. 导出 DXF
 
-DWG 一律先转 ASCII 名的 DXF 再处理（libredwg / accoreconsole 都不吃中文路径）。用 `accoreconsole DXFOUT`，`.scr` 必须 **GB2312** 编码，UTF-8 的中文路径会废掉整个脚本。
+DWG 一律先转 DXF 再处理：图纸先复制到 ASCII 路径（`cad_env.AsciiWork`，中文目录/中文文件名都不影响），`.scr` 用 **ASCII** 写、内部路径也全是 ASCII（旧版写 GB2312，中文路径会废掉整个脚本）。
 
 ### 2. 定平面范围
 
@@ -151,9 +151,9 @@ mid  = net  + p_px * HALF_WALL           # 再到墙中线，HALF_WALL = 125
 3. **`ezdxf` 的 Vec3 不能切片**：`e.dxf.start[:2]` 报 `TypeError`，必须 `[0], [1]`。
 4. **`msp.get_extents()` 不存在**，用 `ezdxf.bbox.extents(msp, fast=True)`。
 5. **不要用 PowerShell here-string 写含中文的 .py**（"长沙"变 `��ɳ`），一律用 write 工具落盘。
-6. **`accoreconsole` 的 scr 必须 GB2312**，UTF-8 中文路径会废掉整个脚本。
+6. **`accoreconsole` 只吃 ASCII 路径**：1.4.0 起脚本自动复制到 `%TEMP%` 的 ASCII 名再调用，`.scr` 也用 ASCII 写；不要手写中文路径进 scr。
 7. **AutoCAD 2018 存出的 DWG 和 R2018 DXF，libredwg 打不开**（`DWG_ERR_IOERROR (4096)`），降 2013 也不行。验收图用 `cv2` 自绘 PNG。
-8. **中文文件名**：dwg 相关命令行工具先复制成 ASCII 名再处理。
+8. **中文文件名/中文目录**：1.4.0 起由 `cad_env.AsciiWork` 统一处理（复制到 `%TEMP%` 的 ASCII 路径，退出自动清理）。
 9. **文件被 AutoCAD 打开时 `Move-Item`/`Copy-Item` 失败**（"另一个进程正在使用"），交付前确认用户已关闭。
 10. **`SPACE` 层的数字不是房间面积**，是天正的面积标注（本例 4 个都是井道）。
 11. **图上多张平面时**（说明表、防火分区示意、屋顶排水）靠 `WALL` 层 bbox 定位主平面；房间名文字也只用同一 bbox 过滤，否则表里的字会误配。

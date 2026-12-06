@@ -1,13 +1,19 @@
-"""直接读 DWG：把图纸里的文字（TEXT/MTEXT/属性定义）连同图层、坐标全量导出来。
+"""直接读 DWG：把图纸里的文字（TEXT/MTEXT/块属性）连同图层、坐标全量导出来。
 
-自己起一个 dwg-mcp-server 进程、走 MCP stdio 协议翻页拉全量数据，一次跑完一张图，
-不用逐个工具调用、也不怕几千条文字翻页翻到手软。
+两条通道，自动选：
+
+* ``mcp`` —— 自己起一个 dwg-mcp-server 进程、走 MCP stdio 协议翻页拉全量；
+  需要 ``dwg-mcp-server.exe`` + ``dwg-worker.exe`` + ``libiconv-2.dll`` 三件都在。
+* ``dxf`` —— 借 AutoCAD 的 ``accoreconsole.exe`` 把 DWG 转成 DXF，再用 ``ezdxf`` 直接读；
+  只要机器上有 AutoCAD 就能跑，不依赖上面那三个文件，中文也更稳（AC1032 不走码表）。
 
 用法：
-    python tools/dwg_dump.py 建筑底图.dwg              # 导出 <图纸名>_texts.tsv / .json
-    python tools/dwg_dump.py 建筑底图.dwg --limit 30    # 只看前 30 条
+    python tools/dwg_dump.py 建筑底图.dwg               # 自动选通道
+    python tools/dwg_dump.py 建筑底图.dwg --via dxf      # 强制走 CAD 转 DXF
+    python tools/dwg_dump.py --diagnose                  # 只看环境体检，不读图
+    python tools/dwg_dump.py 建筑底图.dwg --limit 30     # 只看前 30 条
 
-TSV 列：type  handle  layer  x  y  text
+TSV 列：type  handle  layer  layer_handle  x  y  text
 """
 from __future__ import annotations
 
@@ -29,43 +35,13 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-def find_server() -> Path:
-    """找 dwg-mcp-server.exe：环境变量 NTFHJS_DWG_SERVER → 常见安装位置 → PATH。"""
-    cands = []
-    env = os.environ.get("NTFHJS_DWG_SERVER")
-    if env:
-        cands.append(Path(env))
-    local = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-    cands += [
-        local / "DWGMCPServer" / "current" / "dwg-mcp-server.exe",
-        local / "Programs" / "DWGMCPServer" / "dwg-mcp-server.exe",
-        Path("C:/Program Files/DWGMCPServer/dwg-mcp-server.exe"),
-    ]
-    found = shutil.which("dwg-mcp-server") or shutil.which("dwg-mcp-server.exe")
-    if found:
-        cands.append(Path(found))
-    for c in cands:
-        if c.exists():
-            return c
-    raise SystemExit(
-        "[错] 找不到 DWG 解析服务 dwg-mcp-server.exe\n"
-        "     找过这些位置：\n"
-        + "\n".join(f"       - {c}" for c in cands)
-        + "\n     三条路：\n"
-        "       1) 装 DWG MCP Server（默认装到 %LOCALAPPDATA%\\DWGMCPServer\\current\\）\n"
-        "       2) 设环境变量 NTFHJS_DWG_SERVER=<dwg-mcp-server.exe 的绝对路径>\n"
-        "       3) 用 --server 直接指定\n"
-        "     只是想读文字：把图纸另存为 DXF，再用本脚本（DXF 不需要这个服务）")
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
+import cad_env  # noqa: E402  （同目录的探测层）
 
-SERVER = None  # 惰性解析，--server / 环境变量 / 常见位置，见 find_server()
-TEXT_TYPES = ["AcDbText", "AcDbMText", "AcDbAttributeDefinition"]
-
-for stream in (sys.stdout, sys.stderr):
-    try:
-        stream.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+TEXT_TYPES = ["AcDbText", "AcDbMText", "AcDbAttributeDefinition", "AcDbAttribute"]
 
 
 class McpStdio:
@@ -89,7 +65,7 @@ class McpStdio:
         self._call("initialize", {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
-            "clientInfo": {"name": "dsh-dwg-dump", "version": "1.0"},
+            "clientInfo": {"name": "dsh-dwg-dump", "version": "1.1"},
         })
         self._notify("notifications/initialized", {})
 
@@ -147,6 +123,7 @@ class McpStdio:
             self.proc.kill()
 
 
+# ══════════════════════════ 通道一：DWG 解析服务（MCP） ══════════════════════════
 def layer_names(client, doc: str, handles: set[str]) -> dict[str, str]:
     """图层句柄 → 图层名。select ["layer"] 拿回来的是句柄，不是名字。"""
     out: dict[str, str] = {}
@@ -180,50 +157,27 @@ def layer_names(client, doc: str, handles: set[str]) -> dict[str, str]:
     return out
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("dwg")
-    ap.add_argument("--limit", type=int, default=0, help="only keep first N items (0 = all)")
-    ap.add_argument("--keep-ascii-copy", action="store_true")
-    ap.add_argument("--server", default=None,
-                    help="dwg-mcp-server.exe 路径（也可用环境变量 NTFHJS_DWG_SERVER）")
-    args = ap.parse_args()
+def dump_via_mcp(src: Path, args, work: cad_env.AsciiWork) -> list[dict]:
+    """走 dwg-mcp-server + dwg-worker 取文字。"""
+    try:
+        server = cad_env.find_server(args.server)
+    except cad_env.EnvError as exc:
+        raise cad_env.EnvError(str(exc))
+    print(f"[i] 服务: {server}", file=sys.stderr)
 
-    global SERVER
-    if args.server:
-        SERVER = Path(args.server).expanduser()
-    else:
-        try:
-            SERVER = find_server()
-        except SystemExit as exc:  # find_server 用 SystemExit 携带中文指引
-            print(str(exc), file=sys.stderr)
-            return 2
-    if not SERVER.exists():
-        print(f"[错] 指定的 DWG 解析服务不存在：{SERVER}", file=sys.stderr)
-        return 2
+    runtime = cad_env.ensure_worker(args.worker, copy_iconv=not args.no_iconv_fix)
+    if not runtime["ok"]:
+        raise cad_env.EnvError(
+            "{}\n      {}".format(runtime["message"], runtime["hint"]).rstrip())
+    print("[i] " + str(runtime["message"]), file=sys.stderr)
 
-    src = Path(args.dwg).expanduser().resolve()
-    if not src.exists():
-        print(f"not found: {src}", file=sys.stderr)
-        return 2
-
-    # libredwg 打不开中文路径，先落一个 ASCII 名副本。
-    work = src
-    tmp = None
-    if not src.stem.isascii():
-        fd, tmp_name = tempfile.mkstemp(prefix="__dwg_read_", suffix=".dwg", dir=str(src.parent))
-        os.close(fd)
-        tmp = Path(tmp_name)
-        shutil.copy2(src, tmp)
-        work = tmp
-        print(f"[i] non-ASCII path -> temp copy {tmp.name}", file=sys.stderr)
-
-    client = McpStdio(SERVER, [src.parent])
     rows: list[dict] = []
+    client = McpStdio(server, [work.root])
     try:
         roots = client.tool("dwg.list_roots")
         root_uri = roots["roots"][0]["uri"]
-        opened = client.tool("dwg.open_file", rootUri=root_uri, relativePath=work.name)
+        opened = client.tool("dwg.open_file", rootUri=root_uri,
+                             relativePath=work.path.name)
         doc = opened["documentId"]
         print(f"[i] opened, backend={opened.get('backend')}", file=sys.stderr)
 
@@ -240,7 +194,14 @@ def main() -> int:
                 }
                 if cursor:
                     kwargs["cursor"] = cursor
-                page = client.tool("dwg.query_objects", **kwargs)
+                try:
+                    page = client.tool("dwg.query_objects", **kwargs)
+                except RuntimeError as exc:
+                    if type_name == "AcDbAttribute":
+                        print("[w] 该后端不索引块属性（ATTRIB），这类文字请用 --via dxf",
+                              file=sys.stderr)
+                        break
+                    raise
                 for item in page.get("items", []):
                     props = item.get("properties") or {}
                     raw = props.get("text_value") or props.get("text")
@@ -263,18 +224,176 @@ def main() -> int:
                     break
             if args.limit and len(rows) >= args.limit:
                 break
-        lmap = layer_names(client, doc, {str(r["layer_handle"]) for r in rows if r["layer_handle"] is not None})
+
+        lmap = layer_names(client, doc, {str(r["layer_handle"]) for r in rows
+                                        if r["layer_handle"] is not None})
         for r in rows:
             r["layer"] = lmap.get(str(r["layer_handle"]), r["layer_handle"])
         if rows and all(r["layer"] == r["layer_handle"] for r in rows):
-            print("[w] 只拿到图层句柄、没换到图层名：图层表读取失败，按层统计不可用", file=sys.stderr)
+            print("[w] 只拿到图层句柄、没换到图层名：图层表读取失败，按层统计不可用",
+                  file=sys.stderr)
     finally:
         client.close()
-        if tmp and tmp.exists() and not args.keep_ascii_copy:
-            tmp.unlink(missing_ok=True)
+    return rows
+
+
+# ══════════════════════════ 通道二：CAD 转 DXF 后直读（ezdxf） ══════════════════════════
+def dump_via_dxf(src: Path, args, work: cad_env.AsciiWork) -> list[dict]:
+    """借 AutoCAD 把 DWG 转 DXF，再用 ezdxf 读文字（不依赖解析服务）。"""
+    try:
+        import ezdxf  # noqa: WPS433
+    except ImportError:
+        raise cad_env.EnvError(
+            "走 DXF 通道需要 ezdxf（Python 库），当前解释器里没有。\n"
+            "      装法：<python> -m pip install ezdxf\n"
+            "      或者改用 DWG 解析服务：装 dwg-mcp-server 后用 --via mcp")
+    info = cad_env.find_acad(config=args.config, strict=True)
+    if not info.found:
+        raise cad_env.EnvError(cad_env.acad_help_text(info))
+    print(f"[i] CAD: {info.path}（来源：{info.source}）", file=sys.stderr)
+
+    outdir = Path(tempfile.mkdtemp(prefix="dxfout_"))
+    try:
+        dxf = outdir / "base.dxf"
+        rc, output = cad_env.run_accore(
+            info.path, work.path, outdir,
+            ['_.DXFOUT', '"{}"'.format(dxf.as_posix()), '16'],
+            timeout=args.timeout)
+        if not dxf.is_file():
+            raise cad_env.EnvError("DWG 转 DXF 失败：" + cad_env.classify_acad_failure(output, rc))
+        print(f"[i] DXF: {dxf.stat().st_size / 1048576:.1f} MB", file=sys.stderr)
+        try:
+            doc = ezdxf.readfile(str(dxf))
+        except Exception as exc:  # noqa: BLE001
+            raise cad_env.EnvError("DXF 解析失败：{}".format(exc))
+
+        rows: list[dict] = []
+        for e in doc.modelspace():
+            kind = e.dxftype()
+            if kind == "TEXT":
+                raw = e.dxf.text
+            elif kind == "MTEXT":
+                raw = e.plain_text()
+            elif kind == "INSERT":
+                for att in getattr(e, "attribs", []) or []:
+                    rows.append({
+                        "type": "AcDbAttribute",
+                        "handle": att.dxf.handle,
+                        "layer_handle": None,
+                        "layer": att.dxf.layer,
+                        "x": attr_pt(att),
+                        "y": attr_pt(att, index=1),
+                        "text": str(att.dxf.text),
+                    })
+                continue
+            else:
+                continue
+            if not raw:
+                continue
+            pt = e.dxf.insert if e.dxf.hasattr("insert") else None
+            rows.append({
+                "type": "AcDbText" if kind == "TEXT" else "AcDbMText",
+                "handle": e.dxf.handle,
+                "layer_handle": None,
+                "layer": e.dxf.layer,
+                "x": getattr(pt, "x", None),
+                "y": getattr(pt, "y", None),
+                "text": str(raw),
+            })
+        bad = sum(1 for r in rows if "\ufffd" in r["text"])
+        if bad:
+            print(f"[w] {bad} 条文字含乱码（U+FFFD）：这张图的版本可能比 CAD 新", file=sys.stderr)
+        return rows
+    finally:
+        shutil.rmtree(outdir, ignore_errors=True)
+
+
+def attr_pt(entity, index: int = 0):
+    try:
+        pt = entity.dxf.insert
+        return (pt.x, pt.y)[index]
+    except Exception:
+        return None
+
+
+# ══════════════════════════ 入口 ══════════════════════════
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("dwg", nargs="?", help="图纸路径（.dwg 或 .dxf）")
+    ap.add_argument("--limit", type=int, default=0, help="only keep first N items (0 = all)")
+    ap.add_argument("--via", choices=["auto", "mcp", "dxf"], default="auto",
+                    help="读图通道：mcp=解析服务，dxf=CAD 转 DXF（默认自动选）")
+    ap.add_argument("--server", default=None, help="dwg-mcp-server.exe（或环境变量 " + cad_env.SERVER_ENV + "）")
+    ap.add_argument("--worker", default=None, help="dwg-worker.exe（或环境变量 " + cad_env.WORKER_ENV + "）")
+    ap.add_argument("--config", default=None, help="插件配置 JSON 文件（里面可以写 acad=<路径>）")
+    ap.add_argument("--timeout", type=float, default=600, help="CAD 单次调用超时（秒）")
+    ap.add_argument("--no-iconv-fix", action="store_true", help="不要自动补 libiconv-2.dll")
+    ap.add_argument("--keep-ascii-copy", action="store_true", help="保留临时 ASCII 副本（排查用）")
+    ap.add_argument("--diagnose", action="store_true", help="只输出环境体检，不读图")
+    args = ap.parse_args()
+
+    if isinstance(args.config, str):
+        try:
+            args.config = json.loads(Path(args.config).read_text(encoding="utf-8-sig"))
+        except Exception:
+            args.config = None
+
+    if args.diagnose:
+        print(cad_env.diagnose_text(args.config))
+        return 0
+    if not args.dwg:
+        ap.error("需要图纸路径（或加 --diagnose）")
+
+    src = Path(args.dwg).expanduser().resolve()
+    if not src.exists():
+        print(f"not found: {src}", file=sys.stderr)
+        return 2
+
+    # DXF 直接给进来：不需要任何 CAD / 服务
+    if src.suffix.lower() == ".dxf":
+        args.via = "dxf"
+        args.limit = args.limit
+
+    with cad_env.AsciiWork(src, keep=args.keep_ascii_copy) as work:
+        if src.suffix.lower() == ".dxf":
+            try:
+                import ezdxf  # noqa: F401
+            except ImportError:
+                print("[错] 读 DXF 需要 ezdxf：<python> -m pip install ezdxf", file=sys.stderr)
+                return 2
+            rows = _read_dxf_directely(src, args)
+        elif args.via == "dxf":
+            try:
+                rows = dump_via_dxf(src, args, work)
+            except cad_env.EnvError as exc:
+                print("[错] " + str(exc), file=sys.stderr)
+                return 2
+        elif args.via == "mcp":
+            try:
+                rows = dump_via_mcp(src, args, work)
+            except cad_env.EnvError as exc:
+                print("[错] " + str(exc), file=sys.stderr)
+                return 2
+        else:  # auto：先试服务，不行再试 CAD
+            rows = None
+            try:
+                rows = dump_via_mcp(src, args, work)
+            except cad_env.EnvError as exc:
+                print("[i] 解析服务不可用：{}".format(str(exc).splitlines()[0]), file=sys.stderr)
+            if rows is None:
+                try:
+                    print("[i] 改用 AutoCAD 转 DXF 通道…", file=sys.stderr)
+                    rows = dump_via_dxf(src, args, work)
+                except cad_env.EnvError as exc:
+                    print("[错] 两条通道都用不了。\n" + str(exc), file=sys.stderr)
+                    return 2
 
     if args.limit:
         rows = rows[: args.limit]
+
+    if not rows:
+        print("[w] 没读到任何文字：如果这张图是天正/鸿业画的，先在那套软件里"
+              "「图形导出 / 另存 T3 / 炸开」，把自定义对象变成普通文字再读", file=sys.stderr)
 
     out_tsv = src.with_name(f"{src.stem}_texts.tsv")
     out_json = src.with_name(f"{src.stem}_texts.json")
@@ -293,6 +412,31 @@ def main() -> int:
     print("[OK] layers: " + ", ".join(
         f"{k}x{v}" for k, v in sorted(layers.items(), key=lambda kv: -kv[1])[:10]))
     return 0
+
+
+def _read_dxf_directely(src: Path, args) -> list[dict]:
+    """输入本身就是 DXF：直接用 ezdxf 读（不需要副本、不需要 CAD）。"""
+    import ezdxf  # noqa: WPS433
+    doc = ezdxf.readfile(str(src))
+    rows = []
+    for e in doc.modelspace():
+        kind = e.dxftype()
+        if kind == "TEXT":
+            raw, typ = e.dxf.text, "AcDbText"
+        elif kind == "MTEXT":
+            raw, typ = e.plain_text(), "AcDbMText"
+        else:
+            continue
+        if not raw:
+            continue
+        pt = e.dxf.insert if e.dxf.hasattr("insert") else None
+        rows.append({
+            "type": typ, "handle": e.dxf.handle, "layer_handle": None,
+            "layer": e.dxf.layer,
+            "x": getattr(pt, "x", None), "y": getattr(pt, "y", None),
+            "text": str(raw),
+        })
+    return rows
 
 
 if __name__ == "__main__":

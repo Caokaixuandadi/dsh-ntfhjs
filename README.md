@@ -47,7 +47,7 @@
 
 ## 依赖数据（必须单独解压）
 
-技能里的国标、手册、模板不随插件走，另有一个 **ntfhsjv1.3.3.zip**（约 291 MB）。
+技能里的国标、手册、模板不随插件走，另有一个 **ntfhsjv1.4.0.zip**（约 291 MB）。
 把它解压到：
 
 ```
@@ -83,10 +83,16 @@ pip install -i https://mirrors.aliyun.com/pypi/simple ^
 
 ## 外部依赖
 
-| 依赖 | 用途 | 缺了会怎样 |
-|---|---|---|
-| `dwg-mcp-server.exe`（默认 `%LOCALAPPDATA%\DWGMCPServer\current\`） | `dwg_dump.py` 读 DWG | 明确报「找不到 DWG 解析服务」并退出 2 |
-| AutoCAD `accoreconsole.exe` | 框选结果回写 DWG | 只交 DXF，打印警告（路径可用 `NTFHJS_ACAD` 覆盖） |
+读 DWG 图纸是**可选**能力，两条通道有一条能用就行：
+
+| 通道 | 依赖 | 用途 | 缺了会怎样 |
+|---|---|---|---|
+| `dxf`（默认优先） | AutoCAD 2018+ 的 `accoreconsole.exe`；`ezdxf` | DWG → DXF → 读文字/几何；回写 DWG | 报「找不到 AutoCAD」并列出探测过的位置，退出 2 |
+| `mcp` | `dwg-mcp-server.exe` + `dwg-worker.exe` + `libiconv-2.dll` | 不起 CAD 直接解析 DWG | 报「找不到 dwg-worker.exe（只有 server 跑不起来）」 |
+
+- CAD 路径**不用手配**：插件配置 `acad` → 环境变量 `NTFHJS_ACAD` → Windows 注册表（含 WOW6432Node/HKCU）→ 常见安装目录 → PATH，找到后先空跑一次确认能用。实测本机从注册表找到 `D:\yingyong\cad\AutoCAD 2018\accoreconsole.exe`（装在 D 盘也能找到）。
+- LT、中望、浩辰没有 `accoreconsole.exe`，只能让别人导 DXF。
+- 一次看全：`python <技能目录>\read-cad-drawing\tools\dwg_dump.py --diagnose`。
 
 ## 配置
 
@@ -143,7 +149,7 @@ Python：D:\Python\Python315\python.exe（3.15.2，来自 PATH）
 
 ## 从 GitHub 安装（分享给别人时照这段抄）
 
-1. 打开仓库的 **Releases**，下载 `ntfhsjv1.3.3.zip`（数据包，约 291 MB，不要下源码包那个）。
+1. 打开仓库的 **Releases**，下载 `ntfhsjv1.4.0.zip`（数据包，约 291 MB，不要下源码包那个）。
 2. 克隆或下载本仓库，在 DSH 里 **Plugins → Add plugin**，选仓库目录（`package.json` 所在那一层）。
 3. 把数据包里的 `国标\`、`模板\`、`_data\` 三个目录解压到 `%USERPROFILE%\.dsh\ntfhjs\`。
    插件第一次启动会把这个目录和三个子目录建好，里面的 `README.txt` 写着每个目录该放什么。

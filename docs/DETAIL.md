@@ -259,3 +259,41 @@
 - 线上还有一个 **`0.0.0-stage`** —— 这是 npm 新版「暂存发布（staged publishing）」留下的占位版本（2 个文件 332 字节，描述 "Temporary package placeholder for staged publishing"）。`dist-tags.latest` 已指向 1.3.3，正常安装不会拿到它；如需彻底标记为废弃，在有终端的窗口里执行
   `npm deprecate dsh-ntfhjs@0.0.0-stage "占位版本，请装 1.3.3+"`（该操作同样需要 2FA 网页授权）。
 - 发布动作的 2FA 事实：账号 2FA 模式 `auth-and-writes`，用的是**通行密钥（passkey / Windows Hello）**，没有 6 位验证码；`npm publish` 必须在**有终端的窗口**里跑，CLI 会打印 `https://www.npmjs.com/auth/cli/...` 让你在浏览器授权。在无 TTY 的进程里调用会直接 `EOTP` 退出。
+
+## v1.4.0：读图不再手配 CAD、不挑路径、有自检
+
+对应「别人电脑上读 DWG 读不出来」的四类现场问题（缺组件、中文路径、老图编码、天正代理对象）。
+
+### 新增 `read-cad-drawing/tools/cad_env.py`（探测层，纯标准库）
+- `find_acad()`：插件配置 `acad` → `NTFHJS_ACAD` → **Windows 注册表**（`HKLM/HKCU\SOFTWARE\Autodesk\AutoCAD\<R版本>\<ACAD-*:语言>\AcadLocation`，含 `WOW6432Node`）→ 常见安装目录（`AutoCAD*` 及 Architecture/MEP/Electrical/Mechanical/Map 3D，C/D/E 盘）→ PATH。找到后 `acad_smoke()` 真跑一次（LISP 把 `ACADVER` 写进文件才算通过，不看 stdout）。
+- `AsciiWork`：图纸路径含非 ASCII 就复制到 `%TEMP%\dwgread_*` 再用，退出自动清（中文目录/中文文件名不再报 `DWG_ERR_IOERROR (4096)`）。
+- `run_accore()`：`FILEDIA/CMDDIA 0`、`.scr` 用 ASCII 写、超时给中文说明；`classify_acad_failure()` 把 `ErrorStatus=53`（代理对象）、缺字体、xref 丢失、版本过新翻成人话。
+- `find_server/find_worker/ensure_worker`：缺 `dwg-worker.exe` 直接说「只装 dwg-mcp-server.exe 是跑不起来的」，缺 `libiconv-2.dll` 时自动从 Git/MSYS2 目录找一份放过去（可用 `NTFHJS_LIBICONV` 指定，不给就明说）。
+- `diagnose_text()`：一次列 Python、ezdxf/openpyxl/pymupdf/cv2、AutoCAD（来源 + 试跑）、解析服务、worker、libiconv。
+
+### `dwg_dump.py` 改成双通道
+- `--via {auto,mcp,dxf}`：`auto` 先试解析服务，不行自动落回「CAD 转 DXF + ezdxf」。
+- 只有 CAD 也能读图（实测：2.83 MB 天正图 → DXF 16.9 MB、10.2 s、AC1032、1214 条文字、0 乱码、83 图层）。
+- 直接喂 `.dxf` 时不需要 CAD、不需要服务。
+- `--diagnose` 只体检不读图；`--keep-ascii-copy` 保留临时副本排查。
+
+### `ac_rooms.py` / `envelope_lines.py` 统一走 `cad_env`
+- `acad_exe()/dwg_to_dxf()/dxf_to_dwg()` 签名不变（`envelope_lines.py` 的 import 不受影响），内部改成配置→环境变量→注册表→目录→PATH 探测；配错仍是硬报错，找不到仍是「只交 DXF」。
+- `dxf_to_dwg()` 走 `run_accore`，`SAVEAS` 从 DXF 起也能用（临时副本保留原后缀）。
+
+### 插件本体（`index.js`）
+- `ntfhjs_status` 改用 `ctx.inject(['tools'], …)` 等 tools 就位再注册——此前 `ctx.get('tools')` 取不到就永久跳过，导致工具列表里看不到它。
+- 首次启动在 `_install\welcome.txt` 写三步引导（放数据 → 装库 → 跑自检）；`README.txt` 增「读 DWG 图纸（可选）」一节。
+- `ntfhjs_status` 输出末行提示 `dwg_dump.py --diagnose`。
+
+### 验收（本机真实数据）
+| 项 | 结果 |
+|---|---|
+| 注册表探测 | 找到 `D:\yingyong\cad\AutoCAD 2018\accoreconsole.exe`（装在 D 盘也能找到） |
+| CAD 试跑 | 0.8 s 通过，`AutoCAD 内部版本 22.0s (LMS Tech)` |
+| DWG→DXF | 2.83 MB → 16.9 MB，10.2 s，AC1032 |
+| 文字提取 | 1214 条、0 乱码、83 图层（天正图，已导出 T3） |
+| `ac_rooms.dwg_to_dxf()` | 7.2 s 产出 16.9 MB DXF（`envelope_lines` 同源） |
+| 回归 | 27 间计算书、佛山演练数值口径未变（本版不动任何计算逻辑） |
+
+> 计算口径零改动：`city_params.py`、`fill_room_detail.py`、`fill_book.py`、`check_compliance.py` 一行未改。

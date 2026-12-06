@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.3.3'
+const VERSION = '1.4.0'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [
@@ -399,6 +399,13 @@ function dataReadmeText(root) {
     '',
     '_data\\  城市气象库.json、规范参数库.json、规范索引.json',
     '',
+    '读 DWG 图纸（可选，装插件不必配）',
+    '  只认 AutoCAD 2018+ 自带的 accoreconsole.exe：插件会自动找（插件配置 acad →',
+    '  NTFHJS_ACAD 环境变量 → Windows 注册表 → 常见安装目录 → PATH），找到后先试跑一次。',
+    '  自查：<python> "%USERPROFILE%\\.dsh\\skills\\read-cad-drawing\\tools\\dwg_dump.py" --diagnose',
+    '  天正/鸿业画的图要先在原软件里「图形导出 / 另存 T3 / 炸开」，否则文字是代理对象读不出来。',
+    '  (LT、中望、浩辰没有 accoreconsole，用不了这条路；只能让别人导出 DXF 给你。)',
+    '',
     '当前数据目录：' + root,
     '',
     '放完重启 DSH：自检结果写到本目录 _install\\last-sync.json，',
@@ -434,7 +441,45 @@ async function ensureDataSkeleton(config, logger) {
       logger.warn('[ntfhjs] 写 README.txt 失败：%s', err?.message ?? err)
     }
   }
+  const welcome = path.join(root, '_install', 'welcome.txt')
+  if (!(await exists(welcome))) {
+    try {
+      await fs.writeFile(welcome, welcomeText(root), 'utf8')
+    } catch (err) {
+      logger.warn('[ntfhjs] 写 welcome.txt 失败：%s', err?.message ?? err)
+    }
+  }
   return { root, created, readme: wroteReadme ? readme : null }
+}
+
+/** 首次运行的三步引导：放在 _install\welcome.txt，读完可以删。 */
+function welcomeText(root) {
+  return [
+    'dsh-ntfhjs 装好了，按下面三步就能开始用（这台机器上只需做一次）',
+    '='.repeat(60),
+    '',
+    '第一步　放依赖数据',
+    '  把「ntfhsj 依赖」压缩包解压到：',
+    '    ' + root,
+    '  解压后本目录下应该是 国标\\  模板\\  _data\\  三个文件夹（现在缺什么见末尾自检清单）。',
+    '  想放别的盘：插件配置里把 dataDir 指过去，重启 DSH 后技能文档里的路径会自动跟着变。',
+    '',
+    '第二步　装 Python 库（没装过才需要）',
+    '  在会话里让我跑 ntfhjs_status，看「库」那一行；缺库它会直接给出 pip 命令，复制执行即可。',
+    '  脚本只用普通 pip 包（openpyxl / pymupdf / ezdxf / shapely / opencv-python-headless / rapidocr_onnxruntime）。',
+    '',
+    '第三步　确认能算',
+    '  重启 DSH → 让我跑 ntfhjs_status，看到「依赖数据 10/10 项就位」且没有缺库即可。',
+    '  然后直接说需求，比如「按这张平面图（.dwg）框空调房间」「出北京某办公室的房间负荷明细」。',
+    '',
+    '读 DWG 图纸（可选）',
+    '  需要 AutoCAD 2018+（用它的 accoreconsole.exe 把 DWG 转 DXF 再读），插件自己会找；',
+    '  找不到会告诉你试过哪些地方。天正/鸿业图请先在原软件里「图形导出 / 另存 T3 / 炸开」。',
+    '  自查命令：<python> "%USERPROFILE%\\.dsh\\skills\\read-cad-drawing\\tools\\dwg_dump.py" --diagnose',
+    '',
+    '自检报告：本目录 _install\\last-sync.json（每次启动都会刷新）',
+    '',
+  ].join('\r\n')
 }
 
 // ---------------------------------------------------------------- Python 库
@@ -661,6 +706,10 @@ async function buildStatus(config, python, skeleton) {
   const missing = [...data.missing]
   if (libs.checked) for (const lib of libs.missing) missing.push(`python:${lib.module}`)
 
+  lines.push('')
+  lines.push('读 DWG：需要 AutoCAD 2018+ 的 accoreconsole.exe（插件自动探测）；自查用')
+  lines.push(`  "<python>" "<技能目录>\\read-cad-drawing\\tools\\dwg_dump.py" --diagnose`)
+
   return {
     ready,
     dataDir: data.root,
@@ -673,16 +722,6 @@ async function buildStatus(config, python, skeleton) {
 
 /** 注册 ntfhjs_status：会话里随时查依赖缺什么。注册失败不影响技能同步。 */
 function registerStatusTool(ctx, config, logger) {
-  let tools
-  try {
-    tools = typeof ctx?.get === 'function' ? ctx.get('tools') : undefined
-  } catch {
-    tools = undefined
-  }
-  if (!tools || typeof tools.register !== 'function') {
-    logger.info('[ntfhjs] 没有 tools 服务，跳过 ntfhjs_status（依赖自检仍写 last-sync.json）')
-    return
-  }
   const definition = {
     name: 'ntfhjs_status',
     description: 'Report the dependency state of the dsh-ntfhjs HVAC load-calculation plugin: the national-standard PDFs, Excel templates and _data JSONs in its user data directory, plus the discovered Python interpreter and the Python packages its scripts import. Returns exact local paths, which items are missing, and the command that fixes it. Read-only: it never downloads or writes dependency files. Call it after installing ntfhjs on another machine, whenever a skill or a tool script reports missing data, or before first use of an ntfhjs skill.',
@@ -706,12 +745,39 @@ function registerStatusTool(ctx, config, logger) {
       return { ready: status.ready, dataDir: status.dataDir, missing: status.missing, text: status.text }
     },
   }
-  try {
-    if (typeof ctx.effect === 'function') ctx.effect(() => tools.register(definition))
-    else tools.register(definition)
-  } catch (err) {
-    logger.warn('[ntfhjs] ntfhjs_status 注册失败：%s', err?.message ?? err)
+
+  /** 真正注册：拿到 tools 服务后挂上去，并跟随作用域销毁。 */
+  const install = (scoped, tools) => {
+    const svc = tools ?? scoped?.tools ?? (typeof scoped?.get === 'function' ? scoped.get('tools') : undefined)
+    if (!svc || typeof svc.register !== 'function') {
+      logger.info('[ntfhjs] 没有 tools 服务，跳过 ntfhjs_status（依赖自检仍写 last-sync.json）')
+      return
+    }
+    try {
+      if (typeof scoped?.effect === 'function') scoped.effect(() => svc.register(definition))
+      else svc.register(definition)
+    } catch (err) {
+      logger.warn('[ntfhjs] ntfhjs_status 注册失败：%s', err?.message ?? err)
+    }
   }
+
+  // Cordis 的 tools 是可选服务：启动时可能还没就绪，用 inject 等它就位再注册
+  // （此前用 ctx.get('tools') 取不到就永久跳过，导致工具列表里看不到 ntfhjs_status）。
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['tools'], (scoped) => install(scoped, scoped?.tools))
+      return
+    } catch (err) {
+      logger.warn('[ntfhjs] tools 注入失败，退回直接取：%s', err?.message ?? err)
+    }
+  }
+  let tools
+  try {
+    tools = typeof ctx?.get === 'function' ? ctx.get('tools') : undefined
+  } catch {
+    tools = undefined
+  }
+  install(ctx, tools)
 }
 
 export function apply(ctx, config = {}) {

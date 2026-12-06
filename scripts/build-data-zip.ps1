@@ -5,7 +5,7 @@
 param(
     [string]$DataRoot = (Join-Path $env:USERPROFILE '.dsh\ntfhjs'),
     [string]$OutDir = (Join-Path $PSScriptRoot '..\dist'),
-    [string]$Version = '1.3',
+    [string]$Version = '1.4.0',
     [string]$ZipName = ''
 )
 

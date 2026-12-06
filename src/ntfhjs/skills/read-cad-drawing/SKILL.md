@@ -20,7 +20,22 @@ whenToUse: "用户发来图纸文件或问「这图里有什么」「数一下�
    & $py "{SKILLS}\read-cad-drawing\tools\dwg_dump.py" D:\图纸\平面.dwg
    # → 同目录 <图纸名>_texts.tsv / .json
    #   TSV 列：type / handle / layer / layer_handle / x / y / text
+
+   # 先体检（只读，不碰图纸；找不到 CAD 会告诉你试过哪些地方）
+   & $py "{SKILLS}\read-cad-drawing\tools\dwg_dump.py" --diagnose
    ```
+
+   **脚本自己选通道，两条都行就不用管**：
+
+   | 通道 | 靠什么 | 什么时候用 |
+   |---|---|---|
+   | `dxf`（默认优先） | AutoCAD 的 `accoreconsole.exe` 把 DWG 转 DXF，再用 `ezdxf` 读 | 机器上有 AutoCAD 2018+（`--via dxf` 强制） |
+   | `mcp` | `dwg-mcp-server.exe` + `dwg-worker.exe` + `libiconv-2.dll` 三件套 | 没 CAD、但有解析服务（`--via mcp` 强制） |
+
+   - CAD 路径**不用手配**：插件配置 `acad` → 环境变量 `NTFHJS_ACAD` → Windows 注册表 → 常见安装目录（含 D 盘/E 盘自定义位置）→ PATH，找到后先空跑一次确认能用。实测本机从注册表找到 `D:\yingyong\cad\AutoCAD 2018\accoreconsole.exe`。
+   - LT、中望、浩辰**没有** `accoreconsole.exe`，这条走不通；让对方导 DXF 给你。
+   - 中文目录/中文文件名不用管：脚本自动复制到 `%TEMP%` 的 ASCII 路径再喂给 CAD（`--keep-ascii-copy` 留着排查）。
+   - 老图（AC1015/AC1018）用 `--via mcp` 时中文可能变 `�`，`dxf` 通道没这个问题（AC1032 不走码表）。
    有 `_texts.json` 之后，房间名、标高、防火分区面积、门窗编号都能按图层和坐标统计出来。
    `layer` 是**图层名**（脚本用 `AcDbLayerTableRecord` 把句柄换成名字，实测 `w文字`/`WALL`）；只有 `layer_handle` 是数字时说明图层表没读到，按层统计会失真。
    路径写绝对路径——cwd 不一定是图纸目录。
@@ -36,6 +51,20 @@ whenToUse: "用户发来图纸文件或问「这图里有什么」「数一下�
    & $py "{SKILLS}\read-cad-drawing\tools\ocr_img.py" D:\截图\ --pos    # --pos：严格按坐标排序，不做行归并
    ```
    对截图/扫描件 0.9+；对 CAD 渲染图无效（字只有几像素），那种图要么先放大渲染，要么走通道 1。
+
+### 读图报错对照表（先对号，再改环境）
+
+| 现象 | 真实原因 | 处理 |
+|---|---|---|
+| `找不到 dwg-worker.exe` | 只装了 `dwg-mcp-server.exe` | 装全 `@dmytro-prototypes/dwg-mcp-server`；或改用 `--via dxf`（有 CAD 就行） |
+| `exit=-1073741515`（0xC0000135） | worker 缺 `libiconv-2.dll` | 脚本会先从 Git/MSYS2 目录找一份补齐；找不到就 `NTFHJS_LIBICONV` 指一个 |
+| `DWG_ERR_IOERROR (4096)` | 路径含中文（老版本 bug） | 1.4.0 起自动绕；仍报错就 `--keep-ascii-copy` 看临时目录 |
+| `读取 ACAD_PROXY_ENTITY ... ErrorStatus=53` | 图里有天正/鸿业代理对象 | 让用户在原软件里「图形导出 / 另存 T3 / 炸开」后重给 |
+| 一条文字都没有 | 天正图，文字不是普通 TEXT | 同上；先在天正里炸开文字层 |
+| `AutoCAD 命令行 600 秒没有响应` | 缺字体弹框 / xref 丢失 / 图太大 | 先用 CAD 打开一次把字体和参照补齐；`--timeout` 调大 |
+| `图纸打不开：版本比本机 CAD 新` | CAD 2018 打不开 2025 存的图 | 让对方另存 2018，或装新版 CAD |
+
+**自检一步到位**：`dwg_dump.py --diagnose` 会一次列出 Python、ezdxf、AutoCAD（含来源与试跑结果）、解析服务、libiconv 五项。
    **依赖**：`rapidocr_onnxruntime` + `onnxruntime`。没装时脚本打印 pip 命令并退出 2，不抛栈。
 
 ## 下一步：要框房间、要面积
