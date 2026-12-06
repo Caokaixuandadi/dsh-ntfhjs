@@ -349,6 +349,105 @@ def find_sheet(wb, name: str):
     return None
 
 
+# ---------------------------------------------------------------- 时刻/楼层/系数口径
+_CN_NUM = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8,
+           '九': 9, '十': 10, '十一': 11, '十二': 12, '负一': -1, '地下一': -1,
+           '地下二': -2, '地下三': -3}
+
+
+def hour_of_cell(value):
+    """模板「时刻」单元格 → 0–23；解析不出返回 None。"""
+    if value is None:
+        return None
+    if hasattr(value, 'hour'):          # datetime.time / datetime.datetime
+        return int(value.hour)
+    if isinstance(value, (int, float)):
+        v = int(value)
+        return v % 24 if 0 <= v <= 47 else None
+    s = str(value).strip()
+    m = re.match(r'^(\d{1,2})\s*[:：]', s)
+    if m:
+        return int(m.group(1)) % 24
+    m = re.match(r'^(\d{1,2})\s*(?:时|点)', s)
+    if m:
+        return int(m.group(1)) % 24
+    return None
+
+
+def hour_columns(ws, header_row: int, first_col: int = 3, count: int = HOURS):
+    """
+    读模板第 header_row 行的时刻表头，返回 {小时: 列号}。
+    模板是 0:00…23:00 从 C 列起排；明细数据是 8:00 起的序列，
+    必须靠这张表把「第 i 个数」落到正确的小时列上，不能假设从 C 列开始。
+    """
+    mapping = {}
+    for i in range(count):
+        col = first_col + i
+        h = hour_of_cell(ws.cell(row=header_row, column=col).value)
+        if h is not None:
+            mapping.setdefault(h, col)
+    if len(mapping) < count:            # 表头读不全（合并/占位）时退回 0:00 起
+        mapping = {h: first_col + h for h in range(count)}
+    return mapping
+
+
+def scalar24(value, idx: Optional[int] = None, default: float = 1.0) -> float:
+    """把「24h」字符串 / 标量 / 24 元素数组统一成标量；数组按 idx 取值。"""
+    if value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        s = value.strip()
+        if s.endswith('h') or s.endswith('H'):
+            return default            # 「24h」= 全天恒定，系数取 1
+        try:
+            return float(s)
+        except ValueError:
+            return default
+    if isinstance(value, (list, tuple)) and value:
+        i = 0 if idx is None else int(idx) % len(value)
+        try:
+            return float(value[i])
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
+def floor_of(room: dict) -> int:
+    """
+    房间楼层：① 显式字段 floor/floor_no/storey/level/楼层
+              ② 编号前缀 3F-01 / 3层-01 / 三层-01 / F3-01
+              ③ 识别不出返回 0（由调用方提示，不再默默塞进一层）
+    """
+    for key in ('floor', 'floor_no', 'floorNo', 'storey', 'story', 'level', '楼层'):
+        v = room.get(key)
+        if v is None or v == '':
+            continue
+        if isinstance(v, (int, float)):
+            return int(v)
+        s = str(v).strip()
+        m = re.match(r'^(-?\d+)', s)
+        if m:
+            return int(m.group(1))
+        if s in _CN_NUM:
+            return _CN_NUM[s]
+        m = re.match(r'^([一二三四五六七八九十]+)\s*[层楼Ff]', s)
+        if m and m.group(1) in _CN_NUM:
+            return _CN_NUM[m.group(1)]
+    code = str(room.get('code') or '')
+    m = re.match(r'^\s*(\d+)\s*[Ff层楼]', code) or re.match(r'^\s*[Ff](\d+)\b', code)
+    if m:
+        return int(m.group(1))
+    m = re.match(r'^\s*([一二三四五六七八九十]+)\s*[层楼]', code)
+    if m and m.group(1) in _CN_NUM:
+        return _CN_NUM[m.group(1)]
+    m = re.match(r'^\s*[Bb](\d+)\s*[-_]?', code)
+    if m:                                  # 地下层不在这本计算书里
+        return -int(m.group(1))
+    return 0
+
+
 # ---------------------------------------------------------------- 读数
 def load_rooms(path: str) -> List[dict]:
     data = json.load(open(path, encoding='utf-8'))
@@ -492,7 +591,7 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
         'lpd': round(lpd, 2),
         'light_n1': float(pick(light, 'n1', default=1.0) or 1.0),
         'light_n0': float(pick(light, 'n0', default=0.8) or 0.8),
-        'light_X': float(pick(light, 'X', default=1.0)) if not isinstance(pick(light, 'X', default=1.0), str) else 1.0,
+        'light_X': round(scalar24(pick(light, 'X', default=None), idx=0, default=1.0), 3),
         'equip_type': '单位面积功率' if float(pick(equip, 'q_f', default=0) or 0) else '电热设备',
         'equip_N': float(pick(equip, 'N', default=0) or 0),
         'q_f': float(pick(equip, 'q_f', default=0) or 0),
@@ -557,6 +656,36 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
     peak_idx = total.index(max(total))
     peak_hour = str(meta.get('peak_hour') or ('%02d:00' % ((8 + peak_idx) % 24)))
 
+    # 冷负荷系数口径：非使用时段照算（不置 0），但 X / C_LQ 必须按真实使用时段的
+    # 起点与时长取行。这里把口径写进「使用时段备注」，并在与侧车不一致时告警。
+    days_order = [(8 + i) % 24 for i in range(HOURS)]
+    first_hour = next((h for h in days_order if h in use_hours), None) if use_hours else None
+    offset = (first_hour - 8) % 24 if first_hour is not None else 0
+    notes: List[str] = []
+    if vals.get('use_note'):
+        notes.append(str(vals['use_note']))
+    if use_hours:
+        notes.append('冷负荷系数按 %s 窗口取行' % hours_text(use_hours))
+        if offset:
+            notes.append('起点 %02d:00，逐时系数整体平移 %d h' % (first_hour, offset))
+    x_peak = round(scalar24(pick(light, 'X', default=None), idx=peak_idx, default=1.0), 3)
+    if isinstance(pick(light, 'X', default=None), (list, tuple)):
+        notes.append('照明 X 按峰值 %s 取 %.2f' % (peak_hour, x_peak))
+    if isinstance(pick(equip, 'X', default=None), (list, tuple)):
+        notes.append('设备 X 按峰值 %s 取 %.2f'
+                     % (peak_hour, round(scalar24(pick(equip, 'X', default=None), idx=peak_idx, default=1.0), 2)))
+    vals['use_note'] = '；'.join([n for n in notes if n])
+    vals['light_X'] = x_peak
+
+    meta_offset = meta.get('offset_h')
+    if use_hours and meta_offset is not None and int(meta_offset) != offset:
+        warns.append('侧车的逐时系数按起点平移 %d h 算，与参数表使用时段（起点 %02d:00）不一致，'
+                     '请用新版 fill_room_detail 重算明细' % (int(meta_offset), first_hour))
+    side_use = parse_hours(meta.get('use_hours'))
+    if side_use and use_hours and side_use != use_hours:
+        warns.append('侧车使用时段（%s）与 rooms.json（%s）不一致，逐时值可能不是按该时段算的'
+                     % (hours_text(side_use), hours_text(use_hours)))
+
     # 新风湿负荷 = 1.2·L·(d_w − d_n)/1000 (kg/h)
     #   d_w：城市气象库的夏季干/湿球 → 含湿量；d_n：室内设计温度/相对湿度的含湿量
     fresh_L = float(pick(fresh, 'L', default=0) or 0)
@@ -598,6 +727,9 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
     warns: List[str] = []
     vals, series, sub = data['vals'], data['series'], data['subtotal']
+    # 块内第 4 行是时刻表头（0:00…23:00），series 是 8:00 起的 24 个值 →
+    # 逐个按「小时」映射到列，不能写死从 C 列开始（否则整表错 8 小时）
+    hcol = hour_columns(ws, base + 3)
 
     # 房间号（A 列，块第 5 行 = base+4）
     setv(ws.cell(row=base + 4, column=1), room_no)
@@ -613,7 +745,10 @@ def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
                 if name == '食物' and not ws.cell(row=r, column=2).value:
                     ws.cell(row=r, column=2).value = '食物'
                 for i in range(HOURS):
-                    cell = setv(ws.cell(row=r, column=3 + i), int(round(arr[i])))
+                    col = hcol.get((8 + i) % 24)
+                    if col is None:
+                        continue
+                    cell = setv(ws.cell(row=r, column=col), int(round(arr[i])))
                     cell.number_format = '#,##0'
                 break
 
@@ -736,14 +871,23 @@ def main(argv=None) -> int:
     # 按层分组，按编号排序
     by_floor: Dict[int, List[dict]] = {}
     skipped: List[str] = []
+    no_floor: List[str] = []
     for room in rooms:
         code = str(pick(room, 'code', default=''))
-        m = re.match(r'^\s*(\d+)\s*[Ff]', code) or re.match(r'^\s*(\d+)\s*层', code)
-        floor_no = int(m.group(1)) if m else 1
+        floor_no = floor_of(room)
         if code not in details:
             skipped.append(code)
             continue
+        if floor_no == 0:                 # 认不出楼层：不再默默塞进一层
+            no_floor.append(code)
+            floor_no = 1
+        if floor_no < 0:
+            no_floor.append('%s（地下 %d 层，这本计算书没有该层）' % (code, -floor_no))
+            floor_no = 1
         by_floor.setdefault(floor_no, []).append(room)
+    if no_floor:
+        print('  ! 有 %d 间认不出楼层，已按一层处理：%s' % (len(no_floor), '、'.join(no_floor[:8])))
+        print('    在 rooms.json 里给这些房间加 "floor": 3（或把编号写成 3F-01）即可')
 
     total_written = 0
     warns_all: List[str] = []
