@@ -1565,6 +1565,179 @@
    "table": "3.3.2-1/3.3.2-2",
    "page_pdf": 24,
    "derived_from": "#/乙类"
+  },
+  "夏热冬暖_甲类": {
+   "table": "3.3.1-5",
+   "derived_from": "#/zones/夏热冬暖地区/甲类",
+   "roof": {
+    "page_pdf": 22,
+    "D_le_2.5": 0.5,
+    "D_gt_2.5": 0.8
+   },
+   "wall": {
+    "page_pdf": 22,
+    "D_le_2.5": 0.8,
+    "D_gt_2.5": 1.5
+   },
+   "window_by_WWR": [
+    {
+     "WWR": "≤0.20",
+     "K": 5.2,
+     "SHGC_ESW": 0.52,
+     "SHGC_N": null,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.20<WWR≤0.30",
+     "K": 4.0,
+     "SHGC_ESW": 0.44,
+     "SHGC_N": 0.52,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.30<WWR≤0.40",
+     "K": 3.0,
+     "SHGC_ESW": 0.35,
+     "SHGC_N": 0.44,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.40<WWR≤0.50",
+     "K": 2.7,
+     "SHGC_ESW": 0.35,
+     "SHGC_N": 0.4,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.50<WWR≤0.60",
+     "K": 2.5,
+     "SHGC_ESW": 0.26,
+     "SHGC_N": 0.35,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.60<WWR≤0.70",
+     "K": 2.5,
+     "SHGC_ESW": 0.24,
+     "SHGC_N": 0.3,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.70<WWR≤0.80",
+     "K": 2.5,
+     "SHGC_ESW": 0.22,
+     "SHGC_N": 0.26,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "WWR>0.80",
+     "K": 2.0,
+     "SHGC_ESW": 0.18,
+     "SHGC_N": 0.26,
+     "page_pdf": 23
+    }
+   ],
+   "slab_air": {
+    "page_pdf": 22,
+    "K": 1.5
+   },
+   "roof_glazing": {
+    "page_pdf": 23,
+    "K": 3.0,
+    "SHGC_ESW": 0.3,
+    "SHGC_N": null
+   }
+  },
+  "温和_甲类": {
+   "table": "3.3.1-6",
+   "derived_from": "#/zones/温和地区/甲类",
+   "roof": {
+    "page_pdf": 23,
+    "D_le_2.5": 0.5,
+    "D_gt_2.5": 0.8
+   },
+   "wall": {
+    "page_pdf": 23,
+    "D_le_2.5": 0.8,
+    "D_gt_2.5": 1.5
+   },
+   "window_by_WWR": [
+    {
+     "WWR": "≤0.20",
+     "K": 5.2,
+     "SHGC_ESW": null,
+     "SHGC_N": null,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.20<WWR≤0.30",
+     "K": 4.0,
+     "SHGC_ESW": 0.44,
+     "SHGC_N": 0.48,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.30<WWR≤0.40",
+     "K": 3.0,
+     "SHGC_ESW": 0.4,
+     "SHGC_N": 0.44,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.40<WWR≤0.50",
+     "K": 2.7,
+     "SHGC_ESW": 0.35,
+     "SHGC_N": 0.4,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.50<WWR≤0.60",
+     "K": 2.5,
+     "SHGC_ESW": 0.35,
+     "SHGC_N": 0.4,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.60<WWR≤0.70",
+     "K": 2.5,
+     "SHGC_ESW": 0.3,
+     "SHGC_N": 0.35,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "0.70<WWR≤0.80",
+     "K": 2.5,
+     "SHGC_ESW": 0.26,
+     "SHGC_N": 0.35,
+     "page_pdf": 23
+    },
+    {
+     "WWR": "WWR>0.80",
+     "K": 2.0,
+     "SHGC_ESW": 0.24,
+     "SHGC_N": 0.3,
+     "page_pdf": 23
+    }
+   ],
+   "roof_glazing": {
+    "page_pdf": 23,
+    "K": 3.0,
+    "SHGC_ESW": 0.3,
+    "SHGC_N": null
+   }
+  },
+  "夏热冬暖_乙类": {
+   "roof_K": 0.9,
+   "wall_K": 1.5,
+   "slab_air_K": null,
+   "slab_garage_K": null,
+   "single_facade_K": 4.0,
+   "single_facade_SHGC": 0.48,
+   "roof_glazing_K": 4.0,
+   "roof_glazing_SHGC": 0.3,
+   "table": "3.3.2-1/3.3.2-2",
+   "page_pdf": 24,
+   "derived_from": "#/乙类"
   }
  },
  "unresolved": [],
@@ -1588,6 +1761,42 @@
    },
    {
     "check": "全部单元格均带 page_pdf，数值均为 JSON 数值型",
+    "ok": true
+   },
+   {
+    "check": "夏热冬暖_甲类 外窗 8 档",
+    "ok": true
+   },
+   {
+    "check": "外窗 K 随 WWR 单调不增",
+    "ok": true
+   },
+   {
+    "check": "屋面 0.5/0.8",
+    "ok": true
+   },
+   {
+    "check": "外墙 0.8/1.5",
+    "ok": true
+   },
+   {
+    "check": "外窗首档 5.2 / 0.52",
+    "ok": true
+   },
+   {
+    "check": "外窗末档 2.0 / 0.18 / 0.26",
+    "ok": true
+   },
+   {
+    "check": "乙类 0.9/1.5/4.0/0.48/0.30",
+    "ok": true
+   },
+   {
+    "check": "乙类架空楼板/车库楼板 = null（原文—）",
+    "ok": true
+   },
+   {
+    "check": "温和_甲类 外窗 8 档 + 屋面 0.5/0.8",
     "ok": true
    }
   ],
@@ -1637,6 +1846,9 @@
    "_shots/p024_zoom_shgc2.png"
   ],
   "dpi": "全页 200；半页 250；关键格子 420~500",
-  "text_layer_used_for": "定位表格与交叉核对（OCR 有明显错字，如「表3.3.卜4」「O.4O」「1.8O」，数值一律以渲染图为准）"
+  "text_layer_used_for": "定位表格与交叉核对（OCR 有明显错字，如「表3.3.卜4」「O.4O」「1.8O」，数值一律以渲染图为准）",
+  "supplements": [
+   "2026-12-06 补录 quick_lookup：夏热冬暖_甲类（表3.3.1-5，PDF p22-23）、夏热冬暖_乙类（表3.3.2-1/2，PDF p24）、温和_甲类（表3.3.1-6，PDF p22）"
+  ]
  }
 }
