@@ -243,29 +243,186 @@ def dwg_to_dxf(src: str, work: str, config=None, timeout: float = 600) -> str:
     return str(dxf)
 
 
+PROXY_ENT_TYPES = ("ACAD_PROXY_ENTITY",)
+PROXY_OBJ_TYPES = ("ACAD_PROXY_OBJECT", "ACAD_PROXY_ENTITY")
+
+
+def strip_proxy_entities(dxf_path: str) -> dict:
+    """
+    删掉 DXF 里的天正/鸿业代理对象。
+
+    为什么必须清：ezdxf 写出的 DXF 会带着读进来时的代理对象，accoreconsole 的
+    SAVEAS 一读到它们就从那一行中断（ErrorStatus=53），DWG 根本存不出来
+    （佛山演练报告里的 P1 就是这个）。清完再存，AutoCAD 打开也不会再弹
+    「图形包含代理对象」。
+    """
+    info = {"entities": 0, "objects": 0, "ok": True, "error": ""}
+    try:
+        import ezdxf
+    except ImportError:
+        info["ok"] = False
+        info["error"] = "缺 ezdxf，无法清理代理对象"
+        return info
+    try:
+        doc = ezdxf.readfile(dxf_path)
+    except Exception as exc:  # noqa: BLE001 - ezdxf 的异常类型很杂
+        info["ok"] = False
+        info["error"] = "读 DXF 失败：{}".format(exc)
+        return info
+
+    def _kill(container) -> int:
+        n = 0
+        try:
+            targets = [e for e in container if e.dxftype() in PROXY_ENT_TYPES]
+        except Exception:  # noqa: BLE001
+            return 0
+        for ent in targets:
+            try:
+                container.delete_entity(ent)
+                n += 1
+            except Exception:  # noqa: BLE001
+                continue
+        return n
+
+    info["entities"] += _kill(doc.modelspace())
+    try:
+        for blk in doc.blocks:
+            nm = blk.name.lower()
+            if nm.startswith("*model_space") or nm.startswith("*paper_space"):
+                continue
+            info["entities"] += _kill(blk)
+    except Exception:  # noqa: BLE001
+        pass
+
+    objs = getattr(doc, "objects", None)
+    if objs is not None:
+        for obj in list(objs):
+            try:
+                if obj.dxftype() not in PROXY_OBJ_TYPES:
+                    continue
+                try:
+                    objs.delete_entity(obj)
+                except Exception:  # noqa: BLE001
+                    objs.remove(obj)
+                info["objects"] += 1
+            except Exception:  # noqa: BLE001
+                continue
+
+    if info["entities"] or info["objects"]:
+        try:
+            doc.saveas(dxf_path)
+        except Exception as exc:  # noqa: BLE001
+            info["ok"] = False
+            info["error"] = "清理后保存失败：{}".format(exc)
+    return info
+
+
+def box_only_dxf(path: str, keep, layer_box: str, layer_num: str,
+                  style: str = "STANDARD", width: float = LINE_W) -> str:
+    """
+    只把「框线 + 编号」写成一张干净的小 DXF。
+
+    用途：原图里若带天正/鸿业代理对象或其它外来数据，整图另存 DWG 常常失败
+    （SAVEAS 出的文件 AutoCAD 打不开）。这时退一步交付只含结果的独立 DWG，
+    用户把它叠在/参照进自己的图上一样能用。
+    """
+    import ezdxf
+    d = ezdxf.new("R2013", setup=True)
+    m = d.modelspace()
+    d.layers.add(layer_box, color=1).dxf.lineweight = 60
+    d.layers.add(layer_num, color=2).dxf.lineweight = 25
+    # 原图的文字样式（常是天正/鸿业的 _TCH_DIM 之类）在新图里不存在，
+    # 留着就是悬空引用 → AutoCAD 打开/另存会报 ErrorStatus=53
+    if style not in d.styles:
+        style = "Standard"
+    for c in keep:
+        pts = [tuple(p) for p in c["rect"].exterior.coords]
+        pl = m.add_lwpolyline(pts, close=True, dxfattribs={"layer": layer_box, "color": 1})
+        pl.dxf.const_width = width
+        p0 = c["rect"].representative_point()
+        m.add_text(c["id"], height=TXT_H,
+                   dxfattribs={"layer": layer_num, "color": 2, "style": style}
+                   ).set_placement((p0.x, p0.y), align=TextEntityAlignment.MIDDLE_CENTER)
+    d.saveas(path)
+    return path
+
+
 def dxf_to_dwg(dxf: str, work: str, ver: str = "2018", acad: str | None = None,
-               config=None, timeout: float = 600):
-    """DXF → DWG；没有 CAD 返回 None（调用方只交 DXF，不算失败）。"""
+               config=None, timeout: float = 600, strip_proxy: bool = True,
+               expected_entities: int | None = None):
+    """DXF → DWG。**失败一律抛 EnvError**，不再静默返回 None。
+
+    交付要求：框选图 / 围护图必须给用户 .dwg，所以这里要做三步复验：
+    清代理对象 → SAVEAS → 读文件头 + 让 AutoCAD 重新打开数实体。
+    """
     if acad is None:
-        acad = acad_exe(config)
-    if not acad:
-        return None
+        try:
+            acad = acad_exe(config)
+        except EnvError as exc:
+            raise EnvError(
+                "{}\n框选图/围护图必须交付 DWG：请先装 AutoCAD，或手工把 DXF 另存为 DWG。\n"
+                "自查：python tools\\dwg_dump.py --diagnose".format(exc))
+
+    if strip_proxy:
+        info = strip_proxy_entities(dxf)
+        if info["ok"] and (info["entities"] or info["objects"]):
+            print("清理天正/鸿业代理对象：实体 {} 个、对象 {} 个".format(
+                info["entities"], info["objects"]))
+        elif not info["ok"]:
+            sys.stderr.write("警告: 代理对象清理失败（{}），继续尝试另存\n".format(info["error"]))
+
     mod = _cad_env()
     base = Path(work) / "out_{}".format(ver)
+    path = base.with_suffix(".dwg")
+    if path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+    rc = None
+    output = ""
     if mod is not None:
-        mod.run_accore(acad, dxf, work,
-                       ['_.SAVEAS', ver, '"{}"'.format(base.as_posix())],
-                       timeout=timeout)
+        # PROXYGRAPHICS=0：别把代理对象的图形缓存再带进 DWG（会撑大体积、还可能打不开）
+        rc, output = mod.run_accore(acad, dxf, work,
+                                    ['(setvar "PROXYGRAPHICS" 0)',
+                                     '_.SAVEAS', ver, '"{}"'.format(base.as_posix())],
+                                    timeout=timeout)
     else:
-        # 退化路径：老实现
         ascii_dxf = os.path.join(work, "src_{}.dxf".format(ver))
         shutil.copy2(dxf, ascii_dxf)
         scr = os.path.join(work, "saveas_{}.scr".format(ver))
         io.open(scr, "w", encoding="ascii", errors="replace").write(
             '(setvar "FILEDIA" 0)\n_.SAVEAS\n{}\n{}\nquit\n'.format(ver, base.as_posix()))
-        subprocess.run([acad, "/i", ascii_dxf, "/s", scr], capture_output=True)
-    path = base.with_suffix(".dwg")
-    return str(path) if path.is_file() else None
+        proc = subprocess.run([acad, "/i", ascii_dxf, "/s", scr], capture_output=True)
+        rc = proc.returncode
+        output = (proc.stdout or b"").decode("gbk", "replace")
+
+    if not path.is_file() or path.stat().st_size == 0:
+        why = ""
+        if mod is not None:
+            why = mod.classify_acad_failure(output, rc)
+        raise EnvError(
+            "DWG 生成失败（{} 版）：{}\n"
+            "常见原因：图里残留天正/鸿业代理对象、图纸版本过新、缺字体。".format(
+                ver, why or "SAVEAS 没有产出文件"))
+
+    if mod is not None:
+        header = mod.dwg_header(path)
+        if not header.startswith("AC10"):
+            raise EnvError("产出的不是有效 DWG（文件头 {!r}）：{}".format(header, path))
+        n = mod.count_entities(acad, path, work, timeout=max(180.0, timeout))
+        if n is None:                      # 大图第一次可能超时，放宽一倍再试一次
+            n = mod.count_entities(acad, path, work, timeout=max(360.0, timeout * 2))
+        if n is None:
+            raise EnvError("DWG 已写出但 AutoCAD 打不开，文件不可交付：{}".format(path))
+        if n <= 0:
+            raise EnvError("DWG 能打开但图里没有实体，文件不可交付：{}".format(path))
+        if expected_entities and n < expected_entities * 0.8:
+            raise EnvError("DWG 只有 {} 个实体，少于应有的 {}，文件不可交付（多半被代理对象带崩）"
+                           .format(n, expected_entities))
+        print("DWG 复验通过：{}（{}，实体 {} 个）".format(path.name, header, n))
+    return str(path)
 
 
 # ══════════════════════════ 房间 JSON 读写 ══════════════════════════
@@ -451,6 +608,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="编号图层名（默认 %(default)s）")
     ap.add_argument("--override", default=None,
                     help='人工纠偏 JSON，形如 {"AC-02": [[x,y],[x,y],...]}，按编号覆盖顶点')
+    ap.add_argument("--allow-dxf", action="store_true",
+                    help="没有 AutoCAD 时只交 DXF（默认不允许：框选图必须交 .dwg）")
+    ap.add_argument("--keep-proxy", action="store_true",
+                    help="回写前不清天正/鸿业代理对象（默认清，清了才存得出 DWG）")
     return ap
 
 
@@ -690,17 +851,51 @@ def main() -> int:
     dxf_out = os.path.join(out, "空调房间框.dxf")
     doc.saveas(dxf_out)
 
-    # DWG 是可选产出：没有 CAD 就只交 DXF
-    acad = _acad_or_none()
+    # ── 回写 DWG：这是交付物本身，必须产出 ─────────────────────────
+    # 每个房间 = 1 条框线 + 1 个编号文字，用它当复验基准
+    expected = max(1, len(keep) * 2)
+    acad = None
+    try:
+        acad = acad_exe()
+    except EnvError as exc:
+        if not args.allow_dxf:
+            raise EnvError(
+                "{}\n框选图必须交付 .dwg（客户要拿去做围护辨认、出图）。\n"
+                "确实只想先看 DXF，可加 --allow-dxf，但不建议交付给用户。".format(exc))
+        sys.stderr.write("警告: {}（--allow-dxf：只交 DXF）\n".format(exc))
+
     dwgs = []
+    standalone = False
     if acad:
-        for ver, nm in (("2018", "空调房间框.dwg"), ("2013", "空调房间框_2013.dwg")):
-            p = dxf_to_dwg(dxf_out, work, ver, acad=acad)
-            if p:
-                shutil.copy2(p, os.path.join(out, nm))
-                dwgs.append(nm)
-    else:
-        print("提示: 没有可用的 AutoCAD（环境变量 {}），跳过 DWG，只交 DXF。".format(ACAD_ENV))
+        dxf_for_dwg = dxf_out
+        try:
+            p = dxf_to_dwg(dxf_for_dwg, work, "2018", acad=acad,
+                           strip_proxy=not args.keep_proxy,
+                           expected_entities=expected)
+        except EnvError as exc:
+            # 原图带外来数据（代理对象/代理图形）时整图另存常失败 → 只交框线本身
+            sys.stderr.write("提示: 整图另存 DWG 失败（{}）\n"
+                             "      改成只含框线+编号的独立 DWG（可叠在原图上用）\n"
+                             .format(str(exc).splitlines()[0]))
+            dxf_for_dwg = box_only_dxf(os.path.join(out, "空调房间框_独立.dxf"), keep,
+                                       args.layer_box, args.layer_num, style, args.line_width)
+            standalone = True
+            p = dxf_to_dwg(dxf_for_dwg, work, "2018", acad=acad, strip_proxy=False,
+                           expected_entities=expected)
+        shutil.copy2(p, os.path.join(out, "空调房间框.dwg"))
+        dwgs.append("空调房间框.dwg")
+        try:
+            p13 = dxf_to_dwg(dxf_for_dwg, work, "2013", acad=acad,
+                             strip_proxy=False, expected_entities=expected)
+            shutil.copy2(p13, os.path.join(out, "空调房间框_2013.dwg"))
+            dwgs.append("空调房间框_2013.dwg")
+        except EnvError as exc:
+            sys.stderr.write("提示: 2013 版没生成（{}），2018 版可正常交付\n".format(exc))
+        if standalone:
+            print("交付说明: 空调房间框.dwg 只含框线与编号（原图数据带崩了整图另存），"
+                  "把它参照/叠进原图即可")
+    elif not args.allow_dxf:
+        raise EnvError("没有产出 DWG，交付不完整")
 
     # 8. 预览 PNG
     img = np.full((H, W, 3), 255, np.uint8)

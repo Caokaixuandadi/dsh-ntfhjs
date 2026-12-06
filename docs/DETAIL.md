@@ -320,3 +320,35 @@
 | 回归 | 27 间计算书、佛山演练数值口径未变（本版不动任何计算逻辑） |
 
 > 计算口径零改动：`city_params.py`、`fill_room_detail.py`、`fill_book.py`、`check_compliance.py` 一行未改。
+
+## v1.4.2：框选图 / 围护图必须交 DWG（不再"只交 DXF"）
+
+**起因**：用户明确要求「给房间框选图、围护结构辨认图的环节必须交给用户 DWG 格式文件」。
+旧实现里 `dxf_to_dwg()` 失败只会 `return None`、回写段写着「DWG 是可选产出：没有 CAD 就只交 DXF」，
+于是没装 CAD 或另存失败时用户拿到的是 DXF，甚至拿到一个"写出来了但打不开"的坏 DWG。
+
+**改法**
+
+| 位置 | 改动 |
+|---|---|
+| `read-cad-drawing/tools/cad_env.py` | 新增 `dwg_header()`（读 6 字节版本号：AC1032=2018 / AC1027=2013）、`count_entities()`（让 accoreconsole 重新打开 DWG，用 LISP 把 `(sslength (ssget "_X"))` 写进 marker 文件回读；打不开返回 None，大图自动放宽超时重试一次） |
+| `extract-ac-rooms/tools/ac_rooms.py` | ① 新增 `strip_proxy_entities()`：删 modelspace / 块定义里的 `ACAD_PROXY_ENTITY` 与 objects 里的 `ACAD_PROXY_OBJECT`（这是天正/鸿业图另存失败的根因）；② `dxf_to_dwg()` 改成**失败抛 EnvError**，并做三步复验：文件存在且非空 → 文件头以 `AC10` 开头 → AutoCAD 重新打开数实体且 ≥ 期望值的 80%；③ 回写段「DWG 必须产出」，没 CAD 直接退出码 2（`--allow-dxf` 才降级）；④ 新增 `box_only_dxf()`：整图另存失败时生成**只含框线+编号的干净 DXF** 再另存 |
+| `extract-ac-rooms/tools/envelope_lines.py` | 同构：`lines_only_dxf()` 兜底、DWG 必须产出、`--allow-dxf` / `--keep-proxy` |
+
+**踩到并修掉的两个真坑**
+
+1. **文字样式悬空引用** → `ErrorStatus=53`。原图的文字样式常是天正的 `_TCH_DIM`，复制到新图里 `dxfattribs={"style": "_TCH_DIM"}` 就成了悬空引用，AutoCAD 打开/另存直接报 `ErrorStatus=53`。修法：`box_only_dxf()` 里 `if style not in d.styles: style = "Standard"`。
+2. **整图另存本来就容易失败**：真实天正图（`湖南晟邦…_t3.dwg`，2.83 MB）转出的 15.7 MB DXF 即使清掉 82 个代理实体 + 341 个代理对象，`SAVEAS` 出的 2.77 MB DWG 仍然打不开（复验 rc=53）。所以交付策略定为：先试整图，失败就交独立 DWG，并在输出里写明「只含框线与编号，参照/叠进原图即可」。
+
+**实测证据（本机 AutoCAD 2018 = `D:\yingyong\cad\AutoCAD 2018ccoreconsole.exe`）**
+
+| 场景 | 结果 |
+|---|---|
+| 合成小 DXF（1 框 + 1 编号） | DWG 20 105 B、`AC1032`、复验实体 2 个 ✅ |
+| 同上但 `--keep-proxy`（图里塞了 1 个 `ACAD_PROXY_ENTITY`） | `SAVEAS` 失败、抛 `DWG 生成失败（2018 版）：AutoCAD 退出码 1` ✅（证明清理是必需的） |
+| 真实 T3 图：清代理对象 | 实体 82 个 + 对象 341 个、耗时 4.8 s、DXF 17 287 KB → 15 754 KB ✅ |
+| 真实 T3 图：整图另存 | 2 769 KB DWG 打不开（rc=53）→ 自动切独立 DWG ✅ |
+| `ac_rooms.py 图_t3.dwg --out …` 端到端 | exit 0，交付 `空调房间框.dwg` 20 199 B + `_2013.dwg` 21 160 B（均复验通过）✅ |
+| `envelope_lines.py …` 端到端 | exit 0，交付 `围护分类.dwg` 20 295 B + `_2013.dwg` 21 287 B，外墙 4 条 270.03 m ✅ |
+
+**已知遗留**：真实 `_t3.dwg` 里墙线/房间名落在天正自定义图层，`ac_rooms.py` 只拆出 1 间（3661 m² 的假房间）——B6「大样图拆房」按用户要求暂缓；现在这种情况会明确报「没识别到任何空调房间」或给出可疑提示，不再静默产出空图。

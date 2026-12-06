@@ -374,6 +374,55 @@ def run_accore(exe, dwg, work, script_lines, timeout: float = 600):
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
+def dwg_header(path) -> str:
+    """读 DWG 文件头 6 字节版本号：AC1032=2018、AC1027=2013、AC1024=2010…"""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(6).decode("ascii", "replace")
+    except OSError:
+        return ""
+
+
+def count_entities(exe: str, dwg, work=None, timeout: float = 180):
+    """
+    让 accoreconsole 重新打开 DWG，数全图实体数（LISP 写文件回读）。
+    返回 None = 打不开（SAVEAS 半途失败 / 文件损坏 / 含代理对象）。
+    """
+    import shutil as _shutil
+    import tempfile
+    work = Path(work or tempfile.mkdtemp(prefix="dwgcount_"))
+    work.mkdir(parents=True, exist_ok=True)
+    src = work / ("count_src" + (Path(dwg).suffix or ".dwg"))
+    marker = work / "count.txt"
+    if marker.exists():
+        try:
+            marker.unlink()
+        except OSError:
+            pass
+    try:
+        _shutil.copy2(dwg, src)
+    except OSError:
+        return None
+    scr = work / "count.scr"
+    scr.write_text("\n".join([
+        '(setq f (open "{}" "w"))'.format(marker.as_posix()),
+        '(write-line (itoa (sslength (ssget "_X"))) f)',
+        "(close f)",
+        "quit",
+    ]) + "\n", encoding="ascii", errors="replace")
+    try:
+        subprocess.run([exe, "/i", str(src), "/s", str(scr)],
+                       capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not marker.is_file():
+        return None
+    try:
+        return int(marker.read_text(encoding="utf-8", errors="replace").strip().splitlines()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def classify_acad_failure(output: str, returncode: int) -> str:
     """把 accoreconsole 的一堆英文输出翻成一句人话（用于报错）。"""
     low = (output or "").lower()

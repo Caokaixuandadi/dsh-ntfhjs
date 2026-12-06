@@ -27,8 +27,13 @@ $py = "{PY}"
 & $py "{SKILLS}\extract-ac-rooms\tools\ac_rooms.py" 图纸.dwg --out 输出目录
 ```
 
-DWG 输入要 AutoCAD 2018+ 的 `accoreconsole.exe`：插件自动探测（配置 → `NTFHJS_ACAD` → 注册表 → 常见目录 → PATH），找不到才报错（只交 DXF，不给裸栈，退出码 2）。
-DXF 输入不需要 CAD。
+DWG 输入要 AutoCAD 2018+ 的 `accoreconsole.exe`：插件自动探测（配置 → `NTFHJS_ACAD` → 注册表 → 常见目录 → PATH）。
+
+**回写图必须交 `.dwg`**（用户拿去围护染色、出图、贴进他的图里）。所以：
+- 没有 CAD → 直接退出码 2，不产半成品；确实只想先看 DXF 加 `--allow-dxf`。
+- 整图另存失败（原图带天正/鸿业代理对象、外来字体样式）时，自动改交**只含框线+编号的独立 DWG**（`空调房间框_独立.dxf` 同时留档），并在输出里说明。
+- 每张 DWG 都要过「AutoCAD 重新打开 + 数实体」复验，复验不过不给交付（会报错，不会给你一个打不开的文件）。
+- `--keep-proxy` 关掉回写前的代理对象清理（默认清；不清基本存不出 DWG）。
 
 产出：
 
@@ -37,7 +42,9 @@ DXF 输入不需要 CAD。
 | `ac_rooms.json` | 每间房的编号/名称/面积/尺寸/顶点 |
 | **`rooms_final.json`** | **最终顶点（已含 `--override` 结果），下游脚本的标准输入** |
 | `ac_rooms_preview.png` | 白底灰墙 + 红框 + 编号，肉眼验收 |
-| `空调房间框.dxf` / `.dwg` | 回写图（有 CAD 时给 2018+2013 双版本） |
+| **`空调房间框.dwg`** | **交付主件**（2018 版，实体数已复验；另有 `_2013.dwg` 备用） |
+| `空调房间框.dxf` | 同内容 DXF（排查/参照用，不是交付主件） |
+| `空调房间框_独立.dxf` | 仅当整图另存失败时出现：只含框线+编号的干净底图 |
 
 ### 快速通道：只重画框（不跑栅格）
 
@@ -118,7 +125,9 @@ mid  = net  + p_px * HALF_WALL           # 再到墙中线，HALF_WALL = 125
 & $py "{SKILLS}\extract-ac-rooms\tools\envelope_lines.py" 原图.dxf --rooms rooms_final.json --out 输出目录 --width 300 --min-len 800
 ```
 
-产出：`围护分类.dxf`、`围护分类.dwg`（2018 + 2013，AUDIT 通过）、`围护分类_preview.png`、`边判定明细.tsv`（每条边中点/长度/类型/外侧房间，用来逐条核对）。
+产出：**`围护分类.dwg`（交付主件，2018 版，实体数已复验）**、`围护分类_2013.dwg`（备用）、`围护分类.dxf`（排查用）、`围护分类_preview.png`、`边判定明细.tsv`（每条边中点/长度/类型/外侧房间，用来逐条核对）。
+
+同 `ac_rooms.py`：没有 CAD 直接退出码 2（`--allow-dxf` 才只交 DXF）；整图另存失败时自动改交「只含围护线型」的独立 DWG（`围护分类_独立.dxf` 留档）。
 
 **判定算法（三遍）**
 

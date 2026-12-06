@@ -97,7 +97,28 @@ def build_parser() -> argparse.ArgumentParser:
                     help="短于此长度的段被相邻段吞并（mm，默认 %(default)s）")
     ap.add_argument("--name-layers", default=NAME_LAYERS_DEFAULT,
                     help="房间名文字图层，逗号分隔（默认 %(default)s）")
+    ap.add_argument("--allow-dxf", action="store_true",
+                    help="没有 AutoCAD 时只交 DXF（默认不允许：围护图必须交 .dwg）")
+    ap.add_argument("--keep-proxy", action="store_true",
+                    help="回写前不清天正/鸿业代理对象（默认清）")
     return ap
+
+
+def lines_only_dxf(path: str, edges, width: float) -> str:
+    """只把围护线写成干净的小 DXF（原图带崩整图另存时的兜底交付件）。"""
+    import ezdxf
+    d = ezdxf.new("R2013", setup=True)
+    m = d.modelspace()
+    for kind, (color, lw) in LAYERS.items():
+        L = d.layers.add(LNAME[kind], color=color)
+        L.dxf.lineweight = lw
+    for p1, p2, kind, _k in edges:
+        pl = m.add_lwpolyline([(p1.x, p1.y), (p2.x, p2.y)],
+                              dxfattribs={"layer": LNAME[kind], "color": LAYERS[kind][0],
+                                          "lineweight": LAYERS[kind][1]})
+        pl.dxf.const_width = width
+    d.saveas(path)
+    return path
 
 
 def main() -> int:
@@ -478,24 +499,48 @@ def main() -> int:
     dxf_out = os.path.join(out, "围护分类.dxf")
     doc.saveas(dxf_out)
 
-    # DWG 是可选产出：没有 CAD 就只交 DXF
+    # ── 回写 DWG：这是交付物本身，必须产出 ─────────────────────────
+    expected = max(1, len(edges))
+    acad = None
     try:
         acad = acad_exe()
     except EnvError as exc:
-        sys.stderr.write("警告: {}（跳过 DWG，只交 DXF）\n".format(exc))
-        acad = None
+        if not args.allow_dxf:
+            raise EnvError(
+                "{}\n围护辨认图必须交付 .dwg。确实只想先看 DXF，可加 --allow-dxf。".format(exc))
+        sys.stderr.write("警告: {}（--allow-dxf：只交 DXF）\n".format(exc))
+
     dwgs = []
+    standalone = False
     if acad:
-        for ver, nm in (("2018", "围护分类.dwg"), ("2013", "围护分类_2013.dwg")):
-            p = dxf_to_dwg(dxf_out, work, ver, acad=acad)
-            if p:
-                try:
-                    shutil.copy2(p, os.path.join(out, nm))
-                    dwgs.append(nm)
-                except PermissionError:
-                    print("!! %s 被占用，跳过" % nm)
-    else:
-        print("提示: 没有可用的 AutoCAD（环境变量 {}），跳过 DWG，只交 DXF。".format(ACAD_ENV))
+        dxf_for_dwg = dxf_out
+        try:
+            p = dxf_to_dwg(dxf_for_dwg, work, "2018", acad=acad,
+                           strip_proxy=not args.keep_proxy,
+                           expected_entities=expected)
+        except EnvError as exc:
+            sys.stderr.write("提示: 整图另存 DWG 失败（{}）\n"
+                             "      改成只含围护线型的独立 DWG（可叠在原图上用）\n"
+                             .format(str(exc).splitlines()[0]))
+            dxf_for_dwg = lines_only_dxf(os.path.join(out, "围护分类_独立.dxf"),
+                                         edges, args.width)
+            standalone = True
+            p = dxf_to_dwg(dxf_for_dwg, work, "2018", acad=acad, strip_proxy=False,
+                           expected_entities=expected)
+        shutil.copy2(p, os.path.join(out, "围护分类.dwg"))
+        dwgs.append("围护分类.dwg")
+        try:
+            p13 = dxf_to_dwg(dxf_for_dwg, work, "2013", acad=acad,
+                             strip_proxy=False, expected_entities=expected)
+            shutil.copy2(p13, os.path.join(out, "围护分类_2013.dwg"))
+            dwgs.append("围护分类_2013.dwg")
+        except EnvError as exc:
+            sys.stderr.write("提示: 2013 版没生成（{}），2018 版可正常交付\n".format(exc))
+        if standalone:
+            print("交付说明: 围护分类.dwg 只含围护线型（原图数据带崩了整图另存），"
+                  "把它参照/叠进原图即可")
+    elif not args.allow_dxf:
+        raise EnvError("没有产出 DWG，交付不完整")
 
     # ── 预览图 ────────────────────────────────────
     img = np.full((H, W, 3), 255, np.uint8)
