@@ -17,7 +17,7 @@
 | `load-calc-envelope` | 冷/热负荷公式分流、逐时系数查表、K 值取法、**节能合规校验** | `check_compliance.py` |
 | `load-std-library` | 查 GB50736 / GB50189 等条文，给书内页与 PDF 页 | `std_grep.py` |
 | `load-book-format` | 工程计算书格式（15 列逐时） | — |
-| `room-load-detail` | 单间房《房间负荷计算明细》填写与复核（v5 模板，24 列逐时） | `fill_room_detail.py`、`verify_detail.py` |
+| `room-load-detail` | 单间房《房间负荷计算明细》填写与复核（v6 模板，24 列逐时） | `fill_room_detail.py`、`verify_detail.py` |
 | `load-input-tables` | 参数录入表什么时候发、哪些格子预填、房间功能自动判定 | `classify_rooms.py` |
 
 七个技能串成九步主流程：读图 → 城市参数 → 房间框选 → 围护染色 → 门窗标注 → 发围护录入表 → 节能合规校验 → 围护负荷 → 发室内热源表 → 室内热源 → 房间明细 → 工程计算书。
@@ -121,7 +121,7 @@ pip install -i https://mirrors.aliyun.com/pypi/simple ^
 | `FileNotFoundError: ...\.dsh\ntfhjs\规范参数库.json` | 老版本把 `{WORK}` 当数据根，实际在 `ntfhjs\_data\` | 1.1.0 已修；脚本会依次试 `<你给的>\`、`<你给的>\_data\`、`<上一级>\_data\`、`$DSH_HOME\ntfhjs\_data\`，全找不到会打印试过哪些路径 |
 | `--template/--rooms/--city 给了没反应` | 1.0.0 是老脚本，没有 argparse | 1.1.0 全参数解析，`--help` 可见 |
 | 明细只出冷负荷、热负荷空 | 1.0.0 没写热表 | 1.1.0 写热表 20–26 行 + C56–C61，并用 `--tn-winter` 等参数 |
-| 依赖包 `模板\房间负荷计算明细_模板_v4.xlsx` 行号对不上 | 依赖包自 v1.3.2 起不再发 v4（技能按 v5 写死） | 用技能自带 `assets\房间负荷计算明细_模板v5.xlsx`；老电脑上留着的那份 v4 直接删掉 |
+| 依赖包 `模板\房间负荷计算明细_模板_v4.xlsx` 行号对不上 | 依赖包自 v1.3.2 起不再发 v4；v1.5.0 起技能按 v6 写死 | 用技能自带 `assets\房间负荷计算明细_模板v6.xlsx`；老电脑上留着的 v4/v5 直接删掉 |
 | `ERROR: No matching distribution found for ezdxf` | 解释器太新（如 3.15）没有轮子，或没网 | 在插件 config 里 `python` 指到 DSH 自带 3.12 运行时（启动日志里的「来自 bundled-runtime」那个路径）；或 `pip install --no-index --find-links <wheel目录>` |
 | `[错] 找不到 DWG 解析服务` | 1.0.0 把作者机器路径写死 | 1.1.0 自动找 `%LOCALAPPDATA%\DWGMCPServer\current\`、`Program Files`、PATH；也可 `--server` 或环境变量 `NTFHJS_DWG_SERVER` |
 | `spawn EPERM` | DSH 沙箱禁了子进程 | 语法自检会自动跳过（只记一条 warn），不影响同步；要跑脚本请给会话放开子进程权限 |
@@ -149,7 +149,7 @@ Python：D:\Python\Python315\python.exe（3.15.2，来自 PATH）
 
 ## 从 GitHub 安装（分享给别人时照这段抄）
 
-1. 打开仓库的 **Releases**，下载 `ntfhsjv1.4.0.zip`（数据包，约 291 MB，不要下源码包那个）。
+1. 打开仓库的 **Releases**，下载 `ntfhjs-deps-1.5.0.zip`（数据包，约 291 MB，不要下源码包那个）。
 2. 克隆或下载本仓库，在 DSH 里 **Plugins → Add plugin**，选仓库目录（`package.json` 所在那一层）。
 3. 把数据包里的 `国标\`、`模板\`、`_data\` 三个目录解压到 `%USERPROFILE%\.dsh\ntfhjs\`。
    插件第一次启动会把这个目录和三个子目录建好，里面的 `README.txt` 写着每个目录该放什么。

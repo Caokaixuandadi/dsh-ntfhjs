@@ -52,6 +52,18 @@ whenToUse: "用户发来图纸文件或问「这图里有什么」「数一下�
    ```
    对截图/扫描件 0.9+；对 CAD 渲染图无效（字只有几像素），那种图要么先放大渲染，要么走通道 1。
 
+### 副作用：FILEDIA / CMDDIA 会自动还原
+
+`accoreconsole` 和桌面 AutoCAD 共用同一份用户配置；脚本里的 `(setvar "FILEDIA" 0)`
+退出时会被写进注册表
+`HKCU\Software\Autodesk\AutoCAD\<版本>\<ACAD-…>\FixedProfile\General Configuration\FileDialog`，
+用户下次打开图纸就没有文件对话框了（得手动敲 `FILEDIA 1`）。
+
+`cad_env.run_accore()` 现在做了两件事：脚本末尾把 `FILEDIA`/`CMDDIA` 置回 1；
+调用前记注册表快照、进程退出（含超时/异常）后写回快照值。跑完读图，用户那边的对话框设置不变。
+
+> 注意：accoreconsole **一启动** `FILEDIA` 就是 0，所以「脚本里存旧值再还原」无效，只能靠注册表快照。
+
 ### 读图报错对照表（先对号，再改环境）
 
 | 现象 | 真实原因 | 处理 |

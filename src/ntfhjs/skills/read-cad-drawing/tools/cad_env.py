@@ -346,6 +346,101 @@ EOF
 """
 
 
+# accoreconsole 和桌面 AutoCAD 共用同一份用户配置，脚本里改过的系统变量
+# 会在退出时被写回注册表 —— 以前每次都把 FILEDIA 留成 0，用户下次打开图纸
+# 就没有文件对话框了（要手动敲 FILEDIA 1 才能恢复正常）。所以一律「先存后还原」。
+_GUI_VARS = ("FILEDIA", "CMDDIA")
+
+
+def _scr_with_restore(script_lines):
+    """脚本头把对话框关掉、末尾再打开。
+
+    注意：accoreconsole 一启动就把 FILEDIA 置 0（它没有界面），所以「存旧值再还原」
+    在脚本里拿到的一定是 0，起不到作用；这里末尾显式置回 1，再由
+    ``_restore_filedialog`` 在进程退出后按注册表快照精确还原。
+    """
+    head = ['(setvar "FILEDIA" 0)', '(setvar "CMDDIA" 0)']
+    tail = ['(setvar "FILEDIA" 1)', '(setvar "CMDDIA" 1)']
+    return head + list(script_lines) + tail
+
+
+# accoreconsole 与桌面 AutoCAD 共用用户配置；退出时会把 FILEDIA 写回
+# HKCU\Software\Autodesk\AutoCAD\<版本>\<ACAD-…>\FixedProfile\General Configuration\FileDialog。
+# 不还原的话，用户下次打开图纸就没有文件对话框（要手动敲 FILEDIA 1）。所以：
+# ① 脚本末尾显式把 FILEDIA/CMDDIA 置回 1（accoreconsole 启动时自己是 0，存旧值没用）；
+# ② 跑之前记注册表快照、进程退出后按快照写回（快照才是用户真正的设置）。
+_FILEDIALOG_ROOT = r"Software\Autodesk\AutoCAD"
+
+
+def _filedialog_relpaths():
+    r"""所有 <版本>\<ACAD-…>\FixedProfile\General Configuration 的相对路径。"""
+    import winreg as _w
+    out = []
+    try:
+        top = _w.OpenKey(_w.HKEY_CURRENT_USER, _FILEDIALOG_ROOT)
+    except OSError:
+        return out
+    try:
+        for i in range(_w.QueryInfoKey(top)[0]):
+            try:
+                ver = _w.EnumKey(top, i)
+                vk = _w.OpenKey(top, ver)
+            except OSError:
+                continue
+            try:
+                for j in range(_w.QueryInfoKey(vk)[0]):
+                    try:
+                        acad = _w.EnumKey(vk, j)
+                    except OSError:
+                        break
+                    rel = ver + "\\" + acad + r"\FixedProfile\General Configuration"
+                    try:
+                        k = _w.OpenKey(top, rel)
+                    except OSError:
+                        continue
+                    k.Close()
+                    out.append(rel)
+            finally:
+                vk.Close()
+    finally:
+        top.Close()
+    return out
+
+
+def _snapshot_filedialog():
+    """{相对路径: FileDialog 当前值}；没有这个键的版本就不记。"""
+    import winreg as _w
+    snap = {}
+    for rel in _filedialog_relpaths():
+        full = _FILEDIALOG_ROOT + "\\" + rel
+        try:
+            k = _w.OpenKey(_w.HKEY_CURRENT_USER, full)
+            try:
+                snap[rel] = _w.QueryValueEx(k, "FileDialog")[0]
+            finally:
+                k.Close()
+        except OSError:
+            continue
+    return snap
+
+
+def _restore_filedialog(snap):
+    """把 FileDialog 写回快照值。"""
+    if not snap:
+        return
+    import winreg as _w
+    for rel, value in snap.items():
+        full = _FILEDIALOG_ROOT + "\\" + rel
+        try:
+            k = _w.OpenKey(_w.HKEY_CURRENT_USER, full, 0, _w.KEY_SET_VALUE)
+            try:
+                _w.SetValueEx(k, "FileDialog", 0, _w.REG_DWORD, int(value))
+            finally:
+                k.Close()
+        except OSError:
+            continue
+
+
 def run_accore(exe, dwg, work, script_lines, timeout: float = 600):
     """在 accoreconsole 里跑脚本（图纸先复制成 ASCII 名，scr 用 ASCII 写）。
 
@@ -358,8 +453,9 @@ def run_accore(exe, dwg, work, script_lines, timeout: float = 600):
     ascii_dwg = work / ("src" + suffix)          # 后缀要保留：SAVEAS 从 dxf 起也走这条路
     shutil.copy2(dwg, ascii_dwg)
     scr = work / "run.scr"
-    body = '(setvar "FILEDIA" 0)\n(setvar "CMDDIA" 0)\n' + "\n".join(script_lines) + "\nquit\n"
+    body = "\n".join(_scr_with_restore(script_lines)) + "\nquit\n"
     scr.write_text(body, encoding="ascii", errors="replace")
+    snap = _snapshot_filedialog()
     try:
         proc = subprocess.run(
             [str(exe), "/i", str(ascii_dwg), "/s", str(scr)],
@@ -370,7 +466,10 @@ def run_accore(exe, dwg, work, script_lines, timeout: float = 600):
             "AutoCAD 命令行 {} 秒没有响应（可能是图纸太大、缺字体弹框或外部参照丢失）。\n"
             "      可以先用 CAD 打开一次这张图、把缺的字体/参照补齐，再跑。".format(int(timeout)))
     except OSError as exc:
+        _restore_filedialog(snap)
         raise EnvError("无法启动 accoreconsole：{}".format(exc))
+    finally:
+        _restore_filedialog(snap)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 

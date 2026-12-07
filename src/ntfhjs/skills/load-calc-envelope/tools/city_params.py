@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -46,6 +47,49 @@ ZONE_TO_GROUP = (
     ("夏热冬冷", "上海"),
     ("温和", "上海"),
 )
+
+# 城市气象库的 thermal_zone 是鸿业库的 1–11 码（不是中文分区名，原来那套中文匹配永远不命中）。
+# 依据 458 城逐城对照 GB50176/GB50189 分区归纳；8 码有 3 个源库疑似错分的城市（亳县/商丘/菏泽），
+# build() 会对它们单独告警，不静默改名。
+THERMAL_ZONE_NAMES = {
+    "1": "严寒A", "2": "严寒B", "3": "严寒C",
+    "4": "寒冷A", "5": "寒冷B",
+    "6": "夏热冬冷A", "7": "夏热冬冷B",
+    "8": "夏热冬暖A", "9": "夏热冬暖B",
+    "10": "温和A", "11": "温和B",
+}
+# 8 码里地理位置明显不属于夏热冬暖的（源库疑似错分），只告警不改数
+ZONE_SUSPECT = {
+    "8": ("安徽省", "河南省", "山东省"),
+}
+
+# 用户常把「拉萨」写成「拉萨市」、把「北京市|北京」写成「北京|北京」；统一剥掉行政后缀再比
+PROV_SUFFIXES = ("维吾尔自治区", "壮族自治区", "回族自治区", "特别行政区", "自治区", "省", "市")
+CITY_SUFFIXES = ("自治县", "自治州", "地区", "市", "县", "区", "盟", "旗")
+
+# 规范用的是现名、库用的是旧名（或反过来）：只补一一对应的，避免猜
+CITY_ALIASES = {"亳州": "亳县"}
+
+
+def _np(s: str) -> str:
+    s = re.sub(r"\s+", "", str(s or ""))
+    for suf in PROV_SUFFIXES:
+        if s.endswith(suf) and len(s) > len(suf):
+            return s[: -len(suf)]
+    return s
+
+
+def _nc(s: str) -> str:
+    s = re.sub(r"\s+", "", str(s or ""))
+    for suf in CITY_SUFFIXES:
+        if s.endswith(suf) and len(s) > len(suf) + 1:
+            return s[: -len(suf)]
+    return s
+
+
+def zone_name(code) -> str:
+    code = str(code or "").strip()
+    return THERMAL_ZONE_NAMES.get(code, code or "未知")
 
 
 # ------------------------------------------------------------------ 小工具
@@ -86,28 +130,59 @@ def default_data_dir() -> Path:
 
 
 def find_city(city_db: dict, query: str):
-    """返回 (key, city_dict)；同名多省时报错并列候选，不许瞎猜。"""
+    """返回 (key, city_dict)；同名多省时报错并列候选，不许瞎猜。
+
+    容错：允许「拉萨市」「北京|北京」「北京市|北京」这类写法；by_name 的值是 key 列表，
+    原实现把它当 city dict 返回，会在下游炸成 AttributeError。
+    """
     cities = city_db.get("cities") or {}
     q = (query or "").strip()
     if not q:
         raise SystemExit("[错误] 没给城市名")
     if q in cities:
         return q, cities[q]
-    hits = [(k, v) for k, v in cities.items() if k.split("|")[-1] == q]
-    if len(hits) == 1:
-        return hits[0]
-    if len(hits) > 1:
-        lines = "\n".join(f"    {k}" for k, _ in hits)
-        raise SystemExit(f"[错误] 「{q}」在库里有多座城市，请写成「省|市」：\n{lines}")
-    hits = [(k, v) for k, v in cities.items() if q in k]
-    if len(hits) == 1:
-        return hits[0]
-    if len(hits) > 1:
-        lines = "\n".join(f"    {k}" for k, _ in hits[:12])
-        raise SystemExit(f"[错误] 「{q}」匹配到多座城市，请写全：\n{lines}")
-    by_name = city_db.get("by_name") or {}
-    if q in by_name:
-        return q, by_name[q]
+
+    def pick(hits, what):
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            lines = "\n".join(f"    {k}" for k, _ in hits[:12])
+            raise SystemExit(f"[错误] 「{what}」在库里有多座城市，请写成「省|市」：\n{lines}")
+        return None
+
+    # 1) 省|市（省、市都按行政后缀归一后比较）
+    if "|" in q:
+        prov, city = q.split("|", 1)
+        want_p, want_c = _np(prov), CITY_ALIASES.get(_nc(city), _nc(city))
+        hits = [(k, v) for k, v in cities.items()
+                if _np(k.split("|")[0]) == want_p and _nc(k.split("|")[-1]) == want_c]
+        got = pick(hits, q)
+        if got:
+            return got
+
+    # 2) 只给市名：先精确，再剥「市/县/区…」后缀
+    bare = CITY_ALIASES.get(_nc(q.split("|")[-1]), _nc(q.split("|")[-1]))
+    hits = [(k, v) for k, v in cities.items() if _nc(k.split("|")[-1]) == bare]
+    got = pick(hits, q)
+    if got:
+        return got
+
+    # 3) 子串（仍要求唯一）
+    hits = [(k, v) for k, v in cities.items() if bare in _nc(k)]
+    got = pick(hits, q)
+    if got:
+        return got
+
+    # 4) by_name 是「城市名 → key 列表」，不是 city dict
+    idx = city_db.get("by_name") or {}
+    keys = idx.get(q) or idx.get(bare)
+    if isinstance(keys, str):
+        keys = [keys]
+    hits = [(k, cities[k]) for k in (keys or []) if k in cities]
+    got = pick(hits, q)
+    if got:
+        return got
+
     sample = "、".join(k.split("|")[-1] for k in list(cities)[:10])
     raise SystemExit(f"[错误] 城市气象库里没有「{q}」。可用的例如：{sample}…（共 {len(cities)} 座）")
 
@@ -123,21 +198,6 @@ def beta24(param_db: dict):
 def t_sh_series(twp: float, dtr: float, beta):
     """4.1.11：室外空气逐时计算温度 tsh = twp + β·Δtr（1:00…24:00）。"""
     return [twp + b * dtr for b in beta]
-
-
-def fit_line(xs, ys):
-    """最小二乘 y = a + b·x（纯标准库，24 个点用不着 numpy）。"""
-    n = len(xs)
-    sx = sum(xs)
-    sy = sum(ys)
-    sxx = sum(x * x for x in xs)
-    sxy = sum(x * y for x, y in zip(xs, ys))
-    den = n * sxx - sx * sx
-    if abs(den) < 1e-9:
-        return 0.0, 1.0
-    b = (n * sxy - sx * sy) / den
-    a = (sy - b * sx) / n
-    return a, b
 
 
 # ------------------------------------------------------------------ 查附录 H
@@ -189,7 +249,7 @@ def cclc_group(param_db: dict, city_row: dict, name: str):
     got = same_province_group(rule, (city_row or {}).get("_prov_names") or {}, city_row)
     if got:
         return got
-    zone = str((city_row or {}).get("thermal_zone") or "")
+    zone = zone_name((city_row or {}).get("thermal_zone"))
     for key, group in ZONE_TO_GROUP:
         if key in zone:
             return group, f"表H.0.3 注未列本城市，按热工分区「{zone}」归到 {group}（请人工核对）", "C"
@@ -216,7 +276,7 @@ def hourly_block(param_db: dict, key: str, city_row: dict, mass: str = "轻质")
     elif isinstance(twc_rows.get("长沙"), list):
         twc = [float(x) for x in twc_rows["长沙"]]
         src_twc, conf_twc = "表H.0.2 长沙 行（本城市未转录，借用邻近代表）", "B"
-        warn.append(f"表H.0.2 没有「{name}」行，t_wlc 先借长沙行，随后按 t_sh 重新标定；"
+        warn.append(f"表H.0.2 没有「{name}」行，t_wlc 按同组代表城市借长沙行（B 级，计算书须注明）；"
                     f"要拿到本城市行请查 PDF p259–260")
     else:
         raise SystemExit("[错误] 规范参数库缺 window_heat_transfer_twc")
@@ -253,28 +313,6 @@ def hourly_block(param_db: dict, key: str, city_row: dict, mass: str = "轻质")
     return twc, cclc, dj, src, warn
 
 
-def twc_from_tsh(param_db: dict, city_db: dict, ts):
-    """本城市没有表H.0.2 行时：用长沙那行标定 t_wlc ≈ a + b·t_sh，再套到本城市的 t_sh。
-
-    返回 (t_wlc 序列[1…24], 说明文字或 None)。
-    """
-    twc_rows = ((param_db.get("hourlyTables") or {}).get("window_heat_transfer_twc") or {})
-    ref = twc_rows.get("长沙")
-    if not isinstance(ref, list):
-        return [t + 1.0 for t in ts], None
-    try:
-        _, crow = find_city(city_db, "长沙")
-    except SystemExit:
-        return [t + 1.0 for t in ts], None
-    s = crow.get("summer") or {}
-    ref_ts = t_sh_series(float(s.get("daily_mean_C")), float(s.get("daily_range_C") or 8.0),
-                         beta24(param_db))
-    a, b = fit_line(ref_ts, [float(x) for x in ref])
-    return ([a + b * t for t in ts],
-            f"t_wlc 由 4.1.11 的 t_sh 换算：t_wlc ≈ {a:.2f} + {b:.3f}·t_sh"
-            f"（系数用长沙的 t_sh 与表H.0.2 长沙行最小二乘标定）；B 级近似，计算书须注明")
-
-
 # ------------------------------------------------------------------ 主流程
 
 def build(city_db: dict, param_db: dict, query: str, mass: str = "轻质", order: str = "8-7"):
@@ -284,21 +322,46 @@ def build(city_db: dict, param_db: dict, query: str, mass: str = "轻质", order
     winter = crow.get("winter") or {}
     ground = crow.get("ground") or {}
 
+    warn = []
+    missing = [str(x) for x in (crow.get("missing") or []) if str(x).strip()]
+    if missing:
+        warn.append("城市库缺测字段：" + "、".join(missing) + "（缺的格使用前必须补，或在计算书里标红）")
+
+    zone_note = str(crow.get("thermal_zone_note") or "").strip()
+    if zone_note:
+        warn.append("热工分区说明：" + zone_note)
+
+    if str(crow.get("province") or "") == "台湾省" or name in ("香港", "澳门"):
+        warn.append(f"「{name}」不在 GB50736 附录A 台站表里（港澳台未收录），参数取自鸿业气象库；"
+                    f"计算书的依据栏不能写「附录A 表A.0.1-1」")
+
     twp = float(summer.get("daily_mean_C") if summer.get("daily_mean_C") is not None else -999)
-    dtr = float(summer.get("daily_range_C") or 8.0)
+    if summer.get("daily_mean_C") is None:
+        warn.append("夏季空调室外计算日平均温度缺测，t_sh 无法按 4.1.11 计算（结果不可用）")
+    dr_raw = summer.get("daily_range_C")
+    if dr_raw in (None, ""):
+        warn.append("夏季计算日较差 Δtr 缺测，t_sh 暂按 8.0 K 计算（C 级近似，须查气象资料/规范补）")
+        dtr = 8.0
+    else:
+        dtr = float(dr_raw)
     ts = t_sh_series(twp, dtr, beta24(param_db))          # 时刻 1…24
 
-    warn = []
+    if zone_name(crow.get("thermal_zone")) == "夏热冬暖A" and \
+            str(crow.get("province") or "") in ZONE_SUSPECT["8"]:
+        warn.append(f"城市库把「{name}」的热工分区标成码 8（夏热冬暖A），但 {crow.get('province')} "
+                    f"不属夏热冬暖；疑似源库错分，做 GB50189 合规前必须人工核对分区")
+
+    # 地面温度三项被源库大面积串成北京值（13.7/29.4/-5.4），地埋管/土壤蓄热用前必须核对
+    gtrip = (ground.get("year_avg_C"), ground.get("hot_month_avg_C"), ground.get("cold_month_avg_C"))
+    if gtrip == (13.7, 29.4, -5.4) and str(crow.get("province") or "") != "北京市":
+        warn.append("地面温度三项与北京完全相同（13.7/29.4/-5.4），疑似源库串行；地埋管/土壤蓄热计算前必须查证")
+
     crow = dict(crow or {})
     crow.setdefault("_prov_names", province_index(city_db))
     twc, cclc, dj, src, w2 = hourly_block(param_db, key, crow, mass)   # 也是时刻 1…24
     warn.extend(w2)
-    if src["conf"]["twc"] != "A":
-        twc, note = twc_from_tsh(param_db, city_db, ts)
-        if note:
-            warn.append(note)
-        src["twc"] = "4.1.11 t_sh（按表H.0.2 长沙行标定换算成 t_wlc）"
-        src["conf"]["twc"] = "B"
+    # 口径与《房间负荷计算明细》一致：本城市没有表H.0.2 行时直接用同组代表行，
+    # 不再按 t_sh 重标定（避免同一城市两个入口给出不同的 t_wlc）。
 
     if order == "1-24":
         labels = [f"{i + 1:02d}:00" for i in range(HOURS)]
@@ -310,6 +373,8 @@ def build(city_db: dict, param_db: dict, query: str, mass: str = "轻质", order
     return {
         "city": name, "key": key,
         "province": crow.get("province"), "thermal_zone": crow.get("thermal_zone"),
+        "thermal_zone_name": zone_name(crow.get("thermal_zone")),
+        "missing": missing,
         "elevation_m": crow.get("elevation_m"), "lat": crow.get("lat"), "lon": crow.get("lon"),
         "summer": {
             "dry_bulb_C": summer.get("dry_bulb_C"), "wet_bulb_C": summer.get("wet_bulb_C"),
@@ -362,8 +427,11 @@ def main() -> int:
         return 0
 
     s, w = info["summer"], info["winter"]
-    print(f"城市：{info['city']}（{info['key']}）　热工分区：{info['thermal_zone']}　"
-          f"海拔 {info['elevation_m']} m　纬度 {info['lat']}")
+    zone_txt = info["thermal_zone_name"]
+    if str(info["thermal_zone"]) == "8" and str(info.get("province") or "") in ZONE_SUSPECT["8"]:
+        zone_txt += "，疑似错分"
+    print(f"城市：{info['city']}（{info['key']}）　热工分区：{zone_txt}"
+          f"（码{info['thermal_zone']}）　海拔 {info['elevation_m']} m　纬度 {info['lat']}")
     print(f"夏季：干球 {s['dry_bulb_C']} ℃ / 湿球 {s['wet_bulb_C']} ℃ / 日平均 {s['daily_mean_C']} ℃ / "
           f"日较差 {s['daily_range_C']} K / 通风 {s['vent_temp_C']} ℃ / 大气压 {s['pressure_hPa']} hPa")
     print(f"冬季：空调 {w['ac_temp_C']} ℃ / 供暖 {w['heating_temp_C']} ℃ / 通风 {w['vent_temp_C']} ℃ / "

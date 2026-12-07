@@ -234,13 +234,24 @@ def dwg_to_dxf(src: str, work: str, config=None, timeout: float = 600) -> str:
     shutil.copy2(src, ascii_src)
     scr = os.path.join(work, "dxfout.scr")
     io.open(scr, "w", encoding="ascii", errors="replace").write(
-        '(setvar "FILEDIA" 0)\n_.DXFOUT\n{}\n16\nquit\n'.format(dxf.as_posix()))
+        _restore_scr('_.DXFOUT\n{}\n16'.format(dxf.as_posix())))
     proc = subprocess.run([acad, "/i", ascii_src, "/s", scr],
                           capture_output=True, text=True, errors="replace")
     if not dxf.is_file():
         raise EnvError("AutoCAD DXFOUT 失败（退出码 {}）：确认图纸能正常打开，"
                        "并核对 NTFHJS_ACAD。".format(proc.returncode))
     return str(dxf)
+
+
+def _restore_scr(body: str) -> str:
+    """把命令包进「存 FILEDIA/CMDDIA → 置 0 → 执行 → 还原 → quit」。
+
+    accoreconsole 与桌面 AutoCAD 共用用户配置，改过的系统变量退出时会写回
+    注册表；不还原的话用户下一次打开图纸就没有文件对话框。
+    """
+    return ('(setq __ntf_fd (getvar "FILEDIA"))\n(setq __ntf_cd (getvar "CMDDIA"))\n'
+            '(setvar "FILEDIA" 0)\n(setvar "CMDDIA" 0)\n' + body +
+            '\n(setvar "FILEDIA" __ntf_fd)\n(setvar "CMDDIA" __ntf_cd)\nquit\n')
 
 
 PROXY_ENT_TYPES = ("ACAD_PROXY_ENTITY",)
@@ -393,7 +404,7 @@ def dxf_to_dwg(dxf: str, work: str, ver: str = "2018", acad: str | None = None,
         shutil.copy2(dxf, ascii_dxf)
         scr = os.path.join(work, "saveas_{}.scr".format(ver))
         io.open(scr, "w", encoding="ascii", errors="replace").write(
-            '(setvar "FILEDIA" 0)\n_.SAVEAS\n{}\n{}\nquit\n'.format(ver, base.as_posix()))
+            _restore_scr('_.SAVEAS\n{}\n{}'.format(ver, base.as_posix())))
         proc = subprocess.run([acad, "/i", ascii_dxf, "/s", scr], capture_output=True)
         rc = proc.returncode
         output = (proc.stdout or b"").decode("gbk", "replace")

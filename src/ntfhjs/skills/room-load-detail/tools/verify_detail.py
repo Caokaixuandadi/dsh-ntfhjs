@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""verify_detail.py —— 《房间负荷计算明细》(v5) 复核器
+"""verify_detail.py —— 《房间负荷计算明细》(v6) 复核器
 
 用法：
     python verify_detail.py --dir 交付目录 [--json 复核结果.json] [--tol 0.005] [--quiet]
@@ -40,12 +40,17 @@ SIDECAR_SUFFIX = ".verify.json"
 
 # 汇总行 162..173 必须是指向各分项的行引用
 SUM_ROWS = {
-    162: "外墙", 163: "屋面", 164: "幕墙", 165: "日射", 166: "内围护",
-    167: "楼板", 168: "地面", 169: "人体", 170: "照明", 171: "设备",
-    172: "食物", 173: "新风",
+    232: "外墙", 233: "屋面", 234: "幕墙", 235: "日射", 236: "内围护",
+    237: "楼板", 238: "地面", 239: "人体", 240: "照明", 241: "设备",
+    242: "食物", 243: "新风显热", 244: "新风潜热", 245: "渗透空气",
 }
 # 分项行（逐时列公式里必须有 $B$ 绝对引用，否则拖拽/复制就错）
-ITEM_ROWS = {29: "外墙温差传热", 38: "屋面温差传热", 47: "幕墙温差传热", 56: "日射得热"}
+ITEM_ROWS = {
+    29: "外墙东温差传热", 35: "外墙南温差传热", 41: "外墙西温差传热", 47: "外墙北温差传热",
+    56: "屋面温差传热",
+    65: "幕墙东温差传热", 71: "幕墙南温差传热", 77: "幕墙西温差传热", 83: "幕墙北温差传热",
+    92: "日射东得热", 98: "日射南得热", 104: "日射西得热", 110: "日射北得热",
+}
 # 热负荷 sheet 必须存在的公式格
 HEAT_FORMULAS = ["H23", "J23", "L23", "J26", "L26", "C61"]
 
@@ -75,9 +80,9 @@ def check_structure(wb, room: dict, cfg_tol: float) -> list[tuple[str, bool, str
     out.append(("城市 B7", bool(cell_text(ws, "B7")), cell_text(ws, "B7")))
     out.append(("室内设计温度 B11", bool(cell_text(ws, "B11")), cell_text(ws, "B11")))
 
-    area_cell = ws["M175"].value
+    area_cell = ws["M247"].value
     area_ok = isinstance(area_cell, (int, float)) and abs(area_cell - room["area"]) < 1e-6
-    out.append(("面积 M175", area_ok, f"{area_cell} / 期望 {room['area']}"))
+    out.append(("面积 M247", area_ok, f"{area_cell} / 期望 {room['area']}"))
 
     for r, name in SUM_ROWS.items():
         f = cell_text(ws, f"B{r}")
@@ -86,15 +91,15 @@ def check_structure(wb, room: dict, cfg_tol: float) -> list[tuple[str, bool, str
         f = cell_text(ws, f"B{r}")
         ok = f.startswith("=") and "$B$" in f
         out.append((f"分项 {r} {name}", ok, f or "空"))
-    out.append(("合计 B174", cell_text(ws, "B174").upper().startswith("=SUM(B162"),
-                cell_text(ws, "B174")))
-    out.append(("峰值 B175", "MAX(" in cell_text(ws, "B175").upper(), cell_text(ws, "B175")))
-    out.append(("指标 J175", is_formula(ws, "J175"), cell_text(ws, "J175")))
+    out.append(("合计 B246", cell_text(ws, "B246").upper().startswith("=SUM(B232"),
+                cell_text(ws, "B246")))
+    out.append(("峰值 B247", "MAX(" in cell_text(ws, "B247").upper(), cell_text(ws, "B247")))
+    out.append(("指标 J247", is_formula(ws, "J247"), cell_text(ws, "J247")))
 
-    door = ws["E66"].value
+    door = ws["E120"].value
     want = room.get("in_door", 0.0)
     door_ok = (isinstance(door, (int, float)) and abs(door - want) < 0.01) if want else True
-    out.append(("内门 E66", door_ok, f"{door} / 期望 {want}"))
+    out.append(("内门 E120", door_ok, f"{door} / 期望 {want}"))
 
     if HEAT in wb.sheetnames:
         wh = wb[HEAT]
@@ -145,7 +150,7 @@ def check_math(room: dict, res: dict, tol: float) -> list[tuple[str, bool, str]]
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="复核 v5 房间负荷明细（结构 + 算术）")
+    ap = argparse.ArgumentParser(description="复核 v6 房间负荷明细（结构 + 算术）")
     ap.add_argument("--dir", required=True, help="fill_room_detail.py 的输出目录")
     ap.add_argument("--json", dest="json_out", help="把逐项结果写成 JSON")
     ap.add_argument("--tol", type=float, default=0.005, help="相对偏差容差，默认 0.005（0.5%%）")

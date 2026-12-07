@@ -1,0 +1,47 @@
+{
+ "meta": {
+  "purpose": "表H.0.1-5 / H.0.1-6：外墙编号 1–14、屋面编号 1–12 的构造做法与热工指标，用来把项目的实际墙/屋面归到某个编号，再由编号去查表H.0.1-1~4 的逐时冷负荷计算温度 t_wlq / t_wlm。",
+  "source": "GB50736-2012 附录 H",
+  "pages": "表H.0.1-5 书内 228–231 / PDF p253–256；表H.0.1-6 书内 232–236 / PDF p257–261（续表，材料逐层列）",
+  "page_rule": "书内页 = PDF 页 − 12",
+  "status": "stub",
+  "status_note": "结构已定义，材料层尚未逐条转录。转录时按 layers 顺序填，并填 K / decay / delay（表右侧三列）。",
+  "schema": {
+   "layers": "[{material, thickness_mm, density_kg_m3, lambda_w_mk, heat_capacity_j_kgk}]（由外到内）",
+   "K": "传热系数 W/(m²·K)，表内印刷值",
+   "decay": "衰减倍数 ν，表内印刷值",
+   "delay": "延迟时间 ξ，单位 h，表内印刷值",
+   "keywords": "用于匹配的通俗说法（如 挤塑聚苯板 / 保温砂浆）"
+  }
+ },
+ "wall": {
+  "1": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 253, "page_book": 228},
+  "2": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 253, "page_book": 228},
+  "3": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 253, "page_book": 228},
+  "4": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 254, "page_book": 229},
+  "5": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 254, "page_book": 229},
+  "6": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 254, "page_book": 229},
+  "7": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 255, "page_book": 230},
+  "8": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 255, "page_book": 230},
+  "9": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 255, "page_book": 230},
+  "10": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 255, "page_book": 230},
+  "11": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 256, "page_book": 231},
+  "12": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 256, "page_book": 231},
+  "13": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 256, "page_book": 231},
+  "14": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 256, "page_book": 231}
+ },
+ "roof": {
+  "1": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 257, "page_book": 232},
+  "2": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 257, "page_book": 232},
+  "3": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 257, "page_book": 232},
+  "4": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 258, "page_book": 233},
+  "5": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 258, "page_book": 233},
+  "6": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 258, "page_book": 233},
+  "7": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 259, "page_book": 234},
+  "8": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 259, "page_book": 234},
+  "9": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 259, "page_book": 234},
+  "10": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 260, "page_book": 235},
+  "11": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 260, "page_book": 235},
+  "12": {"layers": [], "K": null, "decay": null, "delay": null, "keywords": [], "page_pdf": 260, "page_book": 235}
+ }
+}
