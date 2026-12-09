@@ -761,9 +761,9 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 # 模板把标签做成 2 行 × 2 列合并（C14:D15），值必须写在第 15 行。
 SUBTOTAL_COLS = (3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25)
 SUBTOTAL_FMT = {
-    3: 'General', 5: '#,##0.000', 7: '#,##0.000', 9: '#,##0.0',
-    11: '#,##0.000', 13: '#,##0.0', 15: '#,##0.000', 17: '#,##0.00',
-    19: '#,##0.000', 21: '#,##0', 23: '#,##0.000', 25: '#,##0.0',
+    3: 'General', 5: '#,##0.0', 7: '#,##0.0', 9: '#,##0.0',
+    11: '#,##0.0', 13: '#,##0.0', 15: '#,##0.0', 17: '#,##0.0',
+    19: '#,##0.0', 21: '#,##0', 23: '#,##0.0', 25: '#,##0.0',
 }
 
 
@@ -875,11 +875,11 @@ def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
     # 房间小计：值写第 15 行（第 14 行的 2×2 合并已拆成标签行）
     rs = base + 14
     cells = {
-        3: sub['peak_hour'], 5: round(sub['peak_kw'], 3), 7: round(sub['total_kw'], 3),
-        9: round(sub['total_index'], 1), 11: round(sub['fresh_kw'], 3), 13: round(sub['fresh_index'], 1),
-        15: round(sub['moist_kg_h'], 3), 17: round(sub['moist_index'], 2),
-        19: round(sub['fresh_moist_kg_h'], 3), 21: sub['fresh_L'],
-        23: round(sub['heat_kw'], 3), 25: round(sub['heat_index'], 1),
+        3: sub['peak_hour'], 5: round(sub['peak_kw'], 1), 7: round(sub['total_kw'], 1),
+        9: round(sub['total_index'], 1), 11: round(sub['fresh_kw'], 1), 13: round(sub['fresh_index'], 1),
+        15: round(sub['moist_kg_h'], 1), 17: round(sub['moist_index'], 1),
+        19: round(sub['fresh_moist_kg_h'], 1), 21: sub['fresh_L'],
+        23: round(sub['heat_kw'], 1), 25: round(sub['heat_index'], 1),
     }
     lost: List[str] = []
     for col, v in cells.items():
@@ -913,17 +913,22 @@ def write_brief(ws, row: int, floor_no: int, data: dict):
     v, sub = data['vals'], data['subtotal']
     rowv = [
         FLOOR_CN.get(floor_no, ''), v['code'], v['name'], v['area'],
-        sub['peak_hour'], round(sub['peak_kw'], 3), round(sub['total_kw'], 3), round(sub['total_index'], 1),
-        round(sub['fresh_kw'], 3), round(sub['fresh_index'], 1),
-        round(sub['moist_kg_h'], 3), round(sub['moist_index'], 2),
-        round(sub['fresh_moist_kg_h'], 3), sub['fresh_L'],
-        round(sub['heat_kw'], 3), round(sub['heat_index'], 1),
+        sub['peak_hour'], round(sub['peak_kw'], 1), round(sub['total_kw'], 1), round(sub['total_index'], 1),
+        round(sub['fresh_kw'], 1), round(sub['fresh_index'], 1),
+        round(sub['moist_kg_h'], 1), round(sub['moist_index'], 1),
+        round(sub['fresh_moist_kg_h'], 1), sub['fresh_L'],
+        round(sub['heat_kw'], 1), round(sub['heat_index'], 1),
     ]
+    FMTS = {4: '#,##0.00', 5: 'General', 14: '#,##0'}
     for i, val in enumerate(rowv, start=1):
         cell = ws.cell(row=row, column=i)
         if isinstance(cell, openpyxl.cell.cell.MergedCell):
             continue   # 楼层列整层合并，只有首行可写
         setv(cell, val)
+        if i in FMTS:
+            cell.number_format = FMTS[i]
+        elif isinstance(val, (int, float)) and i >= 6:
+            cell.number_format = '#,##0.0'
 
 
 SUMMARY_COLS = [
