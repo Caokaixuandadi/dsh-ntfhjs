@@ -567,12 +567,18 @@ def enthalpy(t_c: float, d_gkg: float) -> float:
 
 
 def d_from_wb(t_db, t_wb, p_kpa):
-    """由干球 + 湿球算含湿量 g/kg（标准大气压公式，p 以 kPa 计）。"""
+    """由干球 + 湿球算含湿量 g/kg 干空气（ASHRAE 湿球式，p 以 kPa 计）。
+
+    旧式漏了干空气显热项 −1.006·(t_db − t_wb)，北京 33.5/26.4 ℃ 会算成 21.8 g/kg
+    （应约 19.1），新风湿负荷偏大 ~30%。与 fill_book 的 d_from_wb 口径对齐。
+    """
     if t_wb is None:
         return None
-    pws = ps_kpa(t_wb)
-    wsw = d_from_rh(t_wb, 100.0, p_kpa)
-    return (2501.0 - 2.326 * float(t_wb)) * wsw / (2501.0 + 1.86 * float(t_db) - 4.186 * float(t_wb))
+    t_db = float(t_db); t_wb = float(t_wb)
+    ws = d_from_rh(t_wb, 100.0, p_kpa) / 1000.0          # 湿球温度下的饱和含湿量 kg/kg
+    w = ((2501.0 - 2.326 * t_wb) * ws - 1.006 * (t_db - t_wb)) / \
+        (2501.0 + 1.86 * t_db - 4.186 * t_wb)
+    return max(w, 0.0) * 1000.0
 
 
 def ach_by_volume(vol_m3):
@@ -851,12 +857,20 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     equip_s = [qs_equip * eX[i] for i in range(HOURS)]
     series["设备"] = equip_s
 
-    # 3.4 食物
+    # 3.4 食物：散热量 Q = n·q（W），散湿量 D = n·g/1000（kg/h）
+    #     q 取「单位散热量」（默认 17.4 W/人）；g 取「单位散湿量」g/(h·人)，
+    #     缺省按手册 20.12.3 Dτ = 0.012·nτ → 12 g/(h·人)
     fd = room.get("food") or {}
     fn = float(pick(fd, "n", default=0))
     fpp = float(pick(fd, "per_person", default=17.4))
+    fpg = pick(fd, "per_person_m", "mq_per_person", "g_per_person", "moisture_per_person")
+    if fn > 0 and fpg in (None, ""):
+        warn(f"{room.get('code', '')} 食物只有散热量没有散湿量，按手册 20.12.3 取 12 g/(h·人)"
+             "（室内热源表请在「单位散湿量」列填）")
+    fpm = float(fpg if fpg not in (None, "") else 12.0)
     fX = shift(flat(pick(fd, "X", default="24h"), default=1.0))
     food_s = [fn * fpp * fX[i] for i in range(HOURS)]
+    m_food = fn * fpm / 1000.0
     series["食物"] = food_s
 
     # ---- 四、新风：全热 / 显热 / 潜热 / 湿负荷 ----
@@ -920,6 +934,16 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     series["渗透"] = [i_q] * HOURS
     series["total"] = [sum(series[k][i] for k in series) for i in range(HOURS)]
 
+    # ---- 湿负荷（kg/h）：人体 + 食物 + 新风，与计算书小计表口径一致 ----
+    moisture = {
+        "people_kg_h": round(n * phi * qq * 1.469 / 1000.0, 4),
+        "food_kg_h": round(m_food, 4),
+        "fresh_kg_h": round(float(w_fresh), 4),
+        "food_per_person_m": fpm,
+    }
+    moisture["total_kg_h"] = round(
+        moisture["people_kg_h"] + moisture["food_kg_h"] + moisture["fresh_kg_h"], 4)
+
     peak = max(series["total"])
     idx = peak / area if area else 0.0
     return {
@@ -936,6 +960,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
             "walls": rows.get("wall_items") or [],
             "curtains": rows.get("curtain_items") or [],
             "solars": rows.get("solar_items") or [],
+            "moisture": moisture,
         },
         "inner_const": inner_total,
         "winter": winter_calc(room, tn, use_hours=use_hours),
@@ -1648,6 +1673,7 @@ def fill_one(room: dict, cfg: dict) -> dict:
             "g_fresh": res["g_fresh"], "h_w": res["h_w"], "h_n": res["h_n"],
             "inner_const": res["inner_const"],
             "detail": res.get("detail"),
+            "moisture": (res.get("detail") or {}).get("moisture"),
             "cfg": {"city": room.get("city"), "tn_summer": res["meta"]["tn_summer"]},
         },
         "winter": res["winter"],

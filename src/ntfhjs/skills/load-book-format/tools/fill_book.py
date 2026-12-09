@@ -568,10 +568,18 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
     food_n = float(pick(food, 'n', default=0) or 0)
 
     # 湿负荷（kg/h）：人体散湿 w = qq·3600/2450 ≈ qq·1.469 g/(h·人)（Δh≈2450 kJ/kg），
-    # 食物散湿 12.3 g/(h·人)（室内 26 ℃、相对湿度 50 % 口径）
+    # 食物散湿 g/(h·人) 取 room.food.per_person_m（室内热源表「单位散湿量」列），
+    # 缺省按手册 20.12.3 Dτ = 0.012·nτ → 12 g/(h·人)
     w_person = qq * 1.469
     m_people = n * phi * w_person / 1000.0
-    m_food = food_n * 12.3 / 1000.0
+    food_g = pick(food, 'per_person_m', 'mq_per_person', 'g_per_person', 'moisture_per_person')
+    if food_g in (None, '') and food_n > 0:
+        # rooms.json 没写散湿量时，先看明细侧车有没有记（新版 fill_room_detail 会写）
+        food_g = (results.get('moisture') or {}).get('food_per_person_m')
+    if food_n > 0 and food_g in (None, ''):
+        print(f"  ! {pick(room, 'code', default='')} 食物有散热量没有散湿量，"
+              "按 12 g/(h·人) 计（室内热源表请填「单位散湿量」）")
+    m_food = food_n * float(food_g if food_g not in (None, '') else 12.0) / 1000.0
 
     w_total = float(pick(winter, 'total', default=0) or 0)
 
@@ -720,12 +728,21 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 
     # 新风湿负荷 = 1.2·L·(d_w − d_n)/1000 (kg/h)
     #   d_w：城市气象库的夏季干/湿球 → 含湿量；d_n：室内设计温度/相对湿度的含湿量
+    #   明细侧车里有 results.moisture（新版 fill_room_detail 才有），且新风量对得上时
+    #   直接用侧车的值，保证「明细 F229」与「计算书新风湿负荷列」逐间一致
     fresh_L = float(pick(fresh, 'L', default=0) or 0)
     fresh_moist = 0.0
     moist_note = ''
     city = str(pick(room, 'city', default='') or meta.get('city') or '')
     cs = city_summer(city)
-    if cs and fresh_L:
+    side_m = results.get('moisture') or {}
+    side_fresh = side_m.get('fresh_kg_h')
+    side_L = results.get('g_fresh')
+    if (fresh_L and side_fresh not in (None, '')
+            and side_L not in (None, '') and abs(float(side_L) - fresh_L) <= 1e-6):
+        fresh_moist = float(side_fresh)
+        moist_note = '按明细侧车新风湿负荷 %.2f kg/h（d_w 口径与明细一致）' % fresh_moist
+    elif cs and fresh_L:
         d_w = d_from_wb(cs['t_db'], cs['t_wb'], cs['p_kpa'])
         d_n = d_from_rh(float(pick(room.get('summer') or {}, 'tn', default=26.0) or 26.0),
                         float(pick(room.get('summer') or {}, 'rh', default=50.0) or 50.0),
