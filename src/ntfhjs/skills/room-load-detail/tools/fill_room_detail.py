@@ -98,6 +98,7 @@ R = {
     "equip_area_qf": (190, 191),
     "equip_total": 195, "equip_X": 196,
     "food": (201, 202, 203),
+    "food_m": 205,          # 3.4 食物散湿 D（kg/h）——模板留白行，不算负荷，只进湿负荷
     # v6：四、新风 214(L)/215(G)/216(h_w)/217(h_n)/218(Δh)/219(全热)
     #              221(t_w)/222(t_n)/223(Δt)/224(显热)/225(潜热)
     #              226(d_w)/227(d_n)/228(Δd)/229(湿负荷)
@@ -1551,6 +1552,14 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     write_hourly(ws, rf_n, [float(pick(fd, "n", default=0))] * HOURS)
     write_hourly(ws, rf_pp, [float(pick(fd, "per_person", default=17.4))] * HOURS)
     write_hourly(ws, rf_x, shift_profile(flat(pick(fd, "X", default="24h"), default=1.0), res.get("offset") or 0))
+    # 食物散湿 D = n·g/1000（kg/h），不属于冷负荷，单独一行供湿负荷汇总引用
+    rfm = R["food_m"]
+    ws.cell(row=rfm, column=1).value = "食物散湿 D（kg/h，D = n·g/1000）"
+    d_food = float((((res.get("detail") or {}).get("moisture") or {}).get("food_kg_h")) or 0.0)
+    for i in range(HOURS):
+        c = ws.cell(row=rfm, column=3 + i)
+        c.value = round(d_food, 3)
+        c.number_format = "0.00"
 
     # ---- 四、新风：L / h_w / h_n / t_w / t_n / d_w / d_n（其余单元格是模板公式）----
     det = res.get("detail") or {}

@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.5.2'
+const VERSION = '1.5.3'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [
@@ -55,7 +55,7 @@ const DATA_ITEMS = [
   { kind: '国标', key: 'GB50189-2015_公共建筑节能设计标准.pdf', label: 'GB50189' },
   { kind: '模板', key: '围护结构参数录入表_v6.xlsx', label: '围护结构参数录入表（每房间一行）' },
   { kind: '模板', key: '室内热源参数表_v17.xlsx', label: '室内热源参数表（最新 v17）' },
-  { kind: '模板', key: '工程计算书_模板_v2.xlsx', label: '工程计算书模板（最新 v2）' },
+  { kind: '模板', key: '工程计算书_模板_v3.xlsx', label: '工程计算书模板（最新 v3）' },
   { kind: '模板', key: '房间负荷计算明细_模板v6.xlsx', label: '房间负荷计算明细模板（最新 v6）' },
   { kind: '_data', key: '城市气象库.json', label: '城市气象库.json' },
   { kind: '_data', key: '规范参数库.json', label: '规范参数库.json' },
@@ -71,7 +71,7 @@ const STALE_TEMPLATES = [
   { key: '房间负荷计算明细_模板v5.xlsx', why: '旧版式，没有「邻室（非空调）温度」列，也不含冬季附加/渗透/外门行' },
   { key: '室内热源参数表_v15.xlsx', why: '旧版式，最左边没有 A/B 房间名称与备注列' },
   { key: '室内热源参数表_v16.xlsx', why: '旧版式，缺少 F 列「使用时段备注」（使用时段不是 5–8 小时默认窗口时算不准）' },
-  { key: '工程计算书模板.xlsx', why: '旧版式，没有简略表单位/房间参数表/汇总表；改用 工程计算书_模板_v2.xlsx' },
+  { key: '工程计算书模板.xlsx', why: '旧版式，没有简略表单位/房间参数表/汇总表；改用 工程计算书_模板_v3.xlsx' },
 ]
 
 // ---------------------------------------------------------------- 小工具
@@ -394,7 +394,7 @@ function dataReadmeText(root) {
     '        常用还有：GB55015-2021、GB55016-2021、GBT50034-2024、GB51251-2017',
     '',
     '模板\\   围护结构参数录入表_v6.xlsx、室内热源参数表_v17.xlsx、',
-    '        工程计算书_模板_v2.xlsx、房间负荷计算明细_模板v6.xlsx（只放这四个最新版）',
+    '        工程计算书_模板_v3.xlsx、房间负荷计算明细_模板v6.xlsx（只放这四个最新版）',
     '        明细模板 v6 与技能 assets 里那份是同一个文件，两处都留着方便你直接打开；',
     '        旧版的 热源表_v15/v16、工程计算书模板.xlsx、明细模板 v4/v5 可以直接删掉。',
     '',

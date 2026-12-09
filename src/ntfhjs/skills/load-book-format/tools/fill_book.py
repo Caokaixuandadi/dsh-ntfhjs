@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-fill_book.py —— 把《房间负荷计算明细》的侧车 JSON 灌进《工程计算书》模板 v2
+fill_book.py —— 把《房间负荷计算明细》的侧车 JSON 灌进《工程计算书》模板 v3
 
 用法：
-    python fill_book.py --book 工程计算书_模板_v2.xlsx \
+    python fill_book.py --book 工程计算书_模板_v3.xlsx \
                         --rooms 03_负荷\\rooms.json \
                         --details 03_负荷\\明细 \\
                         --out 工程计算书_已填.xlsx
 
 参数：
-    --book      工程计算书模板（v2，含 5 个「X层负荷计算详尽表」+「负荷计算简略表」+「房间参数汇总表」）
+    --book      工程计算书模板（v3，含 5 个「X层负荷计算详尽表」+「负荷计算简略表」+「房间参数汇总表」）
     --rooms     房间配置 JSON（rooms.json，list 或 {"rooms": [...]}）
     --details   侧车 JSON 所在目录（*.verify.json），缺省时到 --rooms 同目录与 明细/ out/ 子目录找
     --out       输出文件（缺省：<book 名>_已填.xlsx；与 --book 相同则原地覆盖）
@@ -20,19 +20,21 @@ fill_book.py —— 把《房间负荷计算明细》的侧车 JSON 灌进《工
 口径（与插件其余脚本一致）：
     围护结构 = wall + roof + curtain + solar + inner + slab + ground
     照明     = light
-    人体     = people
-    食物     = food（为 0 时不写）
-    设备     = equip
+    人体     = 显热 + 潜热（两边都写，合计行 = 两者之和）
+    食物     = 显热（n·q·X）+ 潜热（n·q_fl，q_fl = 散湿量·2500/3.6）
+    设备     = 电热 / 电动 / 单位面积 三种做法，选中的那行写负荷，其余两行写 0
     新风     = fresh
     最大冷负荷 = max(围护+照明+人体+食物+设备)       ← 不含新风
     总冷负荷   = max(上述 + 新风) = results.peak     ← 含新风
     总湿负荷   = 人体散湿 + 食物散湿 + 新风湿负荷   (kg/h)
     总热负荷   = winter.total          (W → kW)
 
-模板约定（v2）：
-    第 14 行「房间小计」的 12 个标签各是 2 行 × 2 列的合并（如 C14:D15），
-    数值不能写在第 14 行（会盖掉标签），必须先拆成「第 14 行标签 + 第 15 行值」；
-    B7:B9 是合并的「人体」，拆开后写 人体 / 显热 / 潜热 三行。
+模板约定（v3，2026-12 起）：
+    每个房间块 20 行，body 第 5–14 行固定 10 个负荷源：围护结构 / 照明 /
+    人体·显热 / 人体·潜热 / 设备·电热 / 设备·电动 / 设备·单位面积 /
+    食物·显热 / 食物·潜热 / 新风；第 19 行「房间小计」标签、第 20 行写值。
+    旧 v2 模板（B7:B9 合并「人体」、小计在 14/15 行）仍能识别并按旧版式写，
+    但工程计算书请统一用 v3。
 
 依赖：openpyxl
 """
@@ -109,7 +111,7 @@ def setv(cell, value):
     return ink(cell)
 
 HOURS = 24
-BLOCK_ROWS = 20           # 模板每个房间块占 20 行（1 标题 / 2 表头 / 3 空 / 4 时刻 / 5–13 负荷源 / 14 小计 / 15–20 参数表）
+BLOCK_ROWS = 20           # 模板每个房间块占 20 行（1 标题 / 2 表头 / 3 空 / 4 时刻 / 5–14 十个负荷源 / 15–18 空 / 19 小计标签 / 20 小计值）
 FLOOR_SHEETS = {
     1: '一层负荷计算详尽表', 2: '二层负荷计算详尽表', 3: '三层负荷计算详尽表',
     4: '四层负荷计算详尽表', 5: '五层负荷计算详尽表',
@@ -118,7 +120,13 @@ FLOOR_CN = {1: '一层', 2: '二层', 3: '三层', 4: '四层', 5: '五层'}
 BRIEF_SHEET = '负荷计算简略表'
 SUMMARY_SHEET = '房间参数汇总表'
 
-# 逐时表：B 列标签 → sidecar series 组合
+# v3 逐时表：body 第 5–14 行（base+4 … base+13）固定 10 个负荷源，B 列标签就是键
+V3_SOURCES = [
+    '围护结构', '照明', '人体·显热', '人体·潜热', '设备·电热',
+    '设备·电动', '设备·单位面积', '食物·显热', '食物·潜热', '新风',
+]
+
+# v2（旧模板）逐时表：B 列标签 → sidecar series 组合（保留兼容，工程计算书统一用 v3）
 SOURCES = [
     ('围护结构', ['wall', 'roof', 'curtain', 'solar', 'inner', 'slab', 'ground']),
     ('照明', ['light']),
@@ -583,6 +591,23 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 
     w_total = float(pick(winter, 'total', default=0) or 0)
 
+    # 设备三种做法（《手册》20.9）：单位面积功率 q_f·F / 电动 N/η / 电热 N·n4。
+    # 计算书 body 里三行都留着，采用的那行写负荷，其余两行写 0。
+    q_f_e = float(pick(equip, 'q_f', default=0) or 0)
+    e_N = float(pick(equip, 'N', default=0) or 0)
+    e_n1 = float(pick(equip, 'n1', default=1.0) or 1.0)
+    e_n2 = float(pick(equip, 'n2', default=1.0) or 1.0)
+    e_n3 = float(pick(equip, 'n3', default=1.0) or 1.0)
+    e_n4 = float(pick(equip, 'n4', default=1.0) or 1.0)
+    e_eta = float(pick(equip, 'eta', default=0.9) or 0.9)
+    if q_f_e:
+        equip_mode = 'area'
+    elif e_N and str(pick(equip, 'kind', default='')) == 'motor':
+        equip_mode = 'motor'
+    else:
+        equip_mode = 'electric'
+    equip_type_cn = {'area': '单位面积功率', 'motor': '电动设备', 'electric': '电热设备'}[equip_mode]
+
     # 没写使用时段时：若房间的冷负荷系数全是 24h（全天恒定），就注明「按 24 h 系数」
     _all24 = all(str(pick(d, k, default='24h')).strip() == '24h'
                  for d, k in ((people, 'clq'), (light, 'X'), (equip, 'X'), (food, 'X')))
@@ -617,7 +642,7 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
         'light_n1': float(pick(light, 'n1', default=1.0) or 1.0),
         'light_n0': float(pick(light, 'n0', default=0.8) or 0.8),
         'light_X': round(scalar24(pick(light, 'X', default=None), idx=0, default=1.0), 3),
-        'equip_type': '单位面积功率' if float(pick(equip, 'q_f', default=0) or 0) else '电热设备',
+        'equip_type': equip_type_cn,
         'equip_N': float(pick(equip, 'N', default=0) or 0),
         'q_f': float(pick(equip, 'q_f', default=0) or 0),
         'wall_E': round(wall['E'], 2), 'wall_S': round(wall['S'], 2),
@@ -669,6 +694,47 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
         lat = n * phi * qq
         series_out['人体潜热'] = [lat] * HOURS
         series_out['人体显热'] = [max(series_out['人体'][i] - lat, 0.0) for i in range(HOURS)]
+    # v3 模板 B 列标签带间隔号（人体·显热），同一组数据两个键都留着
+    series_out['人体·显热'] = series_out['人体显热']
+    series_out['人体·潜热'] = series_out['人体潜热']
+
+    # 食物：显热 = n·q·X（q 缺省 17.4 W/人，手册 20.11），潜热 = n·q_fl（恒定），
+    # q_fl = 散湿量 g·2500/3.6（g 缺省 12 g/(h·人)，手册 20.12.3）
+    fpp_ = float(pick(food, 'per_person', default=17.4) or 17.4)
+    fpg_ = float(food_g if food_g not in (None, '') else 12.0)
+    lat_food = food_n * fpg_ * 2500.0 / 3600.0
+    sh_food = max(food_n * fpp_ - lat_food, 0.0)
+    fx = [scalar24(pick(food, 'X', default=None), idx=i, default=1.0) for i in range(HOURS)]
+    if any(series_out['食物']):
+        # 侧车有逐时食物负荷：按「潜热 = min(n·g·2500/3600, 该时刻食物负荷)，
+        # 显热 = 余量」拆，保证 显热+潜热 与明细逐时一致（营业时段外两者都是 0）
+        series_out['食物·潜热'] = [min(lat_food, max(series_out['食物'][i], 0.0)) for i in range(HOURS)]
+        series_out['食物·显热'] = [max(series_out['食物'][i] - series_out['食物·潜热'][i], 0.0)
+                                    for i in range(HOURS)]
+    else:
+        lat_food = food_n * fpg_ * 2500.0 / 3600.0
+        sh_food = max(food_n * fpp_ - lat_food, 0.0)
+        series_out['食物·潜热'] = [lat_food * fx[i] for i in range(HOURS)]
+        series_out['食物·显热'] = [sh_food * fx[i] for i in range(HOURS)]
+    series_out['食物显热'] = series_out['食物·显热']
+    series_out['食物潜热'] = series_out['食物·潜热']
+    if food_n and not any(series_out['食物']):
+        series_out['食物'] = [series_out['食物显热'][i] + series_out['食物潜热'][i] for i in range(HOURS)]
+
+    # 设备三种做法：只给采用的那一种算负荷，另外两种写 0（计算书要求“不是该做法填 0”）
+    ex = [scalar24(pick(equip, 'X', default=None), idx=i, default=1.0) for i in range(HOURS)]
+    if equip_mode == 'area':
+        qs_equip = q_f_e * area
+    elif equip_mode == 'motor':
+        qs_equip = e_n1 * e_n2 * e_n3 * e_N / max(e_eta, 1e-6)
+    else:
+        qs_equip = e_n1 * e_n2 * e_n3 * e_n4 * e_N
+    series_out['设备·电热'] = [0.0] * HOURS
+    series_out['设备·电动'] = [0.0] * HOURS
+    series_out['设备·单位面积'] = [0.0] * HOURS
+    key_eq = {'electric': '设备·电热', 'motor': '设备·电动', 'area': '设备·单位面积'}[equip_mode]
+    series_out[key_eq] = [qs_equip * ex[i] for i in range(HOURS)]
+    series_out['设备'] = list(series_out[key_eq])
 
     total = hourly_sum(series, ['wall', 'roof', 'curtain', 'solar', 'inner', 'slab', 'ground',
                                 'people', 'light', 'equip', 'food', 'fresh'])
@@ -845,52 +911,62 @@ def _first_blank_row(ws, first: int, last: int) -> Optional[int]:
     return None
 
 
+def _block_layout(ws, base: int) -> str:
+    """识别块版式：v3 的 body 第 7 行（base+6）是「人体·显热」；v2 是合并的「人体」。"""
+    lab = norm_label(ws.cell(row=base + 6, column=2).value)
+    return 'v3' if lab == '人体·显热' else 'v2'
+
+
 def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
     warns: List[str] = []
     vals, series, sub = data['vals'], data['series'], data['subtotal']
     # 块内第 4 行是时刻表头（0:00…23:00），series 是 8:00 起的 24 个值 →
     # 逐个按「小时」映射到列，不能写死从 C 列开始（否则整表错 8 小时）
     hcol = hour_columns(ws, base + 3)
+    layout = _block_layout(ws, base)
 
-    human_split = split_human_rows(ws, base)
-    split_subtotal_labels(ws, base)
-    if human_split:
-        setv(ws.cell(row=base + 6, column=2), '人体')
-        setv(ws.cell(row=base + 7, column=2), '显热')
-        setv(ws.cell(row=base + 8, column=2), '潜热')
-
-    # 房间号（A 列，块第 5 行 = base+4）
-    setv(ws.cell(row=base + 4, column=1), room_no)
-
-    # 逐时 5~6 行：按 B 列标签定位
-    food_done = False
-    for r in range(base + 4, base + 13):
-        label = norm_label(ws.cell(row=r, column=2).value)
-        for name, _names in SOURCES:
-            if label != name:
-                continue
+    if layout == 'v3':
+        # 房间号（A 列，块第 5 行 = base+4；A5:A14 纵向合并）
+        setv(ws.cell(row=base + 4, column=1), room_no)
+        # 10 个负荷源逐行写（模板 B 列标签已固定，不再拆合并/找空行）
+        for i, name in enumerate(V3_SOURCES):
             arr = series.get(name) or [0.0] * HOURS
-            if name == '食物':
-                if not any(arr):
-                    break
-                food_done = True
-            _write_hourly(ws, r, hcol, arr)
-            break
+            _write_hourly(ws, base + 4 + i, hcol, arr)
+        # 小计：第 19 行标签、第 20 行值
+        rs = base + 19
+    else:
+        # ---- 旧 v2 模板：拆合并、写 14/15 行 ----
+        human_split = split_human_rows(ws, base)
+        split_subtotal_labels(ws, base)
+        if human_split:
+            setv(ws.cell(row=base + 6, column=2), '人体')
+            setv(ws.cell(row=base + 7, column=2), '显热')
+            setv(ws.cell(row=base + 8, column=2), '潜热')
+        setv(ws.cell(row=base + 4, column=1), room_no)
+        food_done = False
+        for r in range(base + 4, base + 13):
+            label = norm_label(ws.cell(row=r, column=2).value)
+            for name, _names in SOURCES:
+                if label != name:
+                    continue
+                arr = series.get(name) or [0.0] * HOURS
+                if name == '食物':
+                    if not any(arr):
+                        break
+                    food_done = True
+                _write_hourly(ws, r, hcol, arr)
+                break
+        if human_split:
+            _write_hourly(ws, base + 7, hcol, series.get('人体显热') or [0.0] * HOURS)
+            _write_hourly(ws, base + 8, hcol, series.get('人体潜热') or [0.0] * HOURS)
+        if not food_done and any(series.get('食物') or []):
+            fr = _first_blank_row(ws, base + 9, base + 13)
+            if fr is not None:
+                setv(ws.cell(row=fr, column=2), '食物')
+                _write_hourly(ws, fr, hcol, series['食物'])
+        rs = base + 14
 
-    # 人体显热 / 潜热（模板本身没有这两行，上面已把 B7:B9 拆成三行）
-    if human_split:
-        _write_hourly(ws, base + 7, hcol, series.get('人体显热') or [0.0] * HOURS)
-        _write_hourly(ws, base + 8, hcol, series.get('人体潜热') or [0.0] * HOURS)
-
-    # 食物：模板里没有食物行 —— 人体(3 行)之后第一个 B 列空行就是给它留的
-    if not food_done and any(series.get('食物') or []):
-        fr = _first_blank_row(ws, base + 9, base + 13)
-        if fr is not None:
-            setv(ws.cell(row=fr, column=2), '食物')
-            _write_hourly(ws, fr, hcol, series['食物'])
-
-    # 房间小计：值写第 15 行（第 14 行的 2×2 合并已拆成标签行）
-    rs = base + 14
+    # 房间小计（v3 写第 20 行；v2 写第 15 行）
     cells = {
         3: sub['peak_hour'], 5: round(sub['peak_kw'], 1), 7: round(sub['total_kw'], 1),
         9: round(sub['total_index'], 1), 11: round(sub['fresh_kw'], 1), 13: round(sub['fresh_index'], 1),
@@ -906,7 +982,7 @@ def write_block(ws, base: int, room_no: str, data: dict) -> List[str]:
             continue
         cell.number_format = SUBTOTAL_FMT[col]
     if lost:
-        warns.append('小计标签的合并没拆开（模板不是 v2？），%s 列的值没写进去' % '、'.join(lost))
+        warns.append('小计区合并没拆开（模板版式不对？），%s 列的值没写进去' % '、'.join(lost))
 
     # 参数表：先把模板示例值整片清掉并刷黑（交付件不许留灰色示例数字），再写真有数据的格子
     for r in range(base + 4, base + 20):
@@ -951,7 +1027,7 @@ def write_brief(ws, row: int, floor_no: int, data: dict):
 SUMMARY_COLS = [
     '序号', '楼层', '房间编号', '房间名称', '房间面积', '外墙东', '外墙南', '外墙西', '外墙北', '外墙小计',
     '外窗东', '外窗南', '外窗西', '外窗北', '外窗小计', '屋面', '天窗', '内墙', '楼板', '地面', '内窗内门',
-    '窗墙比南', '窗墙比北', '建筑类型', '房间功能', '使用时段', '使用时段备注', '人员密度', '人数', '劳动强度',
+    '建筑类型', '房间功能', '使用时段', '人员密度', '人数', '劳动强度',
     '显热', '潜热', '散湿', '群集系数', '最小新风量', '照明型式', '灯具功率', '照明功率密度',
     '设备型式', '设备功率', '设备单位面积功率',
 ]
@@ -959,8 +1035,8 @@ SUMMARY_COLS = [
 SUMMARY_KEYS = [
     'idx', 'floor_cn', 'code', 'name', 'area', 'wall_E', 'wall_S', 'wall_W', 'wall_N', 'wall_total',
     'win_E', 'win_S', 'win_W', 'win_N', 'win_total', 'roof_area', 'sky_area', 'inner_wall_area',
-    'slab_area', 'ground_area', 'inner_open_area', 'wwr_S', 'wwr_N', 'building_type', 'function',
-    'use_hours', 'use_note', 'people_density', 'people_n', 'labor', 'qs', 'qq', 'w_per_person', 'phi',
+    'slab_area', 'ground_area', 'inner_open_area', 'building_type', 'function',
+    'use_hours', 'people_density', 'people_n', 'labor', 'qs', 'qq', 'w_per_person', 'phi',
     'fresh_per_person', 'light_type', 'light_N', 'lpd', 'equip_type', 'equip_N', 'q_f',
 ]
 
@@ -974,7 +1050,7 @@ def write_summary(ws, row: int, idx: int, data: dict):
 
 # ---------------------------------------------------------------- 主流程
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description='把房间明细侧车数据灌进工程计算书模板 v2')
+    ap = argparse.ArgumentParser(description='把房间明细侧车数据灌进工程计算书模板 v3')
     ap.add_argument('--book', required=True)
     ap.add_argument('--rooms', required=True)
     ap.add_argument('--details', default=None)
@@ -1036,7 +1112,7 @@ def main(argv=None) -> int:
             continue
         by_floor.setdefault(floor_no, []).append(room)
     if bad_floor:
-        print('  ✗ %d 间的楼层不在 1–5，这本计算书（v2 五层）没有位置：' % len(bad_floor))
+        print('  ✗ %d 间的楼层不在 1–5，这本计算书（v3 五层）没有位置：' % len(bad_floor))
         for code, f in bad_floor[:10]:
             print('      %s（floor=%s）' % (code, f if f else '识别不出'))
         if len(bad_floor) > 10:
@@ -1082,13 +1158,14 @@ def main(argv=None) -> int:
         if not a.dry_run:
             for idx in range(len(rs), a.per_floor):
                 base = 1 + BLOCK_ROWS * idx
+                v3 = _block_layout(ws, base) == 'v3'
                 setv(ws.cell(row=base + 4, column=1), None)
                 # 逐时区、小计区、参数表区全部清空并刷黑（模板示例是灰斜体，留着就是交付事故）
-                for r in range(base + 4, base + 13):
+                for r in range(base + 4, base + (14 if v3 else 13)):
                     for c in range(3, 3 + HOURS):
                         setv(ws.cell(row=r, column=c), None)
-                for c in SUBTOTAL_COLS:      # 值在第 15 行；第 14 行是标签，不动
-                    setv(ws.cell(row=base + 14, column=c), None)
+                for c in SUBTOTAL_COLS:      # v3 值在第 20 行、v2 在第 15 行；标签行不动
+                    setv(ws.cell(row=base + (19 if v3 else 14), column=c), None)
                 for r in range(base + 4, base + 20):
                     for lc in (27, 31, 35, 39):
                         setv(ws.cell(row=r, column=lc + 2), None)
