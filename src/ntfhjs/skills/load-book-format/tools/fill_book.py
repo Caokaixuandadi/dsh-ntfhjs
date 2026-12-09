@@ -1181,6 +1181,13 @@ def main(argv=None) -> int:
     if skipped:
         print('  ! %d 间没有侧车 JSON，未写：%s' % (len(skipped), '、'.join(skipped[:8]) + ('…' if len(skipped) > 8 else '')))
 
+    # 汇总表模板自带示例行（序号 1..42），写入房间数之后的整行要清掉，
+    # 否则交付件末尾会挂着只有序号的空行
+    if not a.dry_run and summary is not None:
+        for r in range(3 + total_written, summary.max_row + 1):
+            for c in range(1, len(SUMMARY_KEYS) + 1):
+                setv(summary.cell(row=r, column=c), None)
+
     if a.dry_run:
         print('dry-run：共 %d 间可写' % total_written)
         return 0
