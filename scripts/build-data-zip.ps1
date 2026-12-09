@@ -1,15 +1,16 @@
-# 把插件依赖（国标 / 模板 / _data）打包成一个发布用 zip。
+﻿# 把插件依赖（国标 / 模板 / _data）打包成一个发布用 zip。
 # 用法：powershell -ExecutionPolicy Bypass -File .\scripts\build-data-zip.ps1
 # 产出：<仓库>\dist\ntfhjs-deps-<版本>.zip（约 280 MB，上传到 GitHub Release，不要提交进仓库）
 [CmdletBinding()]
 param(
     [string]$DataRoot = (Join-Path $env:USERPROFILE '.dsh\ntfhjs'),
-    [string]$OutDir = (Join-Path $PSScriptRoot '..\dist'),
+    [string]$OutDir = '',
     [string]$Version = '1.5.2',
     [string]$ZipName = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\dist' }
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 Write-Host "数据目录：$DataRoot"
