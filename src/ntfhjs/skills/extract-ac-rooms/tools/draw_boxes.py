@@ -36,6 +36,7 @@ draw_boxes.py —— 按房间顶点 JSON 直接画房间框（粗线 + 编号�
 from __future__ import annotations
 
 import argparse
+import atexit
 import os
 import shutil
 import sys
@@ -99,6 +100,7 @@ def main() -> int:
     except OSError as exc:
         raise InputError("建不了输出目录 {}：{}".format(out, exc))
     work = tempfile.mkdtemp(prefix="boxes_")
+    atexit.register(shutil.rmtree, work, True)   # 退出即清临时目录
 
     if args.base:
         base = os.path.abspath(args.base)

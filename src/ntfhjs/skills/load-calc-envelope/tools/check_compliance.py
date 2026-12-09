@@ -126,6 +126,11 @@ def check_jia_s(cl: Checker, z: dict, a) -> None:
             cl.add("架空/外挑楼板 K", a.slab_air_k, r["K"], a.slab_air_k <= r["K"] + 1e-9,
                    f"{tno} 架空楼板", r.get("page_pdf"))
 
+    if a.wwr is None:
+        if a.k is not None or a.shgc is not None:
+            # 旧版把 K/SHGC 整段包在 if wwr 里：漏传 --wwr 时静默「通过」，SHGC 超限也不报
+            cl.fatal = ("wwr", f"{tno} 外窗 K/SHGC 按窗墙比 WWR 分档；给了 --K/--SHGC 就必须给 --WWR")
+            return
     if a.wwr is not None:
         rows = [w for w in z["window"] if w.get("S_band") == band]
         w = next((x for x in rows if band_hit(x["WWR"], a.wwr)), None)
@@ -177,6 +182,10 @@ def check_jia_d(cl: Checker, z: dict, a) -> None:
         lim = z["slab_air"][0]["K"]
         cl.add("架空/外挑楼板 K", a.slab_air_k, lim, a.slab_air_k <= lim + 1e-9,
                f"{tno} 架空楼板", z["slab_air"][0].get("page_pdf"))
+    if a.wwr is None:
+        if a.k is not None or a.shgc is not None:
+            cl.fatal = ("wwr", f"{tno} 外窗 K/SHGC 按窗墙比 WWR 分档；给了 --K/--SHGC 就必须给 --WWR")
+            return
     if a.wwr is not None:
         w = next((x for x in z["window"] if band_hit(x["WWR"], a.wwr)), None)
         if w is None:

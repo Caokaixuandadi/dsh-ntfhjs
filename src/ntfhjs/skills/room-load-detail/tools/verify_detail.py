@@ -75,8 +75,11 @@ def check_structure(wb, room: dict, cfg_tol: float) -> list[tuple[str, bool, str
 
     title = cell_text(ws, "A3")
     code = room["code"]
-    note = "" if "（填工程名）" not in title else "（工程名仍是占位符，交付前必须替换）"
-    out.append(("标题 A3", code in title, (title[:44] or "空") + note))
+    placeholder = "（填工程名）" in title
+    note = "（工程名仍是占位符，交付前必须替换）" if placeholder else ""
+    # 占位符必须判失败：旧版只写 note、ok 仍 True，带「（填工程名）」的计算书照样 exit 0 放行
+    out.append(("标题 A3", (code in title) and not placeholder,
+                (title[:44] or "空") + note))
     out.append(("城市 B7", bool(cell_text(ws, "B7")), cell_text(ws, "B7")))
     out.append(("室内设计温度 B11", bool(cell_text(ws, "B11")), cell_text(ws, "B11")))
 

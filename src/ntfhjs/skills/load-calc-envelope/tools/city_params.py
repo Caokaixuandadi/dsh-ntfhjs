@@ -342,8 +342,10 @@ def build(city_db: dict, param_db: dict, query: str, mass: str = "轻质", order
     if dr_raw in (None, ""):
         warn.append("夏季计算日较差 Δtr 缺测，t_sh 暂按 8.0 K 计算（C 级近似，须查气象资料/规范补）")
         dtr = 8.0
+        dr_assumed = True
     else:
         dtr = float(dr_raw)
+        dr_assumed = False
     ts = t_sh_series(twp, dtr, beta24(param_db))          # 时刻 1…24
 
     if zone_name(crow.get("thermal_zone")) == "夏热冬暖A" and \
@@ -378,7 +380,11 @@ def build(city_db: dict, param_db: dict, query: str, mass: str = "轻质", order
         "elevation_m": crow.get("elevation_m"), "lat": crow.get("lat"), "lon": crow.get("lon"),
         "summer": {
             "dry_bulb_C": summer.get("dry_bulb_C"), "wet_bulb_C": summer.get("wet_bulb_C"),
-            "daily_mean_C": summer.get("daily_mean_C"), "daily_range_C": summer.get("daily_range_C"),
+            # 缺测时写实际参与计算的 8.0 K 并带 assumed 标记：旧版这里写 None，
+            # 结果「显示缺测、实际按 8 K 算」，计算书无法追溯
+            "daily_mean_C": summer.get("daily_mean_C"),
+            "daily_range_C": dtr if dr_assumed else summer.get("daily_range_C"),
+            "daily_range_C_assumed": dr_assumed,
             "vent_temp_C": summer.get("vent_temp_C"), "vent_rh_pct": summer.get("vent_rh_pct"),
             "pressure_hPa": summer.get("pressure_hPa"), "wind_mps": summer.get("wind_mps"),
             "transparency": summer.get("transparency"),

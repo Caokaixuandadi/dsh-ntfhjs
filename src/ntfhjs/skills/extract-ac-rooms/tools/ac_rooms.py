@@ -32,10 +32,12 @@ ac_rooms.py —— 从 DWG/DXF 平面图框选空调房间：拆房间、算面�
 from __future__ import annotations
 
 import argparse
+import atexit
 import io
 import json
 import math
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -70,7 +72,7 @@ SHAVE      = 400      # 削墙垛 mm
 RECT_TH    = 0.93     # 矩形化阈值
 LINE_W     = 120.0    # 框线宽 mm
 TXT_H      = 700      # 编号字高
-DEFAULT_EXCLUDE = "茶水,卫,储藏,杂物,机房,走道,侯梯,前室,弱电,IT,井,电梯,楼梯,库,厕,浴"
+DEFAULT_EXCLUDE = "茶水,卫,储藏,杂物,机房,走道,过道,走廊,扶梯,侯梯,前室,弱电,IT,井,电梯,楼梯,库,厕,浴"
 WALL_LAYERS_DEFAULT = "WALL,CURTWALL,COLUMN,RAIL,STAIR,EVTR"
 OPEN_LAYERS_DEFAULT = "WINDOW,DOOR,DOOR_FIRE,WDoor"
 OPEN_BLOCK_KEYS = ("$WINLIB", "$DorLib", "$TDoor", "WIN", "DOOR")
@@ -147,6 +149,21 @@ class _ArgParser(argparse.ArgumentParser):
 
 def _split_csv(text: str) -> tuple:
     return tuple(x.strip() for x in (text or "").split(",") if x.strip())
+
+
+_MTEXT_CODE = re.compile(r"\\[A-Za-z][^;\\]*;|\\.|[{}]")
+
+
+def _plain_text(raw: str) -> str:
+    """MTEXT 的格式码（\\P 换行、\\A1; 对齐、{...} 分组）不是房间名，必须去掉。
+
+    旧版把 e.text 原样当房间名，结果「1F-01\\P办公」这类文字永远匹配不上排除词。
+    """
+    if not raw:
+        return ""
+    t = str(raw).replace("\\P", " ").replace("\\~", " ")
+    t = _MTEXT_CODE.sub("", t).replace("%%d", "°").replace("%%c", "Ø")
+    return re.sub(r"\s+", " ", t).strip()
 
 
 # ══════════════════════════ CAD 调用（探测统一交给 cad_env） ══════════════════════════
@@ -610,6 +627,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="房间名文字所在图层，逗号分隔（默认 %(default)s）")
     ap.add_argument("--exclude", default=DEFAULT_EXCLUDE,
                     help="非空调关键字，逗号分隔（默认 %(default)s）")
+    ap.add_argument("--pending-min-area", type=float, default=2.0,
+                    help="无房间名、面积 ≥ 此值（m²）的连通域进「待确认」清单，不静默丢弃（默认 %(default)s）")
     ap.add_argument("--rect-threshold", type=float, default=RECT_TH,
                     help="矩形化阈值，fill_ratio ≥ 此值直接换成外接矩形（默认 %(default)s）")
     ap.add_argument("--line-width", type=float, default=LINE_W,
@@ -621,6 +640,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help='人工纠偏 JSON，形如 {"AC-02": [[x,y],[x,y],...]}，按编号覆盖顶点')
     ap.add_argument("--allow-dxf", action="store_true",
                     help="没有 AutoCAD 时只交 DXF（默认不允许：框选图必须交 .dwg）")
+    ap.add_argument("--unit-scale", type=float, default=None,
+                    help="1 个图形单位等于多少 mm（米制图纸给 1000；缺省自动判断）")
     ap.add_argument("--keep-proxy", action="store_true",
                     help="回写前不清天正/鸿业代理对象（默认清，清了才存得出 DWG）")
     return ap
@@ -650,6 +671,7 @@ def main() -> int:
         raise InputError("--name-layers 不能为空")
 
     work = tempfile.mkdtemp(prefix="acrooms_")   # ASCII 临时目录，避免中文路径进 scr
+    atexit.register(shutil.rmtree, work, True)   # 退出即清，别在 %TEMP% 里攒 acrooms_* 垃圾
 
     # 1. DXF
     dxf = dwg_to_dxf(src, work)
@@ -664,13 +686,29 @@ def main() -> int:
 
     # 2. 平面范围
     XMIN, YMIN, XMAX, YMAX = plan_bbox(msp, wall_layers)
-    W = int(round((XMAX - XMIN) / S)); H = int(round((YMAX - YMIN) / S))
+    span = max(XMAX - XMIN, YMAX - YMIN)
+    # 单位：S 是「mm/px」写死的（30 mm/px 栅格）。图纸若按米画（DWG 单位=m），
+    # 直接除以 S 会得到个位数像素 → 误报「没有可用墙线」。这里统一折算成 mm。
+    if args.unit_scale is None:
+        unit_scale = 1000.0 if 0 < span < 2000 else 1.0
+        if unit_scale != 1.0:
+            print("图形跨度 {:.3g} 个图形单位，疑似米制图纸，按 1 单位 = 1000 mm 栅格化"
+                  "（不对请用 --unit-scale 指定）".format(span))
+    else:
+        unit_scale = float(args.unit_scale)
+    if unit_scale <= 0:
+        raise InputError("--unit-scale 必须大于 0")
+    SU = S / unit_scale                       # 每个像素占多少图形单位
+    W = int(round((XMAX - XMIN) / SU)); H = int(round((YMAX - YMIN) / SU))
     if W < 10 or H < 10:
-        raise InputError("平面范围只有 {}x{} px，图纸里可能没有可用墙线".format(W, H))
+        raise InputError(
+            "平面范围只有 {}x{} px，图纸里可能没有可用墙线（图层 {}）".format(W, H, ",".join(wall_layers)))
     print("平面范围: ({:.0f},{:.0f}) - ({:.0f},{:.0f})  栅格 {}x{}".format(
         XMIN, YMIN, XMAX, YMAX, W, H))
-    tp = lambda x, y: (int(round((x - XMIN) / S)), int(round((YMAX - y) / S)))
-    world = lambda px, py: (XMIN + px * S, YMAX - py * S)
+    tp = lambda x, y: (int(round((x - XMIN) / SU)), int(round((YMAX - y) / SU)))
+    world = lambda px, py: (XMIN + px * SU, YMAX - py * SU)
+    world_mm = lambda px, py: (round((XMIN + px * SU) * unit_scale),
+                               round((YMAX - py * SU) * unit_scale))
 
     # 3. 栅格化墙 + 柱填实
     mask = np.zeros((H, W), np.uint8)
@@ -691,7 +729,7 @@ def main() -> int:
                     cv2.line(mask, pts[-1], pts[0], 255, 2)
             elif t == "CIRCLE":
                 cv2.circle(mask, tp(e.dxf.center[0], e.dxf.center[1]),
-                           max(int(e.dxf.radius / S), 1), 255, 2)
+                           max(int(e.dxf.radius / SU), 1), 255, 2)
             elif t == "INSERT" and lay == "COLUMN":
                 bb = ezb.extents([e], fast=True)
                 cv2.rectangle(mask, tp(bb.extmin.x, bb.extmax.y),
@@ -738,14 +776,29 @@ def main() -> int:
         p = e.dxf.insert
         if not (XMIN <= p[0] <= XMAX and YMIN <= p[1] <= YMAX):
             continue
-        t = (e.dxf.text if e.dxftype() == "TEXT" else e.text).strip()
-        if t:
-            names.append((t, float(p[0]), float(p[1])))
+        raw = e.dxf.text if e.dxftype() == "TEXT" else e.text
+        t = _plain_text(raw)
+        if not t:
+            continue
+        # 文字包围盒：靠「插入点命中」会把跨墙/贴边的房间名丢给隔壁，改按盒重叠面积判
+        try:
+            bb = ezb.extents([e], fast=True)
+            ta = tp(bb.extmin.x, bb.extmax.y)
+            tb = tp(bb.extmax.x, bb.extmin.y)
+        except Exception:
+            ta = tb = tp(p[0], p[1])
+        names.append((t, float(p[0]), float(p[1]), ta, tb))
 
     cells = []
+    discarded = []
     for i in range(1, nlab):
         x, y, w, h, area = stats[i]
         if area < MIN_PX:
+            # 丢掉的连通域也要报出来：低于阈值的可能是真房间（小卫生间），
+            # 旧版一声不响丢掉，用户只能看到「少了一间」却不知道丢在哪。
+            discarded.append(dict(area_px=int(area), bbox=[
+                world_mm(x, y + h)[0], world_mm(x, y + h)[1],
+                world_mm(x + w, y)[0], world_mm(x + w, y)[1]]))
             continue
         m = (labels[y:y + h, x:x + w] == i).astype(np.uint8)
         cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -768,30 +821,60 @@ def main() -> int:
         c = dict(lab=int(i),
                  area_net=round((a_px + p_px * (R * S)) / 1e6, 2),
                  area_mid=round((a_px + p_px * (R * S) + p_px * HALF_WALL) / 1e6, 2),
-                 bbox=[round(XMIN + x * S), round(YMAX - (y + h) * S),
-                       round(XMIN + (x + w) * S), round(YMAX - y * S)],
+                 bbox=[world_mm(x, y + h)[0], world_mm(x, y + h)[1],
+                       world_mm(x + w, y)[0], world_mm(x + w, y)[1]],
                  net_geom=net)
         cells.append(c)
 
     bylab = {c["lab"]: c for c in cells}
-    for t, X, Y in names:
-        px, py = tp(X, Y)
+
+    def _pick_label(px, py, ta, tb):
+        """文字盒子与哪些房间像素重叠最多就归谁；盒子退化时退回插入点。"""
+        x0, x1 = min(ta[0], tb[0]), max(ta[0], tb[0]) + 1
+        y0, y1 = min(ta[1], tb[1]), max(ta[1], tb[1]) + 1
+        x0, y0 = max(x0, 0), max(y0, 0)
+        x1, y1 = min(x1, W), min(y1, H)
+        best, best_n = 0, 0
+        if x1 > x0 and y1 > y0:
+            sub = labels[y0:y1, x0:x1]
+            for lab in np.unique(sub):
+                lab = int(lab)
+                if lab and lab in bylab:
+                    n = int((sub == lab).sum())
+                    if n > best_n:
+                        best, best_n = lab, n
+        if best:
+            return best
         if 0 <= px < W and 0 <= py < H:
-            c = bylab.get(int(labels[py, px]))
-            if c is not None:
-                c.setdefault("texts", []).append(t)
+            return int(labels[py, px])
+        return 0
+
+    for t, X, Y, ta, tb in names:
+        px, py = tp(X, Y)
+        lab = _pick_label(px, py, ta, tb)
+        c = bylab.get(lab)
+        if c is not None:
+            c.setdefault("texts", []).append(t)
 
     # 6. 分类 + 矩形化
-    keep = []
+    keep, pending = [], []
     for c in cells:
         c["name"] = "".join(c.get("texts", [])[:1])
-        if c["name"] and any(k in c["name"] for k in excl):
+        # 单字屏蔽词只按前缀匹配（「卫」→卫生间，但别把「保卫科」也杀掉）
+        if c["name"] and any(
+                (k in c["name"]) if len(k) >= 2 else c["name"].startswith(k)
+                for k in excl):
             continue                      # 非空调
         if not c["name"]:
-            continue                      # 无名：井道/外部/碎块
+            # 无名 ≠ 一定是井道/外部：面积够大的放进「待确认」，交给人判断
+            if c["area_net"] >= args.pending_min_area:
+                pending.append(dict(id="P-{:02d}".format(len(pending) + 1),
+                                    area=c["area_net"], bbox=c["bbox"],
+                                    texts=c.get("texts", [])))
+            continue
         Q = c["net_geom"]
-        # 从「膨胀后的轮廓」回补到墙中线：每边 + (R*S + HALF_WALL)
-        Q = Q.buffer(R * S + HALF_WALL, join_style=2)
+        # 从「膨胀后的轮廓」回补到墙中线：每边 + (R*SU + HALF_WALL 折成图形单位)
+        Q = Q.buffer(R * SU + HALF_WALL / unit_scale, join_style=2)
         for _ in range(2):
             Q = Q.buffer(FILL).buffer(-FILL)
         Q = Q.simplify(150)
@@ -928,7 +1011,7 @@ def main() -> int:
     rows = []
     for c in keep:
         pts = _poly_pts(c["rect"])
-        rows.append(dict(id=c["id"], name=c["name"], area=c["area"],
+        rows.append(dict(id=c["id"], code=c["id"], name=c["name"], area=c["area"],
                          w=round(c["wh"][0] / 1000, 2), h=round(c["wh"][1] / 1000, 2),
                          fill_ratio=c["fill_ratio"], verts=len(pts),
                          overridden=bool(c.get("overridden")),
@@ -940,14 +1023,15 @@ def main() -> int:
     ac_json = os.path.join(out, "ac_rooms.json")
     with io.open(ac_json, "w", encoding="utf-8") as f:
         json.dump(dict(version=VERSION, plan=plan, patched=patched,
-                       rooms=rows, total_area=total_area),
+                       rooms=rows, total_area=total_area,
+                       pending=pending, discarded=discarded),
                   f, ensure_ascii=False, indent=1)
 
     # rooms_final.json：下游 envelope_lines / draw_boxes 的标准输入（含 --override 结果）
     final_json = os.path.join(out, "rooms_final.json")
     final = dict(version=VERSION, kind="rooms_final", generator="ac_rooms.py",
                  plan=plan, patched=patched, total_area=total_area,
-                 rooms=[{k: r[k] for k in ("id", "name", "area", "w", "h",
+                 rooms=[{k: r[k] for k in ("id", "code", "name", "area", "w", "h",
                                            "fill_ratio", "overridden", "pts")}
                         for r in rows])
     with io.open(final_json, "w", encoding="utf-8") as f:
@@ -961,6 +1045,20 @@ def main() -> int:
         raise ResultError("rooms_final.json 里存在面积 ≤ 0 的房间")
 
     print("补洞门窗块: {}   房间: {}   合计 {:.2f} m2".format(patched, len(rows), total_area))
+    if discarded:
+        print("丢弃连通域（面积 < {} px ≈ {:.2f} m2）: {} 个".format(
+            MIN_PX, MIN_PX * S * S / 1e6, len(discarded)))
+        for d in discarded[:10]:
+            print("  - {} px  bbox={}".format(d["area_px"], d["bbox"]))
+        if len(discarded) > 10:
+            print("  …… 共 {} 个，全部在 ac_rooms.json 的 discarded 里".format(len(discarded)))
+    if pending:
+        print("待确认（有面积但没房间名，未框选）: {} 个".format(len(pending)))
+        for p in pending[:10]:
+            print("  - {} {:.2f} m2  bbox={}  {}".format(
+                p["id"], p["area"], p["bbox"], "、".join(p["texts"])))
+        if len(pending) > 10:
+            print("  …… 共 {} 个，全部在 ac_rooms.json 的 pending 里".format(len(pending)))
     print("\n{:5s} {:14s} {:>8s} {:>14s} {:>6s} 顶点".format("id", "房间", "面积m2", "尺寸m", "矩形度"))
     for r in rows:
         print("{:5s} {:14s} {:8.2f} {:6.2f}x{:<6.2f} {:6.3f} {}".format(

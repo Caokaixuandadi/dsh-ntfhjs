@@ -508,12 +508,12 @@ def main(argv: list[str] | None = None) -> int:
             path = Path.cwd() / path
         if not path.is_file():
             _eprint(f"[错误] 房间名清单不存在：{path}")
-            return 0
+            return 1
         try:
             names.extend(_read_text_file(path))
         except OSError as exc:
             _eprint(f"[错误] 房间名清单读不了：{path}（{exc}）")
-            return 0
+            return 1
 
     if args.json_in:
         sources += 1
@@ -522,12 +522,12 @@ def main(argv: list[str] | None = None) -> int:
             path = Path.cwd() / path
         if not path.is_file():
             _eprint(f"[错误] 输入 JSON 不存在：{path}")
-            return 0
+            return 1
         try:
             names.extend(_load_rooms_json(path))
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             _eprint(f"[错误] 输入 JSON 读不了或格式不对：{path}（{exc}）")
-            return 0
+            return 1
 
     names.extend(name.strip() for name in args.name if name and name.strip())
 
@@ -559,7 +559,7 @@ def main(argv: list[str] | None = None) -> int:
             _write_json(Path(args.out), rows, names)
         except OSError as exc:
             _eprint(f"[错误] 输出 JSON 写不进去：{exc}")
-            return 0
+            return 1
 
     return 0
 
