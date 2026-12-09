@@ -1597,10 +1597,13 @@ def fill_heat(ws, room: dict, res: dict, cfg: dict) -> None:
 
     # 37–52 行是冷风渗透参数表（l1/a1/b/ΔCf…），逐项渗透结果不能写 A 列，
     # 否则会把参数名覆盖掉；渗透结果统一走 C59 与 C56–C61 汇总。
+    # 汇总 Q（第 52 行 C=Q / D=取值）可以填多窗合并后的合计，参数行留空并注明。
     if w.get("leaks"):
         total_leak = sum(float(l["q"]) for l in w["leaks"])
-        print(f"  ! {room.get('code')} 冷风渗透 {len(w['leaks'])} 项合计 {total_leak:.0f} W → C59；"
-              f"参数表 38–52 行留空（多窗合并时无法对应单组参数）")
+        if str(ws.cell(row=52, column=3).value or "").strip() == "Q":
+            ws.cell(row=52, column=4).value = round(total_leak, 1)
+        print(f"  ! {room.get('code')} 冷风渗透 {len(w['leaks'])} 项合计 {total_leak:.0f} W → 参数表 D52(Q) 与 C59；"
+              f"l1/a1/b/ΔCf 等逐项参数留空（多窗合并时无法对应单组参数）")
 
     s = R["w_sum"]
     ws[s["basic"]].value = round(w["basic"], 1)
