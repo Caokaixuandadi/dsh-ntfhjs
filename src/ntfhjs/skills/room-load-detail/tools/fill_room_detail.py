@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""fill_room_detail.py —— 按 v6 模板填《房间负荷计算明细》（冷负荷 + 热负荷两张表）
+"""fill_room_detail.py —— 按 v7 模板填《房间负荷计算明细》（冷负荷 + 热负荷两张表）
 
 用法：
     python fill_room_detail.py --room room.json --out 交付目录 [--template 模板.xlsx]
@@ -64,7 +64,7 @@ except ImportError:  # pragma: no cover
     print("[错误] 缺 openpyxl：pip install openpyxl")
     sys.exit(2)
 
-# ---- v6 模板固定行号（改模板必须先改这里） ----------------------------------
+# ---- v7 模板固定行号（改模板必须先改这里） ----------------------------------
 COLD = "冷负荷计算"
 HEAT = "热负荷计算"
 
@@ -74,41 +74,45 @@ R = {
     "tn_pair": "B11", "K_curtain": "B12", "SC": "B13", "Cz": "B14",
     "K_inner": "B15", "src_twlc": "B16", "src_cclc": "B17", "src_djmax": "B18",
     "rh_pair": "B19",
-    # v6：外墙 4 组（东24/南30/西36/北42，每组 +5 是 CL 行）
+    # v7：外墙 4 组（东24/南30/西36/北42，每组 +5 是 CL 行）
     "wall": (24, 25, 26, 27, 28),
     "wall_groups": {"东": 24, "南": 30, "西": 36, "北": 42},
-    # v6：屋面 51-56
+    # v7：屋面 51-56
     "roof": (51, 52, 53, 54, 55),
-    # v6：幕墙 4 组（东60/南66/西72/北78）
+    # v7：幕墙 4 组（东60/南66/西72/北78）
     "curtain": (60, 61, 62, 63, 64),
     "curtain_groups": {"东": 60, "南": 66, "西": 72, "北": 78},
-    # v6：日射 4 组（东87/南93/西99/北105）
+    # v7：日射 4 组（东87/南93/西99/北105）
     "solar": (87, 88, 89, 90, 91),
     "solar_groups": {"东": 87, "南": 93, "西": 99, "北": 105},
-    # v6：内墙 115-117 / 内窗 119 / 内门 120 / 楼板 123-124 / 地面 128-129
+    # v7：内墙 115-117 / 内窗 119 / 内门 120 / 楼板 123-124 / 地面 128-129
     "inner_wall_rows": [115, 116, 117],
     "inner_window_row": 119,
     "inner_door_row": 120,
     "slab_rows": [123, 124],
     "ground_rows": [128, 129],
-    # v6：人员 142-146 / 照明三选一 / 设备 / 食物 201-203
+    # v6/v7：人员 142-146 + 散湿 149；照明三选一 / 设备 / 食物 201-206
     "people": (142, 143, 144, 145, 146),
+    "people_m": 149,        # 3.1 人体散湿 D_s（kg/h，n·φ·q_q/700）
     "light": {1: (153, 154, 155), 2: (159, 160, 161), 3: (165, 166, 167, 168)},
     "equip_qs": {1: (174, 175, 176, 177, 178), 2: (182, 183, 184, 185, 186), 3: (190,)},
     "equip_area_qf": (190, 191),
     "equip_total": 195, "equip_X": 196,
-    "food": (201, 202, 203),
-    "food_m": 205,          # 3.4 食物散湿 D（kg/h）——模板留白行，不算负荷，只进湿负荷
-    # v6：四、新风 214(L)/215(G)/216(h_w)/217(h_n)/218(Δh)/219(全热)
-    #              221(t_w)/222(t_n)/223(Δt)/224(显热)/225(潜热)
-    #              226(d_w)/227(d_n)/228(Δd)/229(湿负荷)
-    "fresh_L": "F214", "fresh_hw": "F216", "fresh_hn": "F217",
-    "fresh": {"L": 214, "G": 215, "hw": 216, "hn": 217, "dh": 218, "Q": 219,
-              "tw": 221, "tn": 222, "dt": 223, "qx": 224, "ql": 225,
-              "dw": 226, "dn": 227, "dd": 228, "W": 229},
-    # v6：2.3 渗透 132(n2)/133(V)/134(G2)/135(G1)/136(G)/137(Q)
+    "food": (201, 202, 203),   # n / 显热 q_s / 潜热 q_q
+    "food_x": 204,             # 食物冷负荷系数 X
+    "food_m": 210,             # 3.5 湿负荷汇总里的食物散湿 D_f（kg/h）
+    "wet": {"people": 209, "food": 210, "fresh": 211, "total": 212},
+    # v7：四、新风 221(L)/222(G)/223(h_w)/224(h_n)/225(Δh)/226(全热)
+    #              228(t_w)/229(t_n)/230(Δt)/231(显热)/232(潜热)
+    #              233(d_w)/234(d_n)/235(Δd)/236(湿负荷)
+    "fresh_L": "F221", "fresh_hw": "F223", "fresh_hn": "F224",
+    "fresh": {"L": 221, "G": 222, "hw": 223, "hn": 224, "dh": 225, "Q": 226,
+              "tw": 228, "tn": 229, "dt": 230, "qx": 231, "ql": 232,
+              "dw": 233, "dn": 234, "dd": 235, "W": 236},
+    # v7：2.3 渗透 132(n2)/133(V)/134(G2)/135(G1)/136(G)/137(Q)
     "infil": {"n2": 132, "V": 133, "G2": 134, "G1": 135, "G": 136, "Q": 137},
-    "area": "M247", "peak": "B247", "index": "J247",
+    "area": "M256", "peak": "B256", "index": "J256",
+    # v7：五、汇总 合计在 253 行，新风湿/总湿在 254/255 行
     # 热负荷
     "w_city": "C7", "w_twn": "C8", "w_rh": "C9", "w_p": "C10", "w_v0": "C11",
     "w_tn_pair": "C12", "w_K_curtain": "C13", "w_K_inner": "C14",
@@ -858,19 +862,25 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     equip_s = [qs_equip * eX[i] for i in range(HOURS)]
     series["设备"] = equip_s
 
-    # 3.4 食物：散热量 Q = n·q（W），散湿量 D = n·g/1000（kg/h）
-    #     q 取「单位散热量」（默认 17.4 W/人）；g 取「单位散湿量」g/(h·人)，
-    #     缺省按手册 20.12.3 Dτ = 0.012·nτ → 12 g/(h·人)
+    # 3.4 食物：显热 q_s 与潜热 q_q 分开算，散湿量 D = n·g/1000（kg/h）
+    #     q_s 默认 9 W/人（20.11），q_q 默认 8.4 W/人（700×12 g/h ÷ 3600，20.12.3）；
+    #     输入只给「单位散热量」per_person 时，q_s = per_person − q_q
     fd = room.get("food") or {}
     fn = float(pick(fd, "n", default=0))
-    fpp = float(pick(fd, "per_person", default=17.4))
+    fpp = pick(fd, "per_person", default=17.4)
+    fqq = pick(fd, "q_q", "latent", "qq_per_person")
+    fqq = float(fqq) if fqq not in (None, "") else 8.4
+    fqs = pick(fd, "q_s", "sensible", "qs_per_person")
+    if fqs in (None, ""):
+        fqs = max(float(fpp or 0) - fqq, 0.0) if fpp not in (None, "") else 9.0
+    fqs = float(fqs)
     fpg = pick(fd, "per_person_m", "mq_per_person", "g_per_person", "moisture_per_person")
     if fn > 0 and fpg in (None, ""):
         warn(f"{room.get('code', '')} 食物只有散热量没有散湿量，按手册 20.12.3 取 12 g/(h·人)"
              "（室内热源表请在「单位散湿量」列填）")
     fpm = float(fpg if fpg not in (None, "") else 12.0)
     fX = shift(flat(pick(fd, "X", default="24h"), default=1.0))
-    food_s = [fn * fpp * fX[i] for i in range(HOURS)]
+    food_s = [fn * fqs * fX[i] + fn * fqq * fX[i] for i in range(HOURS)]
     m_food = fn * fpm / 1000.0
     series["食物"] = food_s
 
@@ -937,7 +947,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
 
     # ---- 湿负荷（kg/h）：人体 + 食物 + 新风，与计算书小计表口径一致 ----
     moisture = {
-        "people_kg_h": round(n * phi * qq * 1.469 / 1000.0, 4),
+        "people_kg_h": round(n * phi * qq / 700.0, 4),
         "food_kg_h": round(m_food, 4),
         "fresh_kg_h": round(float(w_fresh), 4),
         "food_per_person_m": fpm,
@@ -1546,15 +1556,22 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
         write_hourly(ws, rN, [N_el] * HOURS)
     write_hourly(ws, R["equip_X"], eX)
 
-    # 3.4 食物
+    # 3.4 食物（v7：显热 q_s / 潜热 q_q 分开，冷负荷系数 X 默认 1）
     fd = room.get("food") or {}
-    rf_n, rf_pp, rf_x = R["food"]
-    write_hourly(ws, rf_n, [float(pick(fd, "n", default=0))] * HOURS)
-    write_hourly(ws, rf_pp, [float(pick(fd, "per_person", default=17.4))] * HOURS)
-    write_hourly(ws, rf_x, shift_profile(flat(pick(fd, "X", default="24h"), default=1.0), res.get("offset") or 0))
-    # 食物散湿 D = n·g/1000（kg/h），不属于冷负荷，单独一行供湿负荷汇总引用
+    rf_n, rf_qs, rf_qq = R["food"]
+    fn = float(pick(fd, "n", default=0))
+    fpp = pick(fd, "per_person", default=17.4)
+    fqq = pick(fd, "q_q", "latent", "qq_per_person")
+    fqq = float(fqq) if fqq not in (None, "") else 8.4
+    fqs = pick(fd, "q_s", "sensible", "qs_per_person")
+    fqs = float(fqs) if fqs not in (None, "") else (
+        max(float(fpp or 0) - fqq, 0.0) if fpp not in (None, "") else 9.0)
+    write_hourly(ws, rf_n, [fn] * HOURS)
+    write_hourly(ws, rf_qs, [round(fqs, 1)] * HOURS)
+    write_hourly(ws, rf_qq, [round(fqq, 1)] * HOURS)
+    write_hourly(ws, R["food_x"], shift_profile(flat(pick(fd, "X", default="24h"), default=1.0), res.get("offset") or 0))
+    # 食物散湿 D = n·g/1000（kg/h），写在 3.5 湿负荷汇总，不进冷负荷合计
     rfm = R["food_m"]
-    ws.cell(row=rfm, column=1).value = "食物散湿 D（kg/h，D = n·g/1000）"
     d_food = float((((res.get("detail") or {}).get("moisture") or {}).get("food_kg_h")) or 0.0)
     for i in range(HOURS):
         c = ws.cell(row=rfm, column=3 + i)
@@ -1698,11 +1715,11 @@ def fill_one(room: dict, cfg: dict) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="按 v6 模板填《房间负荷计算明细》")
+    ap = argparse.ArgumentParser(description="按 v7 模板填《房间负荷计算明细》")
     ap.add_argument("--room", help="单个房间 JSON")
     ap.add_argument("--rooms", help="多个房间 JSON（数组）")
     ap.add_argument("--out", required=True, help="输出目录")
-    ap.add_argument("--template", help="v6 模板路径（默认用技能自带 assets 的 v6）")
+    ap.add_argument("--template", help="v7 模板路径（默认用技能自带 assets 的 v6）")
     ap.add_argument("--city-db", help="城市气象库.json")
     ap.add_argument("--param-db", help="规范参数库.json")
     ap.add_argument("--project", default="（填工程名）", help="工程名，写进标题")
@@ -1720,9 +1737,9 @@ def main() -> int:
 
     skills = Path(__file__).resolve().parent.parent
     root = skills.parent.parent.parent.parent  # <pkg>/src/ntfhjs/skills/<skill>/tools → <pkg>
-    tpl = Path(args.template) if args.template else skills / "assets" / "房间负荷计算明细_模板v6.xlsx"
+    tpl = Path(args.template) if args.template else skills / "assets" / "房间负荷计算明细_模板v7.xlsx"
     if not tpl.exists():
-        print(f"[错误] 找不到 v6 模板：{tpl}")
+        print(f"[错误] 找不到 v7 模板：{tpl}")
         return 2
 
     data_candidates = [
