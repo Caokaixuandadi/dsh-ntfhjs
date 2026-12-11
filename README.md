@@ -149,7 +149,7 @@ Python：D:\Python\Python315\python.exe（3.15.2，来自 PATH）
 
 ## 从 GitHub 安装（分享给别人时照这段抄）
 
-1. 打开仓库的 **Releases**，下载 `ntfhjs-deps-1.5.5.zip`（数据包，约 291 MB，不要下源码包那个）。
+1. 打开仓库的 **Releases**，下载 `ntfhjs-deps-1.5.6.zip`（数据包，约 291 MB，不要下源码包那个）。
 2. 克隆或下载本仓库，在 DSH 里 **Plugins → Add plugin**，选仓库目录（`package.json` 所在那一层）。
 3. 把数据包里的 `国标\`、`模板\`、`_data\` 三个目录解压到 `%USERPROFILE%\.dsh\ntfhjs\`。
    插件第一次启动会把这个目录和三个子目录建好，里面的 `README.txt` 写着每个目录该放什么。

@@ -5,7 +5,7 @@
 param(
     [string]$DataRoot = (Join-Path $env:USERPROFILE '.dsh\ntfhjs'),
     [string]$OutDir = '',
-    [string]$Version = '1.5.5',
+    [string]$Version = '1.5.6',
     [string]$ZipName = ''
 )
 
