@@ -40,9 +40,9 @@ SIDECAR_SUFFIX = ".verify.json"
 
 # 汇总行 162..173 必须是指向各分项的行引用
 SUM_ROWS = {
-    232: "外墙", 233: "屋面", 234: "幕墙", 235: "日射", 236: "内围护",
-    237: "楼板", 238: "地面", 239: "人体", 240: "照明", 241: "设备",
-    242: "食物", 243: "新风显热", 244: "新风潜热", 245: "渗透空气",
+    239: "外墙", 240: "屋面", 241: "幕墙", 242: "日射", 243: "内围护",
+    244: "楼板", 245: "地面", 246: "人体", 247: "照明", 248: "设备",
+    249: "食物", 250: "新风显热", 251: "新风潜热", 252: "渗透空气",
 }
 # 分项行（逐时列公式里必须有 $B$ 绝对引用，否则拖拽/复制就错）
 ITEM_ROWS = {
@@ -75,14 +75,17 @@ def check_structure(wb, room: dict, cfg_tol: float) -> list[tuple[str, bool, str
 
     title = cell_text(ws, "A3")
     code = room["code"]
-    note = "" if "（填工程名）" not in title else "（工程名仍是占位符，交付前必须替换）"
-    out.append(("标题 A3", code in title, (title[:44] or "空") + note))
+    placeholder = "（填工程名）" in title
+    note = "（工程名仍是占位符，交付前必须替换）" if placeholder else ""
+    # 占位符必须判失败：旧版只写 note、ok 仍 True，带「（填工程名）」的计算书照样 exit 0 放行
+    out.append(("标题 A3", (code in title) and not placeholder,
+                (title[:44] or "空") + note))
     out.append(("城市 B7", bool(cell_text(ws, "B7")), cell_text(ws, "B7")))
     out.append(("室内设计温度 B11", bool(cell_text(ws, "B11")), cell_text(ws, "B11")))
 
-    area_cell = ws["M247"].value
+    area_cell = ws["M256"].value
     area_ok = isinstance(area_cell, (int, float)) and abs(area_cell - room["area"]) < 1e-6
-    out.append(("面积 M247", area_ok, f"{area_cell} / 期望 {room['area']}"))
+    out.append(("面积 M256", area_ok, f"{area_cell} / 期望 {room['area']}"))
 
     for r, name in SUM_ROWS.items():
         f = cell_text(ws, f"B{r}")
@@ -91,10 +94,10 @@ def check_structure(wb, room: dict, cfg_tol: float) -> list[tuple[str, bool, str
         f = cell_text(ws, f"B{r}")
         ok = f.startswith("=") and "$B$" in f
         out.append((f"分项 {r} {name}", ok, f or "空"))
-    out.append(("合计 B246", cell_text(ws, "B246").upper().startswith("=SUM(B232"),
-                cell_text(ws, "B246")))
-    out.append(("峰值 B247", "MAX(" in cell_text(ws, "B247").upper(), cell_text(ws, "B247")))
-    out.append(("指标 J247", is_formula(ws, "J247"), cell_text(ws, "J247")))
+    out.append(("合计 B253", cell_text(ws, "B253").upper().startswith("=SUM(B239"),
+                cell_text(ws, "B253")))
+    out.append(("峰值 B256", "MAX(" in cell_text(ws, "B256").upper(), cell_text(ws, "B256")))
+    out.append(("指标 J256", is_formula(ws, "J256"), cell_text(ws, "J256")))
 
     door = ws["E120"].value
     want = room.get("in_door", 0.0)

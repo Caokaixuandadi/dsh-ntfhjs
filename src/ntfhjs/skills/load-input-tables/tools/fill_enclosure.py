@@ -91,8 +91,13 @@ def build_rows(rooms, ac_rooms):
     ac_idx = {}
     for r in ac_rooms or []:
         key = str(r.get("code") or r.get("name") or "").strip()
-        if key:
-            ac_idx[key] = r
+        if not key:
+            continue
+        if key in ac_idx:
+            sys.stderr.write(
+                "警告: ac 侧车里键 {} 重复（ac_rooms 新版会输出 code=id，"
+                "重名房间请改 rooms_final 里的名称）\n".format(key))
+        ac_idx[key] = r
     out = []
     for r in rooms:
         code = str(r.get("code") or r.get("name") or "").strip()

@@ -2,10 +2,10 @@
  * dsh-ntfhjs —— 暖通负荷计算插件（1.1.x 重建版）
  *
  * 启动时做四件事，全部只记日志、不阻塞宿主：
- *   1. 把包内 7 个技能同步到技能目录（只覆盖带本插件标记的技能；手改过的先备份）；
+ *   1. 把包内 8 个技能同步到技能目录（只覆盖带本插件标记的技能；手改过的先备份）；
  *   2. 清理包外残留（包中已删掉的脚本 / __pycache__ / *.pyc）；
  *   3. 对同步后的 .py 做一遍语法自检（compile），把占位符替换造成的转义错误当场暴露；
- *   4. 探一个可用的 Python 解释器（优先带 ezdxf/shapely/opencv 的），并检查依赖数据 9 项。
+ *   4. 探一个可用的 Python 解释器（优先带 ezdxf/shapely/opencv 的），并检查依赖数据 10 项。
  *
  * 自检结果写到 `<dataDir>/_install/last-sync.json`，字段见 writeLastSync()。
  *
@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.5.0'
+const VERSION = '1.6.0'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [
@@ -42,6 +42,7 @@ const SKILLS = [
   'load-book-format',
   'room-load-detail',
   'load-input-tables',
+  'cad-batch-edit',
 ]
 
 /** 同步时永不复制/永不保留的垃圾。 */
@@ -55,8 +56,8 @@ const DATA_ITEMS = [
   { kind: '国标', key: 'GB50189-2015_公共建筑节能设计标准.pdf', label: 'GB50189' },
   { kind: '模板', key: '围护结构参数录入表_v6.xlsx', label: '围护结构参数录入表（每房间一行）' },
   { kind: '模板', key: '室内热源参数表_v17.xlsx', label: '室内热源参数表（最新 v17）' },
-  { kind: '模板', key: '工程计算书_模板_v2.xlsx', label: '工程计算书模板（最新 v2）' },
-  { kind: '模板', key: '房间负荷计算明细_模板v6.xlsx', label: '房间负荷计算明细模板（最新 v6）' },
+  { kind: '模板', key: '工程计算书_模板_v3.xlsx', label: '工程计算书模板（最新 v3）' },
+  { kind: '模板', key: '房间负荷计算明细_模板v7.xlsx', label: '房间负荷计算明细模板（最新 v7）' },
   { kind: '_data', key: '城市气象库.json', label: '城市气象库.json' },
   { kind: '_data', key: '规范参数库.json', label: '规范参数库.json' },
   { kind: '_data', key: '规范索引.json', label: '规范索引.json' },
@@ -67,11 +68,12 @@ const DATA_ITEMS = [
  * why 直接拼进状态文本，写清楚差在哪，免得用户以为是自己填错了。
  */
 const STALE_TEMPLATES = [
-  { key: '房间负荷计算明细_模板_v4.xlsx', why: '旧版式，比 v6 少了内围护与渗透/外门两节' },
+  { key: '房间负荷计算明细_模板_v4.xlsx', why: '旧版式，比 v7 少了内围护、渗透/外门、食物显热与潜热拆分' },
   { key: '房间负荷计算明细_模板v5.xlsx', why: '旧版式，没有「邻室（非空调）温度」列，也不含冬季附加/渗透/外门行' },
+  { key: '房间负荷计算明细_模板v6.xlsx', why: '旧版式，食物未拆显热/潜热、湿负荷未独立成表；改用随技能走的 v7' },
   { key: '室内热源参数表_v15.xlsx', why: '旧版式，最左边没有 A/B 房间名称与备注列' },
   { key: '室内热源参数表_v16.xlsx', why: '旧版式，缺少 F 列「使用时段备注」（使用时段不是 5–8 小时默认窗口时算不准）' },
-  { key: '工程计算书模板.xlsx', why: '旧版式，没有简略表单位/房间参数表/汇总表；改用 工程计算书_模板_v2.xlsx' },
+  { key: '工程计算书模板.xlsx', why: '旧版式，没有简略表单位/房间参数表/汇总表；改用 工程计算书_模板_v3.xlsx' },
 ]
 
 // ---------------------------------------------------------------- 小工具
@@ -394,9 +396,9 @@ function dataReadmeText(root) {
     '        常用还有：GB55015-2021、GB55016-2021、GBT50034-2024、GB51251-2017',
     '',
     '模板\\   围护结构参数录入表_v6.xlsx、室内热源参数表_v17.xlsx、',
-    '        工程计算书_模板_v2.xlsx、房间负荷计算明细_模板v6.xlsx（只放这四个最新版）',
-    '        明细模板 v6 与技能 assets 里那份是同一个文件，两处都留着方便你直接打开；',
-    '        旧版的 热源表_v15/v16、工程计算书模板.xlsx、明细模板 v4/v5 可以直接删掉。',
+    '        工程计算书_模板_v3.xlsx、房间负荷计算明细_模板v7.xlsx（只放这四个最新版）',
+    '        明细模板 v7 与技能 assets 里那份是同一个文件，两处都留着方便你直接打开；',
+    '        旧版的 热源表_v15/v16、工程计算书模板.xlsx、明细模板 v4/v5/v6 可以直接删掉。',
     '',
     '_data\\  城市气象库.json、规范参数库.json、规范索引.json',
     '',
@@ -460,7 +462,7 @@ function welcomeText(root) {
     '='.repeat(60),
     '',
     '第一步　放依赖数据',
-    '  把「ntfhsj 依赖」压缩包解压到：',
+    '  把「ntfhjs 插件依赖」压缩包解压到：',
     '    ' + root,
     '  解压后本目录下应该是 国标\\  模板\\  _data\\  三个文件夹（现在缺什么见末尾自检清单）。',
     '  想放别的盘：插件配置里把 dataDir 指过去，重启 DSH 后技能文档里的路径会自动跟着变。',
@@ -668,7 +670,7 @@ async function writeLastSync(config, report) {
 
 export const name = 'ntfhjs'
 
-/** 依赖状态汇总：数据 9 项 + Python + 库；自检日志和 ntfhjs_status 共用。 */
+/** 依赖状态汇总：数据 10 项 + Python + 库；自检日志和 ntfhjs_status 共用。 */
 async function buildStatus(config, python, skeleton) {
   const data = await checkData(config)
   const libs = python?.ok ? await pythonLibStatus(python.python) : await pythonLibStatus(null)
@@ -827,7 +829,7 @@ export function apply(ctx, config = {}) {
       )
     }
     if (status.data.found.length) logger.info('[ntfhjs] 依赖数据已就位：%s', status.data.found.join('、'))
-    if (status.data.stale.length) logger.info('[ntfhjs] 提示：%s 是旧版式，别拿它算（当前用 v6）', status.data.stale.join('、'))
+    if (status.data.stale.length) logger.info('[ntfhjs] 提示：%s 是旧版式，别拿它算（当前用 v3 计算书 / v7 明细 / v17 热源）', status.data.stale.map((s) => s.key).join('、'))
     if (python?.ok && status.libs.missing.length) logger.info('[ntfhjs] 缺 Python 库：%s —— %s', status.libs.missing.map((l) => l.module).join('、'), status.libs.pip)
     if (file) logger.info('[ntfhjs] 自检结果 → %s', file)
     return report

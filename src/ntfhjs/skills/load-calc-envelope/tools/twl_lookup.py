@@ -35,6 +35,18 @@ TABLES = {
 PAGE_CODES = [(1, 2), (3, 6), (7, 10), (11, 14)]
 ORIENTS = ["E", "S", "W", "N"]          # 印刷顺序：东、南、西、北
 ORIENT_CN = {"E": "东", "S": "南", "W": "西", "N": "北"}
+# 屋面逐时表（表H.0.1-2/-3 的屋面段）没有可靠版式：以前按 per_page=16 猜，
+# 实测 --kind roof --code 1 落到外墙页。这里只认人工核过的索引；没有就拒绝。
+# 格式：屋面编号 -> (PDF 页在 TABLES[city]["pdf"] 里的下标, 页内 0 基行号)
+ROOF_INDEX: dict = {}
+
+
+def _to_day8(seq):
+    """时刻 1…24 → 8:00→次日 7:00（与 city_params.to_day8 同口径）。"""
+    vals = [float(x) for x in seq]
+    if len(vals) != 24:
+        return vals
+    return [vals[(i + 7) % 24] for i in range(24)]
 # 同组回退：与《规范参数库.json》表H.0.3「适用城市规则」保持同一套分组，
 # 否则同一个城市在 city_params（C_clc）与 twl（t_wlq）会落到不同的代表城市。
 GROUP = {
@@ -90,7 +102,8 @@ def key(city: str, kind: str, code: int, orient: str = "") -> str:
     return "%s|%s|%d|%s" % (city, kind, code, orient if kind == "wall" else "")
 
 
-def locate(city: str, kind: str, code: int, orient: str):
+def locate(city: str, kind: str, code: int, orient: str,
+           pdf_page: int | None = None, row: int | None = None):
     t = TABLES[city]
     if kind == "wall":
         if not 1 <= code <= 14:
@@ -100,16 +113,18 @@ def locate(city: str, kind: str, code: int, orient: str):
                 row = (code - a) * 4 + ORIENTS.index(orient)
                 return t["pdf"][i], t["book"][i], row, (b - a + 1) * 4
         raise SystemExit("编号超出范围")
-    else:
-        if not 1 <= code <= 12:
-            raise SystemExit("屋面编号应为 1–12（见表H.0.1-5/-6）")
-        # 屋面行排在外墙之后，按页顺次推：每页 4 个编号（每编号 2 行：内/外表面）
-        base = sum(len(range(a, b + 1)) for a, b in PAGE_CODES)  # 14 个外墙编号
-        idx = base + (code - 1)
-        per_page = 16  # 每页差不多 16 行
-        page_i = min(3, idx // per_page)
-        row = idx % per_page
-        return t["pdf"][page_i], t["book"][page_i], row, per_page
+    if not 1 <= code <= 12:
+        raise SystemExit("屋面编号应为 1–12（见表 H.0.1-5/-6）")
+    if code in ROOF_INDEX:
+        i, row0 = ROOF_INDEX[code]
+        return t["pdf"][i], t["book"][i], row0, 0
+    if pdf_page is not None and row is not None:
+        off = t["pdf"][0] - t["book"][0]
+        return pdf_page, pdf_page - off, row, 0
+    raise SystemExit(
+        "屋面逐时表没有建立可靠的页/行索引（旧版按 per_page=16 猜，会把外墙行当屋面）。\n"
+        "拒绝猜算。人工在 PDF 里找到该编号的屋面行后，用 --pdf-page <PDF 页> --row <页内 0 基行号> "
+        "指定，或者直接把 24 个数用 --values 交回本工具缓存。")
 
 
 def dump_page(pdf_page: int, row: int, out_png: Path) -> None:
@@ -156,13 +171,18 @@ def main(argv=None):
     ap.add_argument("--show", action="store_true", help="只查缓存")
     ap.add_argument("--emit-json", action="store_true", help="输出可粘进 rooms.json 的片段")
     ap.add_argument("--dump", action="store_true", help="导出该行的裁剪图，便于读图")
+    ap.add_argument("--pdf-page", type=int, default=None,
+                    help="（屋面）人工核过表后指定 PDF 页；与 --row 一起用")
+    ap.add_argument("--row", type=int, default=None,
+                    help="（屋面）人工核过表后指定页内 0 基行号")
     args = ap.parse_args(argv)
 
     base, why = resolve(args.city)
     if why:
         print("! " + why)
     t = TABLES[base]
-    pdf_page, book_page, row, _ = locate(base, args.kind, args.code, args.orient)
+    pdf_page, book_page, row, _ = locate(base, args.kind, args.code, args.orient,
+                                         args.pdf_page, args.row)
     k = key(base, args.kind, args.code, args.orient)
     cache = load_cache()
 
@@ -181,7 +201,10 @@ def main(argv=None):
         if args.emit_json:
             field = "t_wlq" if args.kind == "wall" else "t_wlm"
             if hit:
-                print('"%s": %s,' % (field, json.dumps([round(v, 1) for v in hit["values"]])))
+                # rooms.json 的 t_wlq/t_wlm 按「8:00→次日7:00」解释；缓存是 1:00–24:00，
+                # 原样输出会让外墙逐时错位 +7 h（东墙 10 时峰值跑到 17 时）。
+                print('"%s": %s,' % (field, json.dumps([round(v, 1) for v in _to_day8(hit["values"])])))
+                print("// 以上已转成 8:00 起时序，可直接粘进 rooms.json；缓存里仍是 1:00–24:00")
             else:
                 print("# 缓存里没有；先 --dump 然后用 --values 交回")
             return 0

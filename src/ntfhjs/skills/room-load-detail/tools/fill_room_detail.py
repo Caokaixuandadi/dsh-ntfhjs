@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""fill_room_detail.py —— 按 v6 模板填《房间负荷计算明细》（冷负荷 + 热负荷两张表）
+"""fill_room_detail.py —— 按 v7 模板填《房间负荷计算明细》（冷负荷 + 热负荷两张表）
 
 用法：
     python fill_room_detail.py --room room.json --out 交付目录 [--template 模板.xlsx]
@@ -64,7 +64,7 @@ except ImportError:  # pragma: no cover
     print("[错误] 缺 openpyxl：pip install openpyxl")
     sys.exit(2)
 
-# ---- v6 模板固定行号（改模板必须先改这里） ----------------------------------
+# ---- v7 模板固定行号（改模板必须先改这里） ----------------------------------
 COLD = "冷负荷计算"
 HEAT = "热负荷计算"
 
@@ -74,40 +74,45 @@ R = {
     "tn_pair": "B11", "K_curtain": "B12", "SC": "B13", "Cz": "B14",
     "K_inner": "B15", "src_twlc": "B16", "src_cclc": "B17", "src_djmax": "B18",
     "rh_pair": "B19",
-    # v6：外墙 4 组（东24/南30/西36/北42，每组 +5 是 CL 行）
+    # v7：外墙 4 组（东24/南30/西36/北42，每组 +5 是 CL 行）
     "wall": (24, 25, 26, 27, 28),
     "wall_groups": {"东": 24, "南": 30, "西": 36, "北": 42},
-    # v6：屋面 51-56
+    # v7：屋面 51-56
     "roof": (51, 52, 53, 54, 55),
-    # v6：幕墙 4 组（东60/南66/西72/北78）
+    # v7：幕墙 4 组（东60/南66/西72/北78）
     "curtain": (60, 61, 62, 63, 64),
     "curtain_groups": {"东": 60, "南": 66, "西": 72, "北": 78},
-    # v6：日射 4 组（东87/南93/西99/北105）
+    # v7：日射 4 组（东87/南93/西99/北105）
     "solar": (87, 88, 89, 90, 91),
     "solar_groups": {"东": 87, "南": 93, "西": 99, "北": 105},
-    # v6：内墙 115-117 / 内窗 119 / 内门 120 / 楼板 123-124 / 地面 128-129
+    # v7：内墙 115-117 / 内窗 119 / 内门 120 / 楼板 123-124 / 地面 128-129
     "inner_wall_rows": [115, 116, 117],
     "inner_window_row": 119,
     "inner_door_row": 120,
     "slab_rows": [123, 124],
     "ground_rows": [128, 129],
-    # v6：人员 142-146 / 照明三选一 / 设备 / 食物 201-203
+    # v6/v7：人员 142-146 + 散湿 149；照明三选一 / 设备 / 食物 201-206
     "people": (142, 143, 144, 145, 146),
+    "people_m": 149,        # 3.1 人体散湿 D_s（kg/h，n·φ·q_q/700）
     "light": {1: (153, 154, 155), 2: (159, 160, 161), 3: (165, 166, 167, 168)},
     "equip_qs": {1: (174, 175, 176, 177, 178), 2: (182, 183, 184, 185, 186), 3: (190,)},
     "equip_area_qf": (190, 191),
     "equip_total": 195, "equip_X": 196,
-    "food": (201, 202, 203),
-    # v6：四、新风 214(L)/215(G)/216(h_w)/217(h_n)/218(Δh)/219(全热)
-    #              221(t_w)/222(t_n)/223(Δt)/224(显热)/225(潜热)
-    #              226(d_w)/227(d_n)/228(Δd)/229(湿负荷)
-    "fresh_L": "F214", "fresh_hw": "F216", "fresh_hn": "F217",
-    "fresh": {"L": 214, "G": 215, "hw": 216, "hn": 217, "dh": 218, "Q": 219,
-              "tw": 221, "tn": 222, "dt": 223, "qx": 224, "ql": 225,
-              "dw": 226, "dn": 227, "dd": 228, "W": 229},
-    # v6：2.3 渗透 132(n2)/133(V)/134(G2)/135(G1)/136(G)/137(Q)
+    "food": (201, 202, 203),   # n / 显热 q_s / 潜热 q_q
+    "food_x": 204,             # 食物冷负荷系数 X
+    "food_m": 210,             # 3.5 湿负荷汇总里的食物散湿 D_f（kg/h）
+    "wet": {"people": 209, "food": 210, "fresh": 211, "total": 212},
+    # v7：四、新风 221(L)/222(G)/223(h_w)/224(h_n)/225(Δh)/226(全热)
+    #              228(t_w)/229(t_n)/230(Δt)/231(显热)/232(潜热)
+    #              233(d_w)/234(d_n)/235(Δd)/236(湿负荷)
+    "fresh_L": "F221", "fresh_hw": "F223", "fresh_hn": "F224",
+    "fresh": {"L": 221, "G": 222, "hw": 223, "hn": 224, "dh": 225, "Q": 226,
+              "tw": 228, "tn": 229, "dt": 230, "qx": 231, "ql": 232,
+              "dw": 233, "dn": 234, "dd": 235, "W": 236},
+    # v7：2.3 渗透 132(n2)/133(V)/134(G2)/135(G1)/136(G)/137(Q)
     "infil": {"n2": 132, "V": 133, "G2": 134, "G1": 135, "G": 136, "Q": 137},
-    "area": "M247", "peak": "B247", "index": "J247",
+    "area": "M256", "peak": "B256", "index": "J256",
+    # v7：五、汇总 合计在 253 行，新风湿/总湿在 254/255 行
     # 热负荷
     "w_city": "C7", "w_twn": "C8", "w_rh": "C9", "w_p": "C10", "w_v0": "C11",
     "w_tn_pair": "C12", "w_K_curtain": "C13", "w_K_inner": "C14",
@@ -567,12 +572,18 @@ def enthalpy(t_c: float, d_gkg: float) -> float:
 
 
 def d_from_wb(t_db, t_wb, p_kpa):
-    """由干球 + 湿球算含湿量 g/kg（标准大气压公式，p 以 kPa 计）。"""
+    """由干球 + 湿球算含湿量 g/kg 干空气（ASHRAE 湿球式，p 以 kPa 计）。
+
+    旧式漏了干空气显热项 −1.006·(t_db − t_wb)，北京 33.5/26.4 ℃ 会算成 21.8 g/kg
+    （应约 19.1），新风湿负荷偏大 ~30%。与 fill_book 的 d_from_wb 口径对齐。
+    """
     if t_wb is None:
         return None
-    pws = ps_kpa(t_wb)
-    wsw = d_from_rh(t_wb, 100.0, p_kpa)
-    return (2501.0 - 2.326 * float(t_wb)) * wsw / (2501.0 + 1.86 * float(t_db) - 4.186 * float(t_wb))
+    t_db = float(t_db); t_wb = float(t_wb)
+    ws = d_from_rh(t_wb, 100.0, p_kpa) / 1000.0          # 湿球温度下的饱和含湿量 kg/kg
+    w = ((2501.0 - 2.326 * t_wb) * ws - 1.006 * (t_db - t_wb)) / \
+        (2501.0 + 1.86 * t_db - 4.186 * t_wb)
+    return max(w, 0.0) * 1000.0
 
 
 def ach_by_volume(vol_m3):
@@ -783,23 +794,31 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     slab_total = sum(steady(it) for it in (env.get("slab") or []))
     # 地面：GB50736 7.2.6-1 —— 舒适性空调可不计；工艺性空调有外墙时算距外墙 2 m 带
     ac_type = str(room.get("ac_type") or room.get("acType") or "comfort").lower()
+    is_process = ac_type.startswith("process") or ac_type in ("工艺", "工艺性")
     t_soil = float(t_ground if t_ground is not None else tn) or tn
     ground_total = 0.0
     ground_note = ""
     g_items = env.get("ground") or []
+    g_band_f = float(pick(g_items[0], "F", default=0) or 0) if g_items else 0.0
+    g_t_nei = tn
     if g_items:
-        if ac_type.startswith("process") or ac_type in ("工艺", "工艺性"):
+        if is_process:
             perim = float(pick(env, "perimeter", default=0) or 0)
-            band_f = perim * 2.0 if perim > 0 else float(pick(g_items[0], "F", default=0) or 0)
+            if perim > 0:
+                g_band_f = perim * 2.0
             K = float(pick(g_items[0], "K", default=0) or 0)
-            ground_total = K * band_f * max(0.0, t_soil - tn)
-            ground_note = f"工艺性空调，按距外墙 2 m 带（{band_f:.1f} m²）"
+            ground_total = K * g_band_f * max(0.0, t_soil - tn)
+            g_t_nei = t_soil
+            ground_note = f"工艺性空调，按距外墙 2 m 带（{g_band_f:.1f} m²）"
         else:
             ground_note = "舒适性空调，按 7.2.6-1 不计地面传热"
     series["楼板"] = [slab_total] * HOURS
     series["地面"] = [ground_total] * HOURS
-    rows["ground"] = {"F": float(pick(g_items[0], "F", default=0) or 0) if g_items else 0.0,
+    # 这里必须显式带 process/t_nei：fill_cold 靠它区分「工艺性」与「舒适性不计」，
+    # 之前缺 process 键让 .get("process") 恒为假，工艺性地面被当舒适性清零。
+    rows["ground"] = {"F": g_band_f,
                       "K": float(pick(g_items[0], "K", default=0) or 0) if g_items else 0.0,
+                      "t_nei": g_t_nei, "process": bool(is_process and g_items),
                       "note": ground_note}
 
     # 3.1 人员
@@ -843,12 +862,26 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     equip_s = [qs_equip * eX[i] for i in range(HOURS)]
     series["设备"] = equip_s
 
-    # 3.4 食物
+    # 3.4 食物：显热 q_s 与潜热 q_q 分开算，散湿量 D = n·g/1000（kg/h）
+    #     q_s 默认 9 W/人（20.11），q_q 默认 8.4 W/人（700×12 g/h ÷ 3600，20.12.3）；
+    #     输入只给「单位散热量」per_person 时，q_s = per_person − q_q
     fd = room.get("food") or {}
     fn = float(pick(fd, "n", default=0))
-    fpp = float(pick(fd, "per_person", default=17.4))
+    fpp = pick(fd, "per_person", default=17.4)
+    fqq = pick(fd, "q_q", "latent", "qq_per_person")
+    fqq = float(fqq) if fqq not in (None, "") else 8.4
+    fqs = pick(fd, "q_s", "sensible", "qs_per_person")
+    if fqs in (None, ""):
+        fqs = max(float(fpp or 0) - fqq, 0.0) if fpp not in (None, "") else 9.0
+    fqs = float(fqs)
+    fpg = pick(fd, "per_person_m", "mq_per_person", "g_per_person", "moisture_per_person")
+    if fn > 0 and fpg in (None, ""):
+        warn(f"{room.get('code', '')} 食物只有散热量没有散湿量，按手册 20.12.3 取 12 g/(h·人)"
+             "（室内热源表请在「单位散湿量」列填）")
+    fpm = float(fpg if fpg not in (None, "") else 12.0)
     fX = shift(flat(pick(fd, "X", default="24h"), default=1.0))
-    food_s = [fn * fpp * fX[i] for i in range(HOURS)]
+    food_s = [fn * fqs * fX[i] + fn * fqq * fX[i] for i in range(HOURS)]
+    m_food = fn * fpm / 1000.0
     series["食物"] = food_s
 
     # ---- 四、新风：全热 / 显热 / 潜热 / 湿负荷 ----
@@ -912,6 +945,16 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     series["渗透"] = [i_q] * HOURS
     series["total"] = [sum(series[k][i] for k in series) for i in range(HOURS)]
 
+    # ---- 湿负荷（kg/h）：人体 + 食物 + 新风，与计算书小计表口径一致 ----
+    moisture = {
+        "people_kg_h": round(n * phi * qq / 700.0, 4),
+        "food_kg_h": round(m_food, 4),
+        "fresh_kg_h": round(float(w_fresh), 4),
+        "food_per_person_m": fpm,
+    }
+    moisture["total_kg_h"] = round(
+        moisture["people_kg_h"] + moisture["food_kg_h"] + moisture["fresh_kg_h"], 4)
+
     peak = max(series["total"])
     idx = peak / area if area else 0.0
     return {
@@ -928,6 +971,7 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
             "walls": rows.get("wall_items") or [],
             "curtains": rows.get("curtain_items") or [],
             "solars": rows.get("solar_items") or [],
+            "moisture": moisture,
         },
         "inner_const": inner_total,
         "winter": winter_calc(room, tn, use_hours=use_hours),
@@ -1029,6 +1073,9 @@ def winter_calc(room: dict, tn_summer: float = None, use_hours=None) -> dict:
     twn = float(pick(w, "twn", default=-1.9))
     env = room.get("envelope") or {}
     height = float(pick(w, "height", default=0) or pick(room, "height", default=0) or 0)
+    if height <= 0:
+        warn(f"{room.get('code', '')} 未给净高（room.height / winter.height）："
+             f"冬季房高附加按 0 计、换气体积按 面积×3.3 估算，请在侧车补净高")
     beta_f = float(pick(w, "beta_wind", default=0))
     # 表 5.1-4 第 7 条：间歇附加。手册原文是「仅白天使用 −20%、不经常使用 −30%」；
     # 本插件口径（用户 2026-12-07 定）：连续使用 ≤ 8 h/天 才算间歇，计 −20%；
@@ -1078,7 +1125,9 @@ def winter_calc(room: dict, tn_summer: float = None, use_hours=None) -> dict:
         add_item(it, "地面", "-", twn, pick(it, "alpha", default=1.0))
 
     # 表 5.1-4 第 4 条：两面外墙修正 5%（仅外墙、外门、窗）
-    n_ext_walls = len(env.get("wall") or [])
+    # 按「不同朝向」计，而不是按墙段数：同一朝向拆两段不算两面外墙（否则多算 5%，
+    # 渗透 K 也会从 0.46 误取 0.75）。
+    n_ext_walls = len({str(it.get("orient") or "N").upper() for it in (env.get("wall") or [])})
     beta_lang = 0.05 if n_ext_walls >= 2 and bool(pick(w, "apply_two_walls", default=True)) else 0.0
     # 表 5.1-4 第 5 条：窗墙面积比 > 1 时 10%（仅外窗）
     wall_area = sum(float(pick(x, "F", default=0)) for x in (env.get("wall") or []))
@@ -1154,14 +1203,17 @@ def winter_calc(room: dict, tn_summer: float = None, use_hours=None) -> dict:
     dropped_items = [i for i in items if id(i) not in table_ids and abs(float(i["q_basic"])) >= 0.5]
 
     basic = sum(i["q_basic"] for i in items)
+    # 5.2.6-1 朝向修正单独拎出来：计算书 C57「围护结构耗热量（含朝向修正）」= 基本 + βh，
+    # C58「附加耗热量」只放风力/两面外墙/窗墙比/房高/间歇/外门，两类不能混。
+    beta_h_total = sum(i["q_basic"] * i["betas"]["βh"] for i in items)
     adds = []
-    for key, label in (("βh", "朝向修正"), ("βf", "风力修正"), ("βlang", "两面外墙修正"),
+    for key, label in (("βf", "风力修正"), ("βlang", "两面外墙修正"),
                        ("βm", "窗墙面积比过大修正")):
         q = sum(i["q_basic"] * i["betas"][key] for i in items)
         if abs(q) > 0.5:
             adds.append({"item": label, "rate": sum(i["betas"][key] for i in items) / max(1, len(items)),
                          "base": basic, "q": q})
-    q_after = basic + sum(a["q"] for a in adds)
+    q_after = basic + beta_h_total + sum(a["q"] for a in adds)
     for key, label in (("βig", "房高修正"), ("βan", "间歇修正")):
         r = beta_ig if key == "βig" else beta_an
         if abs(r) > 1e-9:
@@ -1174,7 +1226,7 @@ def winter_calc(room: dict, tn_summer: float = None, use_hours=None) -> dict:
         rate = float(pick(a, "rate", default=0))
         if abs(rate) < 1e-9:
             continue
-        base_now = basic + add_total
+        base_now = basic + beta_h_total + add_total
         adds.append({"item": a.get("item", "附加"), "rate": rate,
                      "base": base_now, "q": base_now * rate})
         add_total += base_now * rate
@@ -1251,10 +1303,13 @@ def winter_calc(room: dict, tn_summer: float = None, use_hours=None) -> dict:
         else:
             rate, label = 0.65 * n_fl, "外门开启（一道门 65%×n）"
         if rate > 0 and f_d > 0:
-            q3 = rate * a_d * k_d * f_d * (tn - twn)
+            _door_basic = a_d * k_d * f_d * (tn - twn)
+            q3 = rate * _door_basic
             q3_total += q3
-            leaks.append({"item": label, "L": round(f_d, 2), "c": round(rho, 3), "q": q3,
-                          "rate": round(rate, 3), "beta_door": round(rate * 100, 1)})
+            # 外门开启属 5.2.6-3 的附加耗热量（计算书 C58），不能混进 C59 冷风渗透。
+            adds.append({"item": label.split("（")[0], "rate": rate,
+                         "base": _door_basic, "q": q3})
+            add_total += q3
             print("  ! {} 冬季：外门开启 {}，附加率 {:.1f}% × K{:.2f}·F{:.2f} → {:.0f} W".format(
                 room.get("code", ""), dtype, rate * 100, k_d, f_d, q3))
     for d in room.get("winter_door") or []:
@@ -1266,8 +1321,8 @@ def winter_calc(room: dict, tn_summer: float = None, use_hours=None) -> dict:
         leaks.append({"item": d.get("item", "外门开启"), "L": vd, "c": round(rho, 3), "q": q3})
     leak_total = sum(l["q"] for l in leaks)
 
-    fixed = basic
-    total = basic + add_total + leak_total
+    fixed = basic + beta_h_total
+    total = fixed + add_total + leak_total
     return {
         "items": items, "table_items": table_items,
         "dropped_items": [i["name"] for i in dropped_items],
@@ -1416,17 +1471,28 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
             ws.cell(row=row, column=6).value = float(pick(it, "t_neighbor", default=26))
             ws.cell(row=row, column=7).value = float(room.get("summer", {}).get("tn", 26))
     tn_s = float(room.get("summer", {}).get("tn", 26))
+    g_row = rows.get("ground") or {}
     for row, key in ((R["slab_rows"], "slab"), (R["ground_rows"], "ground")):
-        for rr, it in zip(row, env.get(key) or []):
+        g_items = env.get(key) or []
+        if key == "ground":
+            g_items = g_items[:1]      # 模板地面两行（128/129），第一行写实际地面
+        for rr, it in zip(row, g_items):
             ws.cell(row=rr, column=3).value = float(pick(it, "alpha", default=0.9))
             ws.cell(row=rr, column=4).value = float(pick(it, "K", default=0))
-            ws.cell(row=rr, column=5).value = float(pick(it, "F", default=0))
-            t_nei = float(pick(it, "t_neighbor", default=26))
-            if key == "ground" and not (rows.get("ground") or {}).get("process"):
-                # 舒适性空调：7.2.6-1 不计地面传热，t邻取室内温度使 CL=0
-                t_nei = tn_s
-                ws.cell(row=rr, column=2).value = "不参与计算（7.2.6-1）"
-            ws.cell(row=rr, column=6).value = t_nei
+            if key == "ground" and g_row.get("process"):
+                # 工艺性空调：按 7.2.6-1 距外墙 2 m 带，F 用带面积、t邻用室外地面温度，
+                # 与侧车 compute_room 的 ground_total 同一口径（否则 Excel 合计对不上）。
+                ws.cell(row=rr, column=5).value = round(float(g_row.get("F") or 0), 2)
+                ws.cell(row=rr, column=6).value = float(g_row.get("t_nei", tn_s))
+                ws.cell(row=rr, column=2).value = "距外墙 2 m 带（7.2.6-1）"
+            else:
+                ws.cell(row=rr, column=5).value = float(pick(it, "F", default=0))
+                t_nei = float(pick(it, "t_neighbor", default=26))
+                if key == "ground":
+                    # 舒适性空调：7.2.6-1 不计地面传热，t邻取室内温度使 CL=0
+                    t_nei = tn_s
+                    ws.cell(row=rr, column=2).value = "不参与计算（7.2.6-1）"
+                ws.cell(row=rr, column=6).value = t_nei
             ws.cell(row=rr, column=7).value = tn_s
     ws[R["K_inner"]].value = float(pick((env.get("inner_wall") or [{}])[0], "K", default=0))
 
@@ -1446,7 +1512,9 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     if scheme == 1:
         rn1, rN, rX = R["light"][1]
         write_hourly(ws, rn1, [float(pick(lt, "n1", default=1.0))] * HOURS)
-        ws.cell(row=rN, column=2).value = float(pick(lt, "N", default=0))
+        # 模板 N 行（154）B..Y 是示例公式 =$M$247*6，必须 24 列都覆盖成实际 N，
+        # 否则参数表显示「面积×6 W」、明细照明与计算书口径也不一致。
+        write_hourly(ws, rN, [float(pick(lt, "N", default=0))] * HOURS)
         write_hourly(ws, rX, X)
     elif scheme == 2:
         rn1, rN, rX = R["light"][2]
@@ -1464,23 +1532,51 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     eq = room.get("equip") or {}
     eX = shift_profile(flat(pick(eq, "X", default="24h"), default=1.0), res.get("offset") or 0)
     q_f = pick(eq, "q_f")
+    kind = str(pick(eq, "kind") or "").lower()
+    N_el = float(pick(eq, "N", default=0))
     if q_f not in (None, 0):
         r_af, r_qf = R["equip_area_qf"]
         ws.cell(row=r_af, column=2).value = area          # 3.3.3 F 空调区面积
         write_hourly(ws, r_qf, [float(q_f)] * HOURS)      # q_f 逐时
+    elif kind == "motor" and N_el:
+        # 3.3.2 电动工艺设备：q_s = n1·n2·n3·N/η（模板 182–186 行自带公式），
+        # 之前一律按 3.3.1 电热块写，电机房间散热量少约 10%。
+        rn1, rn2, rn3, rN, r_eta = R["equip_qs"][2]
+        eta = max(float(pick(eq, "eta", default=0.9)), 1e-6)
+        for r, key in ((rn1, "n1"), (rn2, "n2"), (rn3, "n3")):
+            write_hourly(ws, r, [float(pick(eq, key, default=1.0))] * HOURS)
+        write_hourly(ws, rN, [N_el] * HOURS)
+        write_hourly(ws, r_eta, [eta] * HOURS)
+        warn(f"{room.get('code', '')} 设备按电动工艺设备 20.9-2 计：N={N_el:g} W、η={eta:g}"
+             f" → q_s={N_el / eta:.0f} W")
     else:
         rn1, rn2, rn3, rn4, rN = R["equip_qs"][1]
         for r, key in ((rn1, "n1"), (rn2, "n2"), (rn3, "n3"), (rn4, "n4")):
             write_hourly(ws, r, [float(pick(eq, key, default=1.0))] * HOURS)
-        write_hourly(ws, rN, [float(pick(eq, "N", default=0))] * HOURS)
+        write_hourly(ws, rN, [N_el] * HOURS)
     write_hourly(ws, R["equip_X"], eX)
 
-    # 3.4 食物
+    # 3.4 食物（v7：显热 q_s / 潜热 q_q 分开，冷负荷系数 X 默认 1）
     fd = room.get("food") or {}
-    rf_n, rf_pp, rf_x = R["food"]
-    write_hourly(ws, rf_n, [float(pick(fd, "n", default=0))] * HOURS)
-    write_hourly(ws, rf_pp, [float(pick(fd, "per_person", default=17.4))] * HOURS)
-    write_hourly(ws, rf_x, shift_profile(flat(pick(fd, "X", default="24h"), default=1.0), res.get("offset") or 0))
+    rf_n, rf_qs, rf_qq = R["food"]
+    fn = float(pick(fd, "n", default=0))
+    fpp = pick(fd, "per_person", default=17.4)
+    fqq = pick(fd, "q_q", "latent", "qq_per_person")
+    fqq = float(fqq) if fqq not in (None, "") else 8.4
+    fqs = pick(fd, "q_s", "sensible", "qs_per_person")
+    fqs = float(fqs) if fqs not in (None, "") else (
+        max(float(fpp or 0) - fqq, 0.0) if fpp not in (None, "") else 9.0)
+    write_hourly(ws, rf_n, [fn] * HOURS)
+    write_hourly(ws, rf_qs, [round(fqs, 1)] * HOURS)
+    write_hourly(ws, rf_qq, [round(fqq, 1)] * HOURS)
+    write_hourly(ws, R["food_x"], shift_profile(flat(pick(fd, "X", default="24h"), default=1.0), res.get("offset") or 0))
+    # 食物散湿 D = n·g/1000（kg/h），写在 3.5 湿负荷汇总，不进冷负荷合计
+    rfm = R["food_m"]
+    d_food = float((((res.get("detail") or {}).get("moisture") or {}).get("food_kg_h")) or 0.0)
+    for i in range(HOURS):
+        c = ws.cell(row=rfm, column=3 + i)
+        c.value = round(d_food, 3)
+        c.number_format = "0.00"
 
     # ---- 四、新风：L / h_w / h_n / t_w / t_n / d_w / d_n（其余单元格是模板公式）----
     det = res.get("detail") or {}
@@ -1537,13 +1633,28 @@ def fill_heat(ws, room: dict, res: dict, cfg: dict) -> None:
         ws.cell(row=row, column=9).value = it["alpha"]
         ws.cell(row=row, column=11).value = it["corr"]
 
-    for row, a in zip(R["w_add_rows"], w["adds"]):
-        ws.cell(row=row, column=1).value = f"附加 {a['item']}"
-        ws.cell(row=row, column=3).value = a["rate"]
+    # 附加表：行 30–33 的 A 列编号与 F 列依据保持模板不动，B 列写实际项名，
+    # 只填 C 附加率 / D 基数 / E 附加量；超过 4 项只警告，C58 合计仍是全部项。
+    adds = w["adds"]
+    for row, a in zip(R["w_add_rows"], adds):
+        ws.cell(row=row, column=2).value = a["item"]
+        ws.cell(row=row, column=3).value = round(float(a.get("rate") or 0), 4)
+        ws.cell(row=row, column=4).value = round(float(a.get("base") or 0), 1)
+        ws.cell(row=row, column=5).value = round(float(a["q"]), 1)
+    if len(adds) > len(R["w_add_rows"]):
+        print(f"  ! {room.get('code')} 附加项 {len(adds)} 项超过模板 4 行，"
+              f"未逐项列出：{'、'.join(a['item'] for a in adds[len(R['w_add_rows']):])}"
+              f"（已全部计入 C58 附加耗热量）")
 
-    for row, lk in zip(R["w_leak_rows"], w["leaks"]):
-        ws.cell(row=row, column=1).value = lk["item"]
-        ws.cell(row=row, column=4).value = lk["L"]
+    # 37–52 行是冷风渗透参数表（l1/a1/b/ΔCf…），逐项渗透结果不能写 A 列，
+    # 否则会把参数名覆盖掉；渗透结果统一走 C59 与 C56–C61 汇总。
+    # 汇总 Q（第 52 行 C=Q / D=取值）可以填多窗合并后的合计，参数行留空并注明。
+    if w.get("leaks"):
+        total_leak = sum(float(l["q"]) for l in w["leaks"])
+        if str(ws.cell(row=52, column=3).value or "").strip() == "Q":
+            ws.cell(row=52, column=4).value = round(total_leak, 1)
+        print(f"  ! {room.get('code')} 冷风渗透 {len(w['leaks'])} 项合计 {total_leak:.0f} W → 参数表 D52(Q) 与 C59；"
+              f"l1/a1/b/ΔCf 等逐项参数留空（多窗合并时无法对应单组参数）")
 
     s = R["w_sum"]
     ws[s["basic"]].value = round(w["basic"], 1)
@@ -1588,6 +1699,7 @@ def fill_one(room: dict, cfg: dict) -> dict:
             "g_fresh": res["g_fresh"], "h_w": res["h_w"], "h_n": res["h_n"],
             "inner_const": res["inner_const"],
             "detail": res.get("detail"),
+            "moisture": (res.get("detail") or {}).get("moisture"),
             "cfg": {"city": room.get("city"), "tn_summer": res["meta"]["tn_summer"]},
         },
         "winter": res["winter"],
@@ -1603,11 +1715,11 @@ def fill_one(room: dict, cfg: dict) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="按 v6 模板填《房间负荷计算明细》")
+    ap = argparse.ArgumentParser(description="按 v7 模板填《房间负荷计算明细》")
     ap.add_argument("--room", help="单个房间 JSON")
     ap.add_argument("--rooms", help="多个房间 JSON（数组）")
     ap.add_argument("--out", required=True, help="输出目录")
-    ap.add_argument("--template", help="v6 模板路径（默认用技能自带 assets 的 v6）")
+    ap.add_argument("--template", help="v7 模板路径（默认用技能自带 assets 的 v6）")
     ap.add_argument("--city-db", help="城市气象库.json")
     ap.add_argument("--param-db", help="规范参数库.json")
     ap.add_argument("--project", default="（填工程名）", help="工程名，写进标题")
@@ -1625,9 +1737,9 @@ def main() -> int:
 
     skills = Path(__file__).resolve().parent.parent
     root = skills.parent.parent.parent.parent  # <pkg>/src/ntfhjs/skills/<skill>/tools → <pkg>
-    tpl = Path(args.template) if args.template else skills / "assets" / "房间负荷计算明细_模板v6.xlsx"
+    tpl = Path(args.template) if args.template else skills / "assets" / "房间负荷计算明细_模板v7.xlsx"
     if not tpl.exists():
-        print(f"[错误] 找不到 v6 模板：{tpl}")
+        print(f"[错误] 找不到 v7 模板：{tpl}")
         return 2
 
     data_candidates = [
@@ -1688,6 +1800,8 @@ def main() -> int:
             "summer_wet_bulb": deep(cp, "summer.wet_bulb_C"),
             "summer_daily_mean": deep(cp, "summer.daily_mean_C"),
             "summer_daily_range": deep(cp, "summer.daily_range_C"),
+            # 湿负荷/潜热要用大气压力算含湿量；之前 flat 里没带，一直回落 1004 hPa。
+            "summer_pressure": deep(cp, "summer.pressure_hPa"),
             "winter_air_temp": deep(cp, "winter.ac_temp_C"),
             "winter_rh": deep(cp, "winter.ac_rh_pct"),
             "winter_pressure": deep(cp, "winter.pressure_hPa"),

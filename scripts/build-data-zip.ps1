@@ -1,11 +1,11 @@
-﻿# 把插件依赖（国标 / 模板 / _data）打包成一个发布用 zip。
+# 把插件依赖（国标 / 模板 / _data）打包成一个发布用 zip。
 # 用法：powershell -ExecutionPolicy Bypass -File .\scripts\build-data-zip.ps1
 # 产出：<仓库>\dist\ntfhjs-deps-<版本>.zip（约 280 MB，上传到 GitHub Release，不要提交进仓库）
 [CmdletBinding()]
 param(
     [string]$DataRoot = (Join-Path $env:USERPROFILE '.dsh\ntfhjs'),
     [string]$OutDir = (Join-Path $PSScriptRoot '..\dist'),
-    [string]$Version = '1.5.0',
+    [string]$Version = '1.6.0',
     [string]$ZipName = ''
 )
 
@@ -26,22 +26,22 @@ foreach ($d in $needDirs) {
     if ($n -eq 0) { throw "目录是空的：$p（空目录打进去没用，用户解压后还是缺文件）" }
 }
 
-# 只认最新版模板：热源表 v17、计算书 v2、围护 v6（明细模板随技能走，不进依赖包）
+# 只认最新版模板：围护 v6、热源表 v17、计算书 v3、明细 v7（明细与技能 assets 同源，两处都放）
 $required = @(
     '国标\GB50736',
     '国标\GB50189',
     '模板\围护结构参数录入表_v6',
     '模板\室内热源参数表_v17',
-    '模板\工程计算书_模板_v2',
-    '模板\房间负荷计算明细_模板v6',
+    '模板\工程计算书_模板_v3',
+    '模板\房间负荷计算明细_模板v7',
     '_data\城市气象库.json',
     '_data\规范参数库.json',
     '_data\规范索引.json'
 )
 # 这些旧版不该再出现在依赖包里，发现就提醒（打了会让人不知道用哪份）
 $forbidden = @('模板\室内热源参数表_v15', '模板\室内热源参数表_v16', '模板\工程计算书模板.xlsx',
-               '模板\围护结构参数录入表_v4', '模板\围护结构参数录入表_v5',
-               '模板\房间负荷计算明细_模板_v4', '模板\房间负荷计算明细_模板v5')
+               '模板\房间负荷计算明细_模板_v4', '模板\房间负荷计算明细_模板v5', '模板\房间负荷计算明细_模板v6',
+               '模板\工程计算书_模板_v2')
 $stale = @()
 foreach ($f in $forbidden) {
     if (Get-ChildItem -Path (Join-Path $DataRoot $f) -ErrorAction SilentlyContinue) { $stale += $f }

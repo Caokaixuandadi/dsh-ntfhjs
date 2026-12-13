@@ -146,6 +146,12 @@ def main(argv=None):
     if not args.code:
         sys.exit("需要 --code")
 
+    # 越界编号以前直接 KeyError 崩栈；这里给可用范围
+    rng = WALL_RANGE if args.kind == "wall" else ROOF_RANGE
+    if args.code not in rng:
+        sys.exit("[错误] %s 编号只有 %d–%d，没有 %d"
+                 % ("外墙" if args.kind == "wall" else "屋面", rng.start, rng.stop - 1, args.code))
+
     page = (WALL_PAGES if args.kind == "wall" else ROOF_PAGES)[args.code]
 
     if args.save:

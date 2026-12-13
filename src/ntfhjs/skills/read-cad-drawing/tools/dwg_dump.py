@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -47,7 +48,10 @@ TEXT_TYPES = ["AcDbText", "AcDbMText", "AcDbAttributeDefinition", "AcDbAttribute
 class McpStdio:
     """极简 MCP stdio 客户端：够用就好。"""
 
-    def __init__(self, server: Path, roots: list[Path]):
+    def __init__(self, server: Path, roots: list[Path], timeout: float | None = None):
+        # MCP 通道以前 readline() 无限挂起：CAD 卡住时整条识图流程永远不返回。
+        # 现在由后台线程泵 stdout，取结果带超时（--timeout 同时管两条通道）。
+        self.timeout = float(timeout if timeout else os.environ.get("NTFHJS_MCP_TIMEOUT") or 120)
         args = [str(server)]
         for root in roots:
             args += ["--allowed-root", str(root)]
@@ -62,6 +66,8 @@ class McpStdio:
         )
         self._id = 0
         self._lock = threading.Lock()
+        self._q: "queue.Queue[str | None]" = queue.Queue()
+        threading.Thread(target=self._pump, daemon=True).start()
         self._call("initialize", {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
@@ -77,11 +83,25 @@ class McpStdio:
     def _notify(self, method: str, params: dict) -> None:
         self._send({"jsonrpc": "2.0", "method": method, "params": params})
 
-    def _read_result(self, want_id: int) -> dict:
+    def _pump(self) -> None:
         assert self.proc.stdout
+        try:
+            for line in self.proc.stdout:
+                self._q.put(line)
+        except Exception:
+            pass
+        finally:
+            self._q.put(None)          # 进程退出标记
+
+    def _read_result(self, want_id: int) -> dict:
         while True:
-            line = self.proc.stdout.readline()
-            if not line:
+            try:
+                line = self._q.get(timeout=self.timeout)
+            except queue.Empty:
+                raise RuntimeError(
+                    "dwg-mcp-server 超过 {:g}s 没有返回（CAD/MCP 卡住）；"
+                    "确认 dwg-worker 正常，或用 --via dxf".format(self.timeout))
+            if line is None:
                 raise RuntimeError("dwg-mcp-server exited early")
             line = line.strip()
             if not line:
@@ -172,7 +192,7 @@ def dump_via_mcp(src: Path, args, work: cad_env.AsciiWork) -> list[dict]:
     print("[i] " + str(runtime["message"]), file=sys.stderr)
 
     rows: list[dict] = []
-    client = McpStdio(server, [work.root])
+    client = McpStdio(server, [work.root], timeout=args.timeout)
     try:
         roots = client.tool("dwg.list_roots")
         root_uri = roots["roots"][0]["uri"]

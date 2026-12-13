@@ -2,10 +2,10 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-ntfhjs.svg)](https://www.npmjs.com/package/dsh-ntfhjs)
 
-暖通负荷计算插件。给 DeepSeek Harness 用，装完直接多出 7 个技能（v1.1.0 起自带启动自检）。
+暖通负荷计算插件。给 DeepSeek Harness 用，装完直接多出 8 个技能（v1.1.0 起自带启动自检）。
 
-> **本包是 1.1.1「重建版」**：2026-12-03 磁盘事故后，按 12-02 的体检报告 + 已恢复的文件 + 规范原文重建。
-> 哪些是原样回收、哪些是按规格复刻、哪些行为变了，见同目录 `REBUILD.md`。
+> **本包是 1.1.1「重建版」的延续**：2026-12-03 磁盘事故后按 12-02 的体检报告 + 已恢复的文件 + 规范原文重建，之后逐版迭代到 1.6.0。
+> 每个版本改了什么，见 `docs/DETAIL.md` 的版本小节。
 > `package.json` 里 `"files"` 已含 `src/ntfhjs/skills`（技能与 assets 随包走）。
 
 ## 装完能干什么
@@ -17,10 +17,12 @@
 | `load-calc-envelope` | 冷/热负荷公式分流、逐时系数查表、K 值取法、**节能合规校验** | `check_compliance.py` |
 | `load-std-library` | 查 GB50736 / GB50189 等条文，给书内页与 PDF 页 | `std_grep.py` |
 | `load-book-format` | 工程计算书格式（15 列逐时） | — |
-| `room-load-detail` | 单间房《房间负荷计算明细》填写与复核（v6 模板，24 列逐时） | `fill_room_detail.py`、`verify_detail.py` |
+| `room-load-detail` | 单间房《房间负荷计算明细》填写与复核（v7 模板，24 列逐时） | `fill_room_detail.py`、`verify_detail.py` |
 | `load-input-tables` | 参数录入表什么时候发、哪些格子预填、房间功能自动判定 | `classify_rooms.py` |
+| `cad-batch-edit` | **在 DWG 上批量改图**：换层/改色、删旧编号、写面积、重编号、改线宽 | `cad_batch.py`（`--stats` / `--lisp` / `--verify`） |
 
-七个技能串成九步主流程：读图 → 城市参数 → 房间框选 → 围护染色 → 门窗标注 → 发围护录入表 → 节能合规校验 → 围护负荷 → 发室内热源表 → 室内热源 → 房间明细 → 工程计算书。
+前七个技能串成九步主流程：读图 → 城市参数 → 房间框选 → 围护染色 → 门窗标注 → 发围护录入表 → 节能合规校验 → 围护负荷 → 发室内热源表 → 室内热源 → 房间明细 → 工程计算书；
+`cad-batch-edit` 是横插在「房间框选」之后的那一步：框画完了要交回一张干净、编号统一的 DWG 时用它。
 
 ## 安装
 
@@ -38,7 +40,7 @@
 
 - 同步了哪几个技能、各写了几个文件、删掉了哪些陈旧文件
 - 用的是哪个 Python（**优先选带 `ezdxf` 的那个**，Windows 商店的 0 字节 `python.exe` 会被跳过）
-- 依赖数据 10 项是否齐（国标 3 / 模板 3 / `_data` 3，模板只认最新版）
+- 依赖数据 10 项是否齐（国标 3 / 模板 4 / `_data` 3，模板只认最新版）
 
 技能同步的规矩：
 - 只覆盖**带本插件标记**（`.ntfhjs-installed.json`）的技能，别人同名的技能不动；
@@ -47,7 +49,7 @@
 
 ## 依赖数据（必须单独解压）
 
-技能里的国标、手册、模板不随插件走，另有一个 **ntfhsjv1.4.0.zip**（约 291 MB）。
+技能里的国标、手册、模板不随插件走，另有一个 **ntfhjs-deps-1.5.6.zip**（约 291 MB，数据自 v1.5.6 起没变，1.6.0 沿用）。
 把它解压到：
 
 ```
@@ -57,7 +59,9 @@
 解压后应该是 `%USERPROFILE%\.dsh\ntfhjs\国标\`、`\模板\`、`\_data\` 三个目录。
 没解压时插件能加载、技能能读到，但脚本找不到 PDF 和模板。
 
-注意 `\模板\` 里是 **v4** 版《房间负荷计算明细》模板；`room-load-detail` 用的是随技能走的 **v5**（`<skills>\room-load-detail\assets\`），两者行号差 2 行，别混用。
+注意 `\模板\` 里的《房间负荷计算明细》是 **v7**，**它属于依赖包，必须跟着依赖包一起发**（`DATA_ITEMS` 会检查这一项，缺了依赖数据就只有 9/10）；技能 `room-load-detail\assets\房间负荷计算明细_模板v7.xlsx` 是同一份文件的副本（sha256 一致），两处都留：一处给用户直接打开，一处给脚本默认读。v4/v5/v6 已停用，老电脑上留着会主动提示你删。
+
+《围护结构参数录入表》现行 **v6**（附加 12 项），**必须在第 3 步围护识别做完、三类墙长定稿之后才发给用户**——表里的面积、各朝向幕墙长度、内墙1/内墙2 长度全来自框选 + 染色，早发就是一张空表。v4（附加 8 项）是旧档，别再发，`fill_enclosure.py` 按 v6 列写。
 
 ## Python 与库
 
@@ -65,7 +69,7 @@
 
 | 脚本 | 需要的库 |
 |---|---|
-| `extract-ac-rooms/tools/*.py` | `ezdxf`、`shapely`、`opencv-python` |
+| `extract-ac-rooms/tools/*.py` | `ezdxf`、`shapely`、`opencv-python-headless` |
 | `read-cad-drawing/tools/dwg_dump.py` | `ezdxf` |
 | `read-cad-drawing/tools/ocr_img.py` | `rapidocr_onnxruntime`、`onnxruntime`（缺了脚本会告你 pip 命令，不抛栈） |
 | `room-load-detail/tools/*.py` | `openpyxl` |
@@ -109,8 +113,8 @@ pip install -i https://mirrors.aliyun.com/pypi/simple ^
 - 幕墙按外窗式子算（GB50736 用词是"透明围护结构"），属 B 级换算。
 - 夏季是否计渗透按"空调区维持正压"的惯例处理，属 C 级判断。
 - `check_compliance.py` 两套表都录了：**甲类** GB50189 表 3.3.1-1~-6（按体形系数 + D 值 + 逐立面 WWR 档），**乙类** 第 3.3.2 条 + 表 3.3.2-1/3.3.2-2（单列 K，不按体形系数/D/WWR 分档，SHGC 只分热区不分朝向）。**温和地区乙类规范未给限值**，输入会退出码 2，别硬套甲类表。
-- DXF 输入由 libredwg 解析，中文会变 `O???[A`、图层归 0：读文字一律用 DWG。
-- `load-book-format` 只定格式，不带生成脚本（计算书靠现场用 openpyxl 铺）。
+- 读文字只有 DWG 一条稳路：DWG 先由 `accoreconsole` 转 DXF，再由 `ezdxf` 解析（`--via dxf`）；直接吃别人给的 DXF 时，天正/鸿业导出的图中文字段常被写成代理对象或乱码，读不到就先另存 DWG。
+- `load-book-format` 自带 `tools/fill_book.py`：按 `rooms.json` + 侧车把数灌进工程计算书模板 v3，不再靠现场写脚本。
 
 细节看 `docs/DETAIL.md`。
 
@@ -121,7 +125,7 @@ pip install -i https://mirrors.aliyun.com/pypi/simple ^
 | `FileNotFoundError: ...\.dsh\ntfhjs\规范参数库.json` | 老版本把 `{WORK}` 当数据根，实际在 `ntfhjs\_data\` | 1.1.0 已修；脚本会依次试 `<你给的>\`、`<你给的>\_data\`、`<上一级>\_data\`、`$DSH_HOME\ntfhjs\_data\`，全找不到会打印试过哪些路径 |
 | `--template/--rooms/--city 给了没反应` | 1.0.0 是老脚本，没有 argparse | 1.1.0 全参数解析，`--help` 可见 |
 | 明细只出冷负荷、热负荷空 | 1.0.0 没写热表 | 1.1.0 写热表 20–26 行 + C56–C61，并用 `--tn-winter` 等参数 |
-| 依赖包 `模板\房间负荷计算明细_模板_v4.xlsx` 行号对不上 | 依赖包自 v1.3.2 起不再发 v4；v1.5.0 起技能按 v6 写死 | 用技能自带 `assets\房间负荷计算明细_模板v6.xlsx`；老电脑上留着的 v4/v5 直接删掉 |
+| 依赖包 `模板\房间负荷计算明细_模板_v4.xlsx` 行号对不上 | 依赖包自 v1.3.2 起不再发 v4；v1.5.5 起技能按 v7 写死 | 用技能自带 `assets\房间负荷计算明细_模板v7.xlsx`；老电脑上留着的 v4/v5/v6 直接删掉 |
 | `ERROR: No matching distribution found for ezdxf` | 解释器太新（如 3.15）没有轮子，或没网 | 在插件 config 里 `python` 指到 DSH 自带 3.12 运行时（启动日志里的「来自 bundled-runtime」那个路径）；或 `pip install --no-index --find-links <wheel目录>` |
 | `[错] 找不到 DWG 解析服务` | 1.0.0 把作者机器路径写死 | 1.1.0 自动找 `%LOCALAPPDATA%\DWGMCPServer\current\`、`Program Files`、PATH；也可 `--server` 或环境变量 `NTFHJS_DWG_SERVER` |
 | `spawn EPERM` | DSH 沙箱禁了子进程 | 语法自检会自动跳过（只记一条 warn），不影响同步；要跑脚本请给会话放开子进程权限 |
@@ -147,9 +151,21 @@ Python：D:\Python\Python315\python.exe（3.15.2，来自 PATH）
 
 在会话里说「查一下 ntfhjs 依赖」即可。技能目录里的 Python 库探测用一次 `importlib.util.find_spec`，不执行脚本。
 
+## v1.6.0：新增 `cad-batch-edit`（在 DWG 上批量改图）
+
+房间框选完之后，通常还要交回一张干净的图：框挪到一个图层、旧编号和面积删掉、按统一规则重编号并在框里标面积。
+这一步以前是现场敲 LISP，v1.6.0 把它固化成第 8 个技能。
+
+- 工具 `cad_batch.py` 三种用法：`--stats`（数各层实体）、`--lisp 修改.lsp`（改图另存）、`--verify`（改完自动核对实体数）。
+- 内置 accoreconsole 调用链：图纸复制到 ASCII 临时目录 → `.lsp` 按 **GBK** 写 → 先 `SECURELOAD 0` → `(load)` → `SAVEAS` 2018 → 复制回中文目录。
+- 改完打印 `before / after / delta` 与逐层差值，改了什么一目了然。
+- `FILEDIA / CMDDIA` 由 `cad_env.run_accore` 收尾还原，不会把你的 CAD 配置写坏。
+
+实测：本机 14 274 个实体的天正图，改一次 **1.3 秒**；删 4 个实体后 `delta=-4`，逐层对得上。
+
 ## 从 GitHub 安装（分享给别人时照这段抄）
 
-1. 打开仓库的 **Releases**，下载 `ntfhjs-deps-1.5.0.zip`（数据包，约 291 MB，不要下源码包那个）。
+1. 打开仓库的 **Releases**，下载 `ntfhjs-deps-1.5.6.zip`（数据包，约 291 MB，不要下源码包那个）。
 2. 克隆或下载本仓库，在 DSH 里 **Plugins → Add plugin**，选仓库目录（`package.json` 所在那一层）。
 3. 把数据包里的 `国标\`、`模板\`、`_data\` 三个目录解压到 `%USERPROFILE%\.dsh\ntfhjs\`。
    插件第一次启动会把这个目录和三个子目录建好，里面的 `README.txt` 写着每个目录该放什么。
@@ -158,7 +174,7 @@ Python：D:\Python\Python315\python.exe（3.15.2，来自 PATH）
 数据包固定地址（发布后替换成你的仓库）：
 
 ```
-https://github.com/<你的用户名>/ntfhjs/releases/latest
+https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/latest
 ```
 
 > 国标 PDF 和手册有版权，只在本机解压自用；仓库里不放 PDF，只放技能、脚本和模板。

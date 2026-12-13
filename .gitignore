@@ -1,8 +1,29 @@
+# 依赖与构建产物
 node_modules/
+dist/
+_install/
+.ntfhjs-installed.json
+.pytest_cache/
+
+# Python
 __pycache__/
+**/__pycache__/
 *.pyc
+*.pyo
+
+# 系统垃圾
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# 大文件 / 备份（291 MB 数据包走 GitHub Release，不进仓库）
 *.zip
-_install/
+*.7z
+*.bak
+*.tmp
 .tmp/
+
+# 日志与本地配置
+*.log
+.env
+.env.*

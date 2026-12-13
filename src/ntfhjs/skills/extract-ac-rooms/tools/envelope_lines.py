@@ -35,6 +35,7 @@ envelope_lines.py —— 把空调房间框炸开，按三种围护类型染色
 from __future__ import annotations
 
 import argparse
+import atexit
 import io
 import os
 import shutil
@@ -138,6 +139,7 @@ def main() -> int:
     except OSError as exc:
         raise InputError("建不了输出目录 {}：{}".format(out, exc))
     work = tempfile.mkdtemp(prefix="envln_")
+    atexit.register(shutil.rmtree, work, True)   # 退出即清临时目录
 
     dxf = dwg_to_dxf(src, work)
     try:
