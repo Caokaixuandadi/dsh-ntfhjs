@@ -206,6 +206,30 @@ $py = "{PY}"
 2. 图层颜色不能靠"图层不存在才创建"——已存在时是 7（白）；实体上要带 `62` + `420` 真彩色。
 3. `buffer(450)` 再 `buffer(-450)` **不回到原边界**（整体缩进 450），邻接判定会全错。
 
+## 导出到天正负荷计算（`.ldb` 直写）
+
+算完不必手抄进天正：`tools/ldb_import.py` 直接把房间写进 T20 暖通的负荷计算工程。
+
+```bash
+python tools/ldb_import.py --rooms rooms.json --out 新建工程.ldb
+python tools/ldb_import.py --room "1001,12.5,24,55" --room "1002,33.3,26,45" --out out.ldb
+```
+
+- `rooms.json` 每项至少 `name/area/cold_temp/cold_rh`；可选 `height/heat_temp/heat_rel_wet/length/width`。层高写 `Room Parm\Height`（数值如 `4.80`；写 `取楼层高度` 则跟随楼层设置）。
+- 模板随插件走（`assets/tianzheng_load_template.ldb`，3 间），按房间数自动克隆/删除；写盘后回读校验，不一致直接非零退出。
+- **面积以 `Room Parm\Area` 字符串为准**（不是 Length×Width 推算，也不是工程级参数）；面板“相对湿度”取 `RetWet`。
+- 写的是工程文件，不碰图纸；实测同一份文件可反复打开、再另存。
+- 负荷（Well）可用 `tools/ldb_loads.py` 追加；样本 `assets/tianzheng_load_sample.ldb` 已含 16 类：外墙/屋面/地面/外窗/外门/内墙/楼板/内窗/内门/新风/渗透/人体/照明/设备/食物/化学反应。字段对应见 `tools/WELL_FIELDS.md`，结构化字段表见 `assets/well_schema.json`。
+  ```bash
+  python tools/ldb_loads.py --in a.ldb --out b.ldb --room 1 --wells-json wells.json
+  # wells.json: [{"style":11,"set":{"人数":"190","劳动状态":"轻劳动"}}, ...]
+  ```
+  注意：人体劳动状态必须写界面枚举全称（静坐/极轻劳动/轻劳动/中等劳动/重劳动）；设备总功率单位是 kW（`功率输入方式=总功率(kW)`）；照明是 W；渗透 style=10（换气次数 Parm4、房间容积 Parm3）。
+
+验收口径（必须做，别只看回读）：用天正打开生成的 `.ldb` → 左侧工程结构展开到 `1层` → 逐间点开，核对面积/层高/设计温度/相对湿度与输入一致，展开结果表核对各负荷数值，且工程能正常另存。
+
+当前边界：凸窗、天窗两类 Well 尚未从样本逆向；围护各朝向面积/窗面积需另取数据，样本只提供 K 与构造字段。化学反应字段尚未逐项核对。
+
 ## 附录 H 的 t_wlq / t_wlm：按需读表，不预烘焙
 
 表H.0.1-1~4（北京/西安/上海/广州，PDF p236–252 / 书内 224–240）是扫描图，每城市含
