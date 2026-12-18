@@ -27,7 +27,7 @@
   "t_wlq": [24 个数，可省，省了按 tsh+修正 近似并告警],
   "t_wlm": [24 个数，可省],
   "people": {"n": 34, "phi": 0.93, "qs": 61, "qq": 73, "clq": "24h"},
-  "light":  {"scheme": 1, "n1": 1.0, "n0": 0.8, "N": 1100, "X": "24h"},
+  "light":  {"scheme": 1, "n1": 1.0, "n0": 0.35, "N": 1100, "X": "24h"},
   "equip":  {"q_f": 13, "X": "24h", "n1": 1, "n2": 1, "n3": 1, "n4": 1, "N": 0, "eta": 0.9},
   "food":   {"n": 0, "per_person": 17.4},
   "fresh":  {"L": 1020, "h_w": 88.21, "h_n": 53.17},
@@ -93,7 +93,7 @@ R = {
     "ground_rows": [128, 129],
     # v6/v7：人员 142-146 + 散湿 149；照明三选一 / 设备 / 食物 201-206
     "people": (142, 143, 144, 145, 146),
-    "people_m": 149,        # 3.1 人体散湿 D_s（kg/h，n·φ·q_q/700）
+    "people_m": 149,        # 3.1 人体散湿 D_s（kg/h，n·φ·q_q·3600/2450/1000≈q_q·1.469/1000）
     "light": {1: (153, 154, 155), 2: (159, 160, 161), 3: (165, 166, 167, 168)},
     "equip_qs": {1: (174, 175, 176, 177, 178), 2: (182, 183, 184, 185, 186), 3: (190,)},
     "equip_area_qf": (190, 191),
@@ -137,6 +137,16 @@ def write_hourly(ws, row: int, values) -> None:
         vals += [vals[-1] if vals else 0] * (HOURS - len(vals))
     for i, v in enumerate(vals):
         ws.cell(row=row, column=hourly_col(i)).value = v
+
+
+def resolve_light_n(lt: dict, area: float) -> float:
+    """照明灯具安装功率 N(W)：优先取 N；v18 热源表按功率密度(W/m²)填时按面积折算。"""
+    N_in = pick(lt, "N")
+    if N_in in (None, "", 0):
+        dens = pick(lt, "power_density", "density", "LPD", "lpd", "q_f")
+        if dens not in (None, ""):
+            N_in = float(dens) * float(area or 0)
+    return float(N_in or 0)
 
 
 def flat(v, n: int = HOURS, default=0.0):
@@ -751,14 +761,20 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
         slot["K"] = (slot["K"] * slot["F"] + K * F) / (slot["F"] + F)
         slot["F"] += F
         slot["count"] += 1
-        SC = float(pick(c0, "SC", default=0.4))
+        # 新模板（围护 v7）给 SHGC；GB50736 的 SC 用 SC = SHGC/0.87 换算
+        _shgc = pick(c0, "SHGC")
+        if _shgc not in (None, ""):
+            SC = float(_shgc) / 0.87
+        else:
+            SC = float(pick(c0, "SC", default=0.4))
         Cw = float(pick(c0, "Cw", default=1.0))
         Cn = float(pick(c0, "Cn", default=1.0))
         Cz = Cw * Cn * (SC / 0.99)
         cclc = ht["cclc"].get(ht_key(o)) or ht["cclc"].get("E") or [0.0] * HOURS
         dj = float(ht["djmax"].get(ht_key(o)) or ht["djmax"].get("E") or 0)
         ss = solar_g.setdefault(o, {"orient": o, "Cclc": list(cclc), "Cz": Cz, "Djmax": dj,
-                                    "F": 0.0, "SC": SC, "series": [0.0] * HOURS, "count": 0})
+                                    "F": 0.0, "SC": SC, "SHGC": SC * 0.87,
+                                    "series": [0.0] * HOURS, "count": 0})
         ss["F"] += F
         ss["count"] += 1
         ss["series"] = [ss["series"][h] + cclc[h] * Cz * dj * F for h in range(HOURS)]
@@ -835,35 +851,42 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
     lt = room.get("light") or {}
     scheme = int(pick(lt, "scheme", default=1))
     X = shift(flat(pick(lt, "X", default="24h"), default=1.0))
+    N = resolve_light_n(lt, area)
     if scheme == 2:
-        n1 = float(pick(lt, "n1", default=1.0)); N = float(pick(lt, "N", default=0))
+        n1 = float(pick(lt, "n1", default=1.0))
         light_s = [1.2 * n1 * N * X[i] for i in range(HOURS)]
     elif scheme == 3:
-        n1 = float(pick(lt, "n1", default=1.0)); n0 = float(pick(lt, "n0", default=0.8)); N = float(pick(lt, "N", default=0))
+        # 暗装荧光灯灯罩效率修正系数 n0：手册 20.6 取 0.35（旧默认 0.8 会让照明偏大 2.3 倍）
+        n1 = float(pick(lt, "n1", default=1.0)); n0 = float(pick(lt, "n0", default=0.35))
         light_s = [n1 * n0 * N * X[i] for i in range(HOURS)]
     else:
-        n1 = float(pick(lt, "n1", default=1.0)); N = float(pick(lt, "N", default=0))
+        n1 = float(pick(lt, "n1", default=1.0))
         light_s = [n1 * N * X[i] for i in range(HOURS)]
     series["照明"] = light_s
 
-    # 3.3 设备：q_f·F 或显式 N 的三种算法，再统一乘 X
+    # 3.3 设备：《手册》20.9 的三种做法可以同时存在（电热/电动按 N，办公及电器按 q_f·F），
+    #     不能再写成三选一；三类都要算，合计才完整。
     eq = room.get("equip") or {}
-    q_f = pick(eq, "q_f")
-    if q_f not in (None, 0):
-        qs_equip = float(q_f) * area
-    else:
-        n1 = float(pick(eq, "n1", default=1)); n2 = float(pick(eq, "n2", default=1))
-        n3 = float(pick(eq, "n3", default=1)); n4 = float(pick(eq, "n4", default=1))
-        N = float(pick(eq, "N", default=0)); eta = float(pick(eq, "eta", default=0.9))
-        qs_equip = n1 * n2 * n3 * n4 * N if N else 0.0
-        if N and pick(eq, "kind") == "motor":
-            qs_equip = n1 * n2 * n3 * N / max(eta, 1e-6)
+    q_f = pick(eq, "q_f", "power_density", "density")
+    q_f_val = float(q_f) if q_f not in (None, "") else 0.0
+    N = float(pick(eq, "N", default=0) or 0)
+    kind = str(pick(eq, "kind", default="") or "").lower()
+    en1 = float(pick(eq, "n1", default=1)); en2 = float(pick(eq, "n2", default=1))
+    en3 = float(pick(eq, "n3", default=1)); en4 = float(pick(eq, "n4", default=1))
+    eta = max(float(pick(eq, "eta", default=0.9) or 0.9), 1e-6)
+    equip_electric = en1 * en2 * en3 * en4 * N if kind != "motor" else 0.0
+    equip_motor = en1 * en2 * en3 * N / eta if kind == "motor" else 0.0
+    equip_area = q_f_val * area
+    qs_equip = equip_electric + equip_motor + equip_area
+    if N and q_f_val:
+        warn(f"{room.get('code', '')} 设备同时有 N 与 q_f：按「电动/电热 + 单位面积」叠加，"
+             f"合计 {qs_equip:.0f} W")
     eX = shift(flat(pick(eq, "X", default="24h"), default=1.0))
     equip_s = [qs_equip * eX[i] for i in range(HOURS)]
     series["设备"] = equip_s
 
     # 3.4 食物：显热 q_s 与潜热 q_q 分开算，散湿量 D = n·g/1000（kg/h）
-    #     q_s 默认 9 W/人（20.11），q_q 默认 8.4 W/人（700×12 g/h ÷ 3600，20.12.3）；
+    #     q_s 默认 9 W/人（20.11），q_q 默认 8.4 W/人（12 g/(h·人) × 700 W/(kg/h)）；
     #     输入只给「单位散热量」per_person 时，q_s = per_person − q_q
     fd = room.get("food") or {}
     fn = float(pick(fd, "n", default=0))
@@ -947,7 +970,9 @@ def compute_room(room: dict, cp: dict, ht: dict, param_db: dict, t_ground: float
 
     # ---- 湿负荷（kg/h）：人体 + 食物 + 新风，与计算书小计表口径一致 ----
     moisture = {
-        "people_kg_h": round(n * phi * qq / 700.0, 4),
+        # q_q 为潜热(W/人)；按 Δh≈2450 kJ/kg 换算：kg/h = q_q·3600/2450/1000 ≈ q_q·1.469/1000
+        # （与 fill_book 的 w_person=qq·1.469 g/(h·人) 及项目最终计算书一致）
+        "people_kg_h": round(n * phi * qq * 3600.0 / 2450.0 / 1000.0, 4),
         "food_kg_h": round(m_food, 4),
         "fresh_kg_h": round(float(w_fresh), 4),
         "food_per_person_m": fpm,
@@ -1443,7 +1468,8 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     if curt_first:
         ws[R["K_curtain"]].value = round(curt_first["K"], 4)
     if solar_first:
-        ws[R["SC"]].value = solar_first["SC"]
+        # 模板 B13 标签是 SHGC（v7）；内部 Cz 仍按 GB50736 的 SC/0.99 算
+        ws[R["SC"]].value = round(solar_first.get("SHGC", solar_first["SC"] * 0.87), 4)
         ws[R["Cz"]].value = round(solar_first["Cz"], 4)
     ws[R["src_twlc"]].value = src_info["twc"]
     ws[R["src_cclc"]].value = src_info["cclc"]
@@ -1509,52 +1535,59 @@ def fill_cold(ws, room: dict, res: dict, cfg: dict) -> None:
     lt = room.get("light") or {}
     scheme = int(pick(lt, "scheme", default=1))
     X = shift_profile(flat(pick(lt, "X", default="24h"), default=1.0), res.get("offset") or 0)
+    light_N = resolve_light_n(lt, area)
     if scheme == 1:
         rn1, rN, rX = R["light"][1]
         write_hourly(ws, rn1, [float(pick(lt, "n1", default=1.0))] * HOURS)
         # 模板 N 行（154）B..Y 是示例公式 =$M$247*6，必须 24 列都覆盖成实际 N，
         # 否则参数表显示「面积×6 W」、明细照明与计算书口径也不一致。
-        write_hourly(ws, rN, [float(pick(lt, "N", default=0))] * HOURS)
+        write_hourly(ws, rN, [light_N] * HOURS)
         write_hourly(ws, rX, X)
     elif scheme == 2:
         rn1, rN, rX = R["light"][2]
         write_hourly(ws, rn1, [float(pick(lt, "n1", default=1.0))] * HOURS)
-        write_hourly(ws, rN, [float(pick(lt, "N", default=0))] * HOURS)
+        write_hourly(ws, rN, [light_N] * HOURS)
         write_hourly(ws, rX, X)
     else:
         rn1, rn0, rN, rX = R["light"][3]
         write_hourly(ws, rn1, [float(pick(lt, "n1", default=1.0))] * HOURS)
-        write_hourly(ws, rn0, [float(pick(lt, "n0", default=0.8))] * HOURS)
-        write_hourly(ws, rN, [float(pick(lt, "N", default=0))] * HOURS)
+        write_hourly(ws, rn0, [float(pick(lt, "n0", default=0.35))] * HOURS)
+        write_hourly(ws, rN, [light_N] * HOURS)
         write_hourly(ws, rX, X)
 
-    # 3.3 设备
+    # 3.3 设备：三种做法可以同时存在，三类行都要写；
+    #     电热/电动按 N，办公及电器按 q_f·F，模板 195 行把 179+187+192 相加。
     eq = room.get("equip") or {}
     eX = shift_profile(flat(pick(eq, "X", default="24h"), default=1.0), res.get("offset") or 0)
-    q_f = pick(eq, "q_f")
+    q_f = pick(eq, "q_f", "power_density", "density")
+    q_f_val = float(q_f) if q_f not in (None, "") else 0.0
     kind = str(pick(eq, "kind") or "").lower()
-    N_el = float(pick(eq, "N", default=0))
-    if q_f not in (None, 0):
-        r_af, r_qf = R["equip_area_qf"]
-        ws.cell(row=r_af, column=2).value = area          # 3.3.3 F 空调区面积
-        write_hourly(ws, r_qf, [float(q_f)] * HOURS)      # q_f 逐时
-    elif kind == "motor" and N_el:
-        # 3.3.2 电动工艺设备：q_s = n1·n2·n3·N/η（模板 182–186 行自带公式），
-        # 之前一律按 3.3.1 电热块写，电机房间散热量少约 10%。
-        rn1, rn2, rn3, rN, r_eta = R["equip_qs"][2]
-        eta = max(float(pick(eq, "eta", default=0.9)), 1e-6)
-        for r, key in ((rn1, "n1"), (rn2, "n2"), (rn3, "n3")):
-            write_hourly(ws, r, [float(pick(eq, key, default=1.0))] * HOURS)
-        write_hourly(ws, rN, [N_el] * HOURS)
-        write_hourly(ws, r_eta, [eta] * HOURS)
-        warn(f"{room.get('code', '')} 设备按电动工艺设备 20.9-2 计：N={N_el:g} W、η={eta:g}"
-             f" → q_s={N_el / eta:.0f} W")
-    else:
-        rn1, rn2, rn3, rn4, rN = R["equip_qs"][1]
-        for r, key in ((rn1, "n1"), (rn2, "n2"), (rn3, "n3"), (rn4, "n4")):
-            write_hourly(ws, r, [float(pick(eq, key, default=1.0))] * HOURS)
-        write_hourly(ws, rN, [N_el] * HOURS)
+    N_el = float(pick(eq, "N", default=0) or 0)
+
+    # 3.3.1 电热（电机房 N 写 0，避免重复计）
+    rn1, rn2, rn3, rn4, rN = R["equip_qs"][1]
+    for r, key in ((rn1, "n1"), (rn2, "n2"), (rn3, "n3"), (rn4, "n4")):
+        write_hourly(ws, r, [float(pick(eq, key, default=1.0))] * HOURS)
+    write_hourly(ws, rN, [N_el if kind != "motor" else 0.0] * HOURS)
+
+    # 3.3.2 电动工艺设备：q_s = n1·n2·n3·N/η
+    rn1, rn2, rn3, rN, r_eta = R["equip_qs"][2]
+    eta = max(float(pick(eq, "eta", default=0.9) or 0.9), 1e-6)
+    for r, key in ((rn1, "n1"), (rn2, "n2"), (rn3, "n3")):
+        write_hourly(ws, r, [float(pick(eq, key, default=1.0))] * HOURS)
+    write_hourly(ws, rN, [N_el if kind == "motor" else 0.0] * HOURS)
+    write_hourly(ws, r_eta, [eta] * HOURS)
+
+    # 3.3.3 办公及电器：q_f·F（模板 190 行面积、191 行 q_f）
+    r_af, r_qf = R["equip_area_qf"]
+    ws.cell(row=r_af, column=2).value = area
+    write_hourly(ws, r_qf, [q_f_val] * HOURS)
     write_hourly(ws, R["equip_X"], eX)
+    if kind == "motor" and N_el:
+        warn(f"{room.get('code', '')} 设备按电动工艺设备 20.9-2 计：N={N_el:g} W、η={eta:g}"
+             f" → q_s≈{N_el / eta:.0f} W（另叠加单位面积设备 q_f={q_f_val:g} W/m²）")
+    if N_el and q_f_val:
+        warn(f"{room.get('code', '')} 设备同时有 N 与 q_f，按叠加算法写三类行")
 
     # 3.4 食物（v7：显热 q_s / 潜热 q_q 分开，冷负荷系数 X 默认 1）
     fd = room.get("food") or {}
@@ -1719,7 +1752,7 @@ def main() -> int:
     ap.add_argument("--room", help="单个房间 JSON")
     ap.add_argument("--rooms", help="多个房间 JSON（数组）")
     ap.add_argument("--out", required=True, help="输出目录")
-    ap.add_argument("--template", help="v7 模板路径（默认用技能自带 assets 的 v6）")
+    ap.add_argument("--template", help="v7 模板路径（默认用技能自带 assets/房间负荷计算明细_模板v7.xlsx）")
     ap.add_argument("--city-db", help="城市气象库.json")
     ap.add_argument("--param-db", help="规范参数库.json")
     ap.add_argument("--project", default="（填工程名）", help="工程名，写进标题")

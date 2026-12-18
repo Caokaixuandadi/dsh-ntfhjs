@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PKG_SKILLS = path.join(HERE, 'src', 'ntfhjs', 'skills')
 const MARK = '.ntfhjs-installed.json'
-const VERSION = '1.6.0'
+const VERSION = '1.7.0'
 
 /** 技能清单：目录名必须与包内 src/ntfhjs/skills/<name> 一一对应。 */
 const SKILLS = [
@@ -54,8 +54,8 @@ const DATA_ITEMS = [
   { kind: '国标', key: 'GB50736-2012 民用建筑供暖通风与空气调节设计规范（附条文说明）(1).pdf', label: 'GB50736' },
   { kind: '国标', key: '实用供热空调设计手册_第二版_陆耀庆.pdf', label: '陆耀庆手册' },
   { kind: '国标', key: 'GB50189-2015_公共建筑节能设计标准.pdf', label: 'GB50189' },
-  { kind: '模板', key: '围护结构参数录入表_v6.xlsx', label: '围护结构参数录入表（每房间一行）' },
-  { kind: '模板', key: '室内热源参数表_v17.xlsx', label: '室内热源参数表（最新 v17）' },
+  { kind: '模板', key: '围护结构参数录入表_v7.xlsx', label: '围护结构参数录入表（最新 v7，含幕墙 SHGC 与围护结构详细页）' },
+  { kind: '模板', key: '室内热源参数表_v18.xlsx', label: '室内热源参数表（最新 v18，功率密度 W/m²，含规范密度取值参考页）' },
   { kind: '模板', key: '工程计算书_模板_v3.xlsx', label: '工程计算书模板（最新 v3）' },
   { kind: '模板', key: '房间负荷计算明细_模板v7.xlsx', label: '房间负荷计算明细模板（最新 v7）' },
   { kind: '_data', key: '城市气象库.json', label: '城市气象库.json' },
@@ -71,8 +71,11 @@ const STALE_TEMPLATES = [
   { key: '房间负荷计算明细_模板_v4.xlsx', why: '旧版式，比 v7 少了内围护、渗透/外门、食物显热与潜热拆分' },
   { key: '房间负荷计算明细_模板v5.xlsx', why: '旧版式，没有「邻室（非空调）温度」列，也不含冬季附加/渗透/外门行' },
   { key: '房间负荷计算明细_模板v6.xlsx', why: '旧版式，食物未拆显热/潜热、湿负荷未独立成表；改用随技能走的 v7' },
+  { key: '围护结构参数录入表_v6.xlsx', why: '旧版式，幕墙列还是 SC 且没有「围护结构详细」页；改用围护结构参数录入表_v7.xlsx' },
   { key: '室内热源参数表_v15.xlsx', why: '旧版式，最左边没有 A/B 房间名称与备注列' },
   { key: '室内热源参数表_v16.xlsx', why: '旧版式，缺少 F 列「使用时段备注」（使用时段不是 5–8 小时默认窗口时算不准）' },
+  { key: '室内热源参数表_v17.xlsx', why: '旧版式，照明/设备还是安装功率 N(W)；改用 v18 功率密度（W/m²）' },
+  { key: '室内热源参数表_v18_功率密度.xlsx', why: '文件名已统一为 室内热源参数表_v18.xlsx（内容相同），删掉旧名避免重复' },
   { key: '工程计算书模板.xlsx', why: '旧版式，没有简略表单位/房间参数表/汇总表；改用 工程计算书_模板_v3.xlsx' },
 ]
 
@@ -395,10 +398,12 @@ function dataReadmeText(root) {
     '国标\\   GB50736-2012 …pdf、GB50189-2015 …pdf、陆耀庆《实用供热空调设计手册》…pdf',
     '        常用还有：GB55015-2021、GB55016-2021、GBT50034-2024、GB51251-2017',
     '',
-    '模板\\   围护结构参数录入表_v6.xlsx、室内热源参数表_v17.xlsx、',
+    '模板\\   围护结构参数录入表_v7.xlsx、室内热源参数表_v18.xlsx、',
     '        工程计算书_模板_v3.xlsx、房间负荷计算明细_模板v7.xlsx（只放这四个最新版）',
+    '        围护表 v7：幕墙列改 SHGC（SHGC=0.87×SC），新增「围护结构详细」页；',
+    '        热源表 v18：照明/设备按功率密度（W/m²）填，N(W)=密度×面积；「规范密度取值」参考页为取值参考，不参与输入/公式；',
     '        明细模板 v7 与技能 assets 里那份是同一个文件，两处都留着方便你直接打开；',
-    '        旧版的 热源表_v15/v16、工程计算书模板.xlsx、明细模板 v4/v5/v6 可以直接删掉。',
+    '        旧版的 围护表_v6、热源表_v15/v16/v17、工程计算书模板.xlsx、明细模板 v4/v5/v6 可以直接删掉。',
     '',
     '_data\\  城市气象库.json、规范参数库.json、规范索引.json',
     '',
@@ -829,7 +834,7 @@ export function apply(ctx, config = {}) {
       )
     }
     if (status.data.found.length) logger.info('[ntfhjs] 依赖数据已就位：%s', status.data.found.join('、'))
-    if (status.data.stale.length) logger.info('[ntfhjs] 提示：%s 是旧版式，别拿它算（当前用 v3 计算书 / v7 明细 / v17 热源）', status.data.stale.map((s) => s.key).join('、'))
+    if (status.data.stale.length) logger.info('[ntfhjs] 提示：%s 是旧版式，别拿它算（当前用 v7 围护 / v18 热源 / v3 计算书 / v7 明细）', status.data.stale.map((s) => s.key).join('、'))
     if (python?.ok && status.libs.missing.length) logger.info('[ntfhjs] 缺 Python 库：%s —— %s', status.libs.missing.map((l) => l.module).join('、'), status.libs.pip)
     if (file) logger.info('[ntfhjs] 自检结果 → %s', file)
     return report
