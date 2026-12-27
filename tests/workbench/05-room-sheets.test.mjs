@@ -1,0 +1,1109 @@
+/**
+ * 05 按房间出计算书 —— 服务、状态机、导出与存储安全测试。
+ *
+ * 夹具说明：tests/workbench/fixtures/05 下的 xlsx 与 .verify.json 是由已装真实
+ * 生成器 fill_room_detail.py / verify_detail.py 对 rooms-real.json 两间房真实产出的
+ * 快照；本文件的单元测试用替身工具执行器把快照写入暂存输出目录，避免每个用例都
+ * 启动 Python。真实生成器的端到端链路由 05-room-sheets-real.test.mjs 单独覆盖。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  artifactsDirectory,
+  buildRoomCatalog,
+  createRoomSheetsService,
+  parseRoomFile,
+  readRecord,
+  recordFile,
+  recordShapeProblem,
+  recordsDirectory,
+  resolveRecordPaths,
+  resolveRoomSheetToolchain,
+  roomCodeProblem,
+  sheetsRoot,
+  stagingDirectory,
+  verifyRecordIntegrity,
+} from '../../dist/workbench/esm/core/sheets/index.js'
+import { WorkbenchError } from '../../dist/workbench/esm/contracts/errors.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const FIXTURES = path.join(HERE, 'fixtures', '05')
+const REAL_ROOMS = JSON.parse(await readFile(path.join(FIXTURES, 'rooms-real.json'), 'utf8'))
+const LOBBY = REAL_ROOMS.find((room) => room.code === '1F-01')
+const OFFICE = REAL_ROOMS.find((room) => room.code === '2F-05')
+/** 只在替身链路里使用的第三间房（真实生成器链路不需要它）。 */
+const EXTRA = { ...LOBBY, code: '1F-02', name: '测试小房间', area: 20 }
+const AT = '2026-12-27T00:00:00.000Z'
+const TIMEOUT_MS = 5000
+
+const sha256Hex = (data) => createHash('sha256').update(data).digest('hex')
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function rejectsWith(promise, code, pattern) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(error?.name, 'WorkbenchError', `应抛出 WorkbenchError，实际：${error}`)
+    assert.equal(error?.code, code, `期望错误码 ${code}，实际 ${error?.code}：${error?.message}`)
+    if (pattern instanceof RegExp) assert.match(error.message, pattern)
+    else if (typeof pattern === 'string') {
+      assert.ok(error.message.includes(pattern), `期望消息包含「${pattern}」，实际「${error.message}」`)
+    }
+    return true
+  })
+}
+
+/** 把参数数组（脚本路径 + --flag value …）拆成 flag → value 便于断言。 */
+function flagValues(args) {
+  const values = {}
+  for (let i = 1; i + 1 < args.length; i++) {
+    if (String(args[i]).startsWith('--')) values[args[i]] = args[i + 1]
+  }
+  return values
+}
+
+function summaryFrom(rows, fingerprint) {
+  return {
+    status: 'ready',
+    table: {
+      columns: [{ key: 'peak', label: '夏季峰值', unit: 'W', precision: 1, kind: 'number' }],
+      rows: rows.map((row) => ({ roomId: row.roomId, label: row.label, values: { peak: 1000 } })),
+      totals: null,
+      fingerprint,
+      source: { file: 'E:/工作台测试/04_交付/负荷汇总.xlsx', modifiedAt: AT },
+    },
+  }
+}
+
+/** 在临时 home 下造一套假的技能/数据/Python 文件，让真实工具链解析逻辑走通。 */
+async function createFakeToolchain(home) {
+  const files = [
+    path.join(home, 'skills', 'room-load-detail', 'tools', 'fill_room_detail.py'),
+    path.join(home, 'skills', 'room-load-detail', 'tools', 'verify_detail.py'),
+    path.join(home, 'skills', 'room-load-detail', 'assets', '房间负荷计算明细_模板v7.xlsx'),
+    path.join(home, 'ntfhjs', '_data', '城市气象库.json'),
+    path.join(home, 'ntfhjs', '_data', '规范参数库.json'),
+    path.join(home, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe'),
+  ]
+  for (const file of files) {
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, `fake:${path.basename(file)}`, 'utf8')
+  }
+}
+
+/**
+ * 替身工具执行器：fill 阶段把夹具 xlsx + 侧车复制到 --out 目录（按请求的编号命名）；
+ * verify 阶段写一份 --json 复核报告。行为可通过 world.behavior 按房间编号覆盖。
+ */
+function createFakeRunner(world) {
+  const ok = () => ({ exitCode: 0, stdout: '', stderr: '', timedOut: false, aborted: false })
+  return async (invocation) => {
+    const pick = (flag) => {
+      const index = invocation.args.indexOf(flag)
+      return index >= 0 ? invocation.args[index + 1] : undefined
+    }
+    if (invocation.kind === 'fill') {
+      const rooms = JSON.parse((await readFile(pick('--rooms'), 'utf8')).replace(/^\uFEFF/, ''))
+      const code = rooms[0]?.code
+      world.calls.push({ kind: 'fill', code, invocation })
+      world.fillInputs.push(rooms)
+      const behavior = world.behavior.get(code)?.fill
+      if (behavior === 'fail') return { ...ok(), exitCode: 2, stderr: '模拟生成器错误：房间参数无效' }
+      if (behavior === 'fail-stdout') return { ...ok(), exitCode: 1, stdout: 'Traceback: KeyError summer' }
+      if (behavior === 'timeout') return { ...ok(), exitCode: null, timedOut: true }
+      if (behavior === 'error') return { ...ok(), exitCode: null, error: 'spawn python ENOENT' }
+      if (behavior === 'slow') await sleep(40)
+      if (behavior === 'abortable') {
+        await new Promise((resolve) => {
+          if (invocation.signal.aborted) resolve(undefined)
+          else invocation.signal.addEventListener('abort', () => resolve(undefined), { once: true })
+        })
+        return { ...ok(), exitCode: null, aborted: true }
+      }
+      const outDir = pick('--out')
+      const fixtureCode = code === '2F-05' ? '2F-05' : '1F-01'
+      const xlsxName = `房间负荷计算明细_${code}.xlsx`
+      await copyFile(
+        path.join(FIXTURES, `房间负荷计算明细_${fixtureCode}.xlsx`),
+        path.join(outDir, xlsxName),
+      )
+      await copyFile(
+        path.join(FIXTURES, `房间负荷计算明细_${fixtureCode}.verify.json`),
+        path.join(outDir, `房间负荷计算明细_${code}.verify.json`),
+      )
+      if (behavior === 'extra-output') await writeFile(path.join(outDir, '额外的计算书.xlsx'), 'x')
+      if (behavior === 'no-sidecar') await rm(path.join(outDir, `房间负荷计算明细_${code}.verify.json`), { force: true })
+      return ok()
+    }
+    // 复核阶段：以 --dir 里的 xlsx 文件名推断编号并生成 --json 报告。
+    const dir = pick('--dir')
+    const reportPath = pick('--json')
+    const names = await readdir(dir)
+    const xlsxName = names.find((name) => name.toLowerCase().endsWith('.xlsx') && !name.startsWith('~$')) ?? ''
+    const code = /^房间负荷计算明细_(.+)\.xlsx$/.exec(xlsxName)?.[1] ?? ''
+    world.calls.push({ kind: 'verify', code, invocation })
+    const behavior = world.behavior.get(code)?.verify
+    if (behavior === 'fail-exit') {
+      await writeFile(
+        reportPath,
+        JSON.stringify({
+          total_fails: 1,
+          files: [{ file: xlsxName, code, checks: 43, fails: [{ item: '合计=分项和', detail: '差 3.0' }] }],
+        }),
+        'utf8',
+      )
+      return { ...ok(), exitCode: 1, stderr: '复核发现 1 处不合格' }
+    }
+    if (behavior === 'fail-silent-exit') {
+      // 退出码为 0 但报告里仍写着不合格 → 也必须拒绝。
+      await writeFile(
+        reportPath,
+        JSON.stringify({ total_fails: 1, files: [{ file: xlsxName, code, checks: 43, fails: [] }] }),
+        'utf8',
+      )
+      return ok()
+    }
+    if (behavior === 'wrong-code') {
+      await writeFile(
+        reportPath,
+        JSON.stringify({ total_fails: 0, files: [{ file: xlsxName, code: 'OTHER-99', checks: 43, fails: [] }] }),
+        'utf8',
+      )
+      return ok()
+    }
+    if (behavior === 'missing-report') return ok()
+    await writeFile(
+      reportPath,
+      JSON.stringify({ total_fails: 0, files: [{ file: xlsxName, code, checks: 43, fails: [] }] }),
+      'utf8',
+    )
+    return ok()
+  }
+}
+
+/** 建一个临时工程 + 临时工具链 + 服务实例；t.after 自动清理。 */
+async function makeWorld(t, options = {}) {
+  const {
+    rooms = [LOBBY, OFFICE],
+    summaryRows,
+    fingerprint = 'fp-1',
+    withToolchain = true,
+    overrides = {},
+  } = options
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ntfhjs-05-'))
+  const projectDir = path.join(root, '工程 目录')
+  await mkdir(path.join(projectDir, '03_负荷'), { recursive: true })
+  const roomsFile = path.join(projectDir, '03_负荷', 'rooms.json')
+  await writeFile(roomsFile, JSON.stringify(rooms, null, 2), 'utf8')
+  const home = path.join(root, 'home')
+  if (withToolchain) await createFakeToolchain(home)
+  const project = { id: 'p-05', name: '工作台测试工程', directory: projectDir, createdAt: AT, updatedAt: AT }
+  const world = {
+    root,
+    projectDir,
+    project,
+    home,
+    roomsFile,
+    fingerprint,
+    calls: [],
+    fillInputs: [],
+    registered: [],
+    behavior: new Map(),
+  }
+  world.summary = summaryFrom(summaryRows ?? rooms.map((room) => ({ roomId: room.code, label: room.name })), fingerprint)
+  world.runner = createFakeRunner(world)
+  world.deps = {
+    getProject: async (id) => {
+      if (id !== project.id) throw new WorkbenchError('PROJECT_NOT_FOUND')
+      return project
+    },
+    getSummary: async (id) => {
+      if (id !== project.id) throw new WorkbenchError('PROJECT_NOT_FOUND')
+      return world.summary
+    },
+    registerFile: (entry) => {
+      world.registered.push(entry)
+    },
+    homeDirectory: home,
+    env: {},
+    platform: process.platform,
+    timeoutMs: TIMEOUT_MS,
+    toolRunner: world.runner,
+    ...overrides,
+  }
+  world.service = createRoomSheetsService(world.deps)
+  /** 模拟进程重启：丢弃内存任务表，只留磁盘状态。 */
+  world.restart = (extra = {}) => {
+    world.service.dispose()
+    world.deps = { ...world.deps, ...extra }
+    world.service = createRoomSheetsService(world.deps)
+    return world.service
+  }
+  world.states = (roomIds, fp = world.fingerprint) => world.service.getRoomSheetStates(project.id, roomIds, fp)
+  world.start = (roomIds) =>
+    world.service.startRoomSheets({ projectId: project.id, roomIds, summaryFingerprint: world.fingerprint })
+  world.runJob = async (roomIds) => {
+    const { jobId } = await world.start(roomIds)
+    await world.service.waitForIdle()
+    return world.service.getRoomSheetJob(jobId)
+  }
+  world.setFingerprint = (next) => {
+    world.fingerprint = next
+    world.summary = { ...world.summary, table: { ...world.summary.table, fingerprint: next } }
+  }
+  world.setSummary = (view) => {
+    world.summary = view
+  }
+  world.cleanup = async () => {
+    world.service.dispose()
+    await world.service.waitForIdle().catch(() => undefined)
+    await rm(root, { recursive: true, force: true })
+  }
+  t.after(world.cleanup)
+  return world
+}
+
+/** 把一条记录按路径解析成绝对路径（测试里用）。 */
+const absFromRel = (projectDir, rel) => path.join(projectDir, ...rel.split('/'))
+
+// ───────────────────────────── 纯函数：房间参数解析 / 编号 / 目录发现 ─────────────────────────────
+
+test('解析房间数组：支持数组与 {rooms} 包装、BOM；非房间 JSON 与重复/缺编号被识别', () => {
+  const fromArray = parseRoomFile(JSON.stringify([{ code: 'A-1', name: '甲' }]))
+  assert.equal(fromArray.isRoomFile, true)
+  assert.deepEqual(fromArray.entries.map((entry) => entry.code), ['A-1'])
+  const wrapped = parseRoomFile(`\uFEFF${JSON.stringify({ rooms: [{ code: 'B-2' }] })}`)
+  assert.equal(wrapped.isRoomFile, true)
+  assert.deepEqual(wrapped.entries.map((entry) => entry.code), ['B-2'])
+
+  assert.equal(parseRoomFile('{ not json').isRoomFile, false)
+  assert.equal(parseRoomFile('[1, 2, 3]').isRoomFile, false)
+  assert.equal(parseRoomFile('[{"name":"只是一份配置"}]').isRoomFile, false)
+  assert.equal(parseRoomFile('{"rooms":[]}').isRoomFile, false)
+
+  const duplicate = parseRoomFile(JSON.stringify([{ code: 'X' }, { code: 'X' }]))
+  assert.equal(duplicate.isRoomFile, true)
+  assert.equal(duplicate.entries.length, 0)
+  assert.match(duplicate.problem, /重复编号 X/)
+
+  const missing = parseRoomFile(JSON.stringify([{ code: 'X' }, { name: '没有编号' }]))
+  assert.equal(missing.isRoomFile, true)
+  assert.equal(missing.entries.length, 0)
+  assert.match(missing.problem, /缺少编号/)
+})
+
+test('房间编号校验阻止路径穿越与 Windows 非法文件名', () => {
+  for (const code of ['1F-01', 'A 2', '房间1', 'A.B']) assert.equal(roomCodeProblem(code), undefined, code)
+  for (const code of [
+    '',
+    ' 1F',
+    '1F ',
+    'A/B',
+    'A\\B',
+    'A:B',
+    'A*B',
+    'A?B',
+    'A"B',
+    'A<B',
+    'A|B',
+    'A\u0001B',
+    'NUL',
+    'con',
+    'COM1.txt',
+    '尾点.',
+    'x'.repeat(81),
+  ]) {
+    assert.ok(roomCodeProblem(code), `应拒绝 ${JSON.stringify(code)}`)
+  }
+})
+
+test('房间参数目录发现：跳过隐藏/依赖目录，取最新文件，平手优先 03_负荷，支持显式文件', async (t) => {
+  const touch = async (file, content, mtimeMs) => {
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, typeof content === 'string' ? content : JSON.stringify(content), 'utf8')
+    const time = new Date(mtimeMs)
+    await utimes(file, time, time)
+  }
+  const base = Date.now() - 60_000
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ntfhjs-05-catalog-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  await touch(path.join(dir, '03_负荷', 'rooms-old.json'), [{ code: 'A', area: 1 }, { code: 'B', area: 2 }], base)
+  await touch(path.join(dir, '03_负荷', 'rooms.json'), [{ code: 'A', area: 10 }], base + 10_000)
+  await touch(path.join(dir, '其他', 'extra.json'), [{ code: 'C', area: 3 }], base + 5_000)
+  await touch(path.join(dir, '其他', 'notes.json'), [{ name: '没有编号的配置' }], base + 5_000)
+  await touch(path.join(dir, '其他', 'dup.json'), [{ code: 'D' }, { code: 'D' }], base + 5_000)
+  await touch(path.join(dir, '其他', 'bad.json'), '{ not json', base + 5_000)
+  await touch(path.join(dir, '其他', 'whatever.json.bak'), [{ code: 'Z' }], base + 5_000)
+  await touch(path.join(dir, '其他', 'x.json.verify.json'), [{ code: 'Y' }], base + 5_000)
+  await touch(path.join(dir, 'node_modules', 'pkg', 'rooms.json'), [{ code: 'Z' }], base + 50_000)
+  await touch(path.join(dir, '.hidden', 'rooms.json'), [{ code: 'Z' }], base + 50_000)
+  await touch(path.join(dir, '空', 'empty.json'), '', base + 5_000)
+  await touch(path.join(dir, '深层', '子目录', 'rooms.json'), [{ code: 'E', area: 5 }, { code: 'A', area: 99 }], base + 3_000)
+
+  const catalog = await buildRoomCatalog(dir)
+  assert.deepEqual([...catalog.rooms.keys()].sort(), ['A', 'B', 'C', 'E'])
+  assert.equal(catalog.rooms.get('A').raw.area, 10)
+  assert.equal(catalog.rooms.get('A').fileRelPath, '03_负荷/rooms.json')
+  assert.equal(catalog.rooms.get('B').fileRelPath, '03_负荷/rooms-old.json')
+  assert.equal(catalog.rooms.get('C').fileRelPath, '其他/extra.json')
+  assert.equal(catalog.rooms.get('E').fileRelPath, '深层/子目录/rooms.json')
+  for (const hidden of ['D', 'Z', 'Y']) assert.ok(!catalog.rooms.has(hidden), hidden)
+  assert.ok(catalog.issues.some((issue) => issue.includes('重复编号 D')))
+  assert.ok(catalog.issues.every((issue) => !issue.includes('notes.json')), '普通配置 JSON 不应报为房间文件问题')
+  assert.ok(catalog.roomFiles.includes('03_负荷/rooms.json'))
+  assert.ok(catalog.roomFiles.includes('其他/extra.json'))
+  assert.ok(catalog.scannedFiles >= 6)
+
+  // 同 mtime：优先 `03_负荷` 路径。
+  const tie = await mkdtemp(path.join(os.tmpdir(), 'ntfhjs-05-catalog-tie-'))
+  t.after(() => rm(tie, { recursive: true, force: true }))
+  await touch(path.join(tie, 'other', 'b.json'), [{ code: 'T', from: 'other' }], base)
+  await touch(path.join(tie, '03_负荷', 'a.json'), [{ code: 'T', from: 'load' }], base)
+  const tieCatalog = await buildRoomCatalog(tie)
+  assert.equal(tieCatalog.rooms.get('T').raw.from, 'load')
+
+  // 显式 roomInputFile：只看这一份（必须位于工程内）。
+  const explicit = await buildRoomCatalog(dir, '03_负荷/rooms-old.json')
+  assert.deepEqual([...explicit.rooms.keys()].sort(), ['A', 'B'])
+  assert.equal(explicit.rooms.get('A').raw.area, 1)
+  const escaping = await buildRoomCatalog(dir, '../outside-rooms.json')
+  assert.equal(escaping.rooms.size, 0)
+  assert.ok(escaping.issues.some((issue) => issue.includes('必须位于工程目录内')))
+  const absent = await buildRoomCatalog(dir, '03_负荷/不存在.json')
+  assert.equal(absent.rooms.size, 0)
+  assert.ok(absent.issues.some((issue) => issue.includes('指定的房间参数文件不存在')))
+  const missingDir = await buildRoomCatalog(path.join(dir, '不存在的目录'))
+  assert.equal(missingDir.rooms.size, 0)
+  assert.ok(missingDir.issues.includes('工程目录不存在或不可读。'))
+})
+
+test('记录形状校验与路径约束（纯函数）', () => {
+  const valid = {
+    schema: 'ntfhjs-workbench.room-sheet-record/1',
+    projectId: 'p',
+    roomId: 'r',
+    roomLabel: '房间',
+    roomCode: '1F-01',
+    summaryFingerprint: 'fp',
+    inputRelPath: '03_负荷/rooms.json',
+    inputSha256: 'a'.repeat(64),
+    artifactRelPath: '.ntfhjs-workbench/room-sheets/artifacts/room-x/build/x.xlsx',
+    sidecarRelPath: '.ntfhjs-workbench/room-sheets/artifacts/room-x/build/x.verify.json',
+    artifactBytes: 10,
+    artifactSha256: 'b'.repeat(64),
+    sidecarSha256: 'c'.repeat(64),
+    generator: { tool: 'fill_room_detail.py', sha256: 'd'.repeat(64) },
+    verification: { tool: 'verify_detail.py', passed: true, exitCode: 0, totalFails: 0, checks: 43 },
+    createdAt: AT,
+  }
+  assert.equal(recordShapeProblem(valid), null)
+  assert.ok(recordShapeProblem({ ...valid, schema: 'v2' }))
+  assert.ok(recordShapeProblem({ ...valid, projectId: '' }))
+  assert.ok(recordShapeProblem({ ...valid, artifactSha256: 'short' }))
+  assert.ok(recordShapeProblem({ ...valid, artifactBytes: 0 }))
+  assert.ok(recordShapeProblem({ ...valid, verification: { ...valid.verification, passed: false } }))
+  assert.ok(recordShapeProblem({ ...valid, verification: { ...valid.verification, totalFails: 1 } }))
+  assert.ok(recordShapeProblem({ ...valid, verification: { ...valid.verification, checks: -1 } }))
+  assert.ok(recordShapeProblem({ ...valid, generator: { tool: 'other.py', sha256: 'd'.repeat(64) } }))
+
+  const projectDir = path.join(os.tmpdir(), '示例工程')
+  const resolved = resolveRecordPaths(projectDir, valid)
+  assert.ok(resolved)
+  assert.equal(path.resolve(resolved.artifactAbs), path.resolve(absFromRel(projectDir, valid.artifactRelPath)))
+  assert.equal(resolveRecordPaths(projectDir, { ...valid, artifactRelPath: '03_负荷/rooms.json' }), null)
+  assert.equal(resolveRecordPaths(projectDir, { ...valid, artifactRelPath: '../outside.xlsx' }), null)
+  assert.equal(resolveRecordPaths(projectDir, { ...valid, artifactRelPath: 'E:/other/x.xlsx' }), null)
+  assert.equal(resolveRecordPaths(projectDir, { ...valid, sidecarRelPath: 'staging/x.verify.json' }), null)
+})
+
+// ───────────────────────────── 状态、校验与任务生命周期 ─────────────────────────────
+
+test('状态与参数校验：错误码与文案对齐 mock，未知工程原样上抛，类实例方法可展开', async (t) => {
+  const world = await makeWorld(t)
+  const svc = world.service
+  const p = world.project.id
+
+  assert.deepEqual(Object.keys(svc).sort(), [
+    'dispose',
+    'exportRoomSheets',
+    'getRoomSheetJob',
+    'getRoomSheetStates',
+    'startRoomSheets',
+    'waitForIdle',
+  ])
+  assert.equal(typeof { ...svc }.startRoomSheets, 'function')
+
+  const states = await world.states([OFFICE.code, LOBBY.code, OFFICE.code])
+  assert.deepEqual(states, [
+    { roomId: OFFICE.code, state: 'needs_generation' },
+    { roomId: LOBBY.code, state: 'needs_generation' },
+  ])
+  assert.deepEqual(await world.states([]), [])
+
+  await rejectsWith(svc.getRoomSheetStates(p, LOBBY.code, world.fingerprint), 'INVALID_INPUT', '房间标识列表必须是数组。')
+  await rejectsWith(svc.getRoomSheetStates(p, [LOBBY.code, ''], world.fingerprint), 'INVALID_INPUT', '房间标识列表中包含无效标识。')
+  await rejectsWith(svc.getRoomSheetStates(p, ['不存在的房间'], world.fingerprint), 'INVALID_INPUT', '房间 不存在的房间 不在当前简略表中。')
+  await rejectsWith(svc.getRoomSheetStates(p, [LOBBY.code], 'fp-wrong'), 'SUMMARY_CHANGED')
+  await rejectsWith(svc.getRoomSheetStates(p, [LOBBY.code], 123), 'SUMMARY_CHANGED')
+  await rejectsWith(svc.getRoomSheetStates('p-unknown', [LOBBY.code], world.fingerprint), 'PROJECT_NOT_FOUND')
+
+  world.setSummary({ status: 'missing', reason: '尚未同步简略表' })
+  await rejectsWith(world.states([LOBBY.code]), 'SUMMARY_MISSING', '尚未同步简略表')
+  world.setSummary({ status: 'missing' })
+  await rejectsWith(world.states([LOBBY.code]), 'SUMMARY_MISSING')
+  world.setSummary({ status: 'invalid', reason: '简略表缺少房间名列' })
+  await rejectsWith(world.states([LOBBY.code]), 'SUMMARY_INVALID', '简略表缺少房间名列')
+  world.setSummary(summaryFrom([{ roomId: LOBBY.code, label: LOBBY.name }, { roomId: OFFICE.code, label: OFFICE.name }], world.fingerprint))
+
+  await rejectsWith(svc.startRoomSheets(null), 'INVALID_INPUT', '房间计算书参数格式无效。')
+  await rejectsWith(svc.startRoomSheets({ projectId: p, roomIds: [], summaryFingerprint: world.fingerprint }), 'INVALID_INPUT', '至少选择一个房间才能生成计算书。')
+  await rejectsWith(svc.startRoomSheets({ projectId: p, roomIds: 'x', summaryFingerprint: world.fingerprint }), 'INVALID_INPUT', '房间标识列表必须是数组。')
+  await rejectsWith(svc.startRoomSheets({ projectId: p, roomIds: [LOBBY.code], summaryFingerprint: 'fp-wrong' }), 'SUMMARY_CHANGED')
+  await rejectsWith(svc.startRoomSheets({ projectId: p, roomIds: ['无此房间'], summaryFingerprint: world.fingerprint }), 'INVALID_INPUT', '房间 无此房间 不在当前简略表中。')
+  await rejectsWith(svc.startRoomSheets({ projectId: 'p-unknown', roomIds: [LOBBY.code], summaryFingerprint: world.fingerprint }), 'PROJECT_NOT_FOUND')
+
+  await rejectsWith(svc.getRoomSheetJob(''), 'INVALID_INPUT', '任务标识必须是非空文本。')
+  await rejectsWith(svc.getRoomSheetJob('   '), 'INVALID_INPUT', '任务标识必须是非空文本。')
+  await rejectsWith(svc.getRoomSheetJob(42), 'INVALID_INPUT', '任务标识必须是非空文本。')
+  await rejectsWith(svc.getRoomSheetJob('no-such-job'), 'JOB_NOT_FOUND')
+
+  await rejectsWith(svc.exportRoomSheets(null), 'INVALID_INPUT', '导出参数格式无效。')
+  await rejectsWith(svc.exportRoomSheets({ jobId: '   ', destinationDirectory: 'C:\\out' }), 'INVALID_INPUT', '缺少生成任务标识。')
+  await rejectsWith(svc.exportRoomSheets({ jobId: 'no-such-job', destinationDirectory: 'C:\\out' }), 'JOB_NOT_FOUND')
+
+  assert.equal(world.calls.length, 0, '校验失败不应调用生成器')
+})
+
+test('生成全流程：两间房产出 xlsx+侧车并 current，二次任务复用，导出子集且冲突零写入', async (t) => {
+  const world = await makeWorld(t)
+  const svc = world.service
+  const { jobId } = await world.start([LOBBY.code, OFFICE.code, LOBBY.code])
+  assert.equal(typeof jobId, 'string')
+  assert.ok(jobId.length > 0)
+
+  const running = await svc.getRoomSheetJob(jobId)
+  assert.equal(running.status, 'running')
+  assert.deepEqual(running.items.map((item) => item.roomId), [LOBBY.code, OFFICE.code])
+  assert.equal(running.finishedAt, undefined)
+  // 第一间已被队列取出并开始处理（running），其余仍排队。
+  assert.deepEqual(running.items.map((item) => item.status), ['running', 'queued'])
+  assert.ok(running.items.every((item) => item.filePath === undefined))
+
+  await svc.waitForIdle()
+  const job = await svc.getRoomSheetJob(jobId)
+  assert.equal(job.status, 'completed')
+  assert.equal(job.projectId, world.project.id)
+  assert.equal(job.summaryFingerprint, world.fingerprint)
+  assert.ok(job.startedAt.length > 0)
+  assert.ok(job.finishedAt && job.finishedAt >= job.startedAt)
+  assert.deepEqual(
+    job.items.map((item) => ({ roomId: item.roomId, roomLabel: item.roomLabel, status: item.status })),
+    [
+      { roomId: '1F-01', roomLabel: '大堂', status: 'succeeded' },
+      { roomId: '2F-05', roomLabel: '办公B', status: 'succeeded' },
+    ],
+  )
+  for (const item of job.items) {
+    assert.ok(item.filePath && existsSync(item.filePath))
+    assert.ok(item.filePath.startsWith(artifactsDirectory(world.projectDir) + path.sep))
+    assert.equal(item.message, undefined)
+    assert.equal(path.basename(item.filePath), `房间负荷计算明细_${item.roomId}.xlsx`)
+  }
+
+  // 工程自有状态目录的结构与卫生。
+  const sheetRoot = sheetsRoot(world.projectDir)
+  assert.deepEqual((await readdir(sheetRoot)).sort(), ['artifacts', 'records', 'staging'])
+  assert.deepEqual(await readdir(stagingDirectory(world.projectDir)), [])
+  assert.equal((await readdir(recordsDirectory(world.projectDir))).length, 2)
+
+  // 调用次序：逐间 fill → verify。
+  assert.deepEqual(world.calls.map((call) => `${call.kind}:${call.code}`), [
+    'fill:1F-01',
+    'verify:1F-01',
+    'fill:2F-05',
+    'verify:2F-05',
+  ])
+  for (const call of world.calls) {
+    assert.equal(call.invocation.cwd, world.projectDir)
+    assert.equal(
+      call.invocation.command,
+      path.join(world.home, 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe'),
+    )
+    assert.equal(call.invocation.env.PYTHONIOENCODING, 'utf-8')
+    assert.equal(call.invocation.timeoutMs, TIMEOUT_MS)
+  }
+  const fillStep = world.calls[0].invocation
+  const fillFlags = flagValues(fillStep.args)
+  assert.equal(fillStep.args[0], path.join(world.home, 'skills', 'room-load-detail', 'tools', 'fill_room_detail.py'))
+  assert.equal(fillFlags['--project'], '工作台测试工程')
+  assert.equal(fillFlags['--city-db'], path.join(world.home, 'ntfhjs', '_data', '城市气象库.json'))
+  assert.equal(fillFlags['--param-db'], path.join(world.home, 'ntfhjs', '_data', '规范参数库.json'))
+  assert.equal(
+    fillFlags['--template'],
+    path.join(world.home, 'skills', 'room-load-detail', 'assets', '房间负荷计算明细_模板v7.xlsx'),
+  )
+  assert.ok(path.resolve(fillFlags['--out']).startsWith(stagingDirectory(world.projectDir) + path.sep))
+  assert.deepEqual(world.fillInputs[0], [LOBBY], '传给生成器的只能是这一间房的原始输入')
+  assert.deepEqual(world.fillInputs[1], [OFFICE])
+  const verifyStep = world.calls[1].invocation
+  const verifyFlags = flagValues(verifyStep.args)
+  assert.equal(verifyStep.args[0], path.join(world.home, 'skills', 'room-load-detail', 'tools', 'verify_detail.py'))
+  assert.ok(path.resolve(verifyFlags['--dir']).startsWith(stagingDirectory(world.projectDir) + path.sep))
+  assert.ok(path.resolve(verifyFlags['--json']).startsWith(stagingDirectory(world.projectDir) + path.sep))
+  assert.equal(verifyStep.args.at(-1), '--quiet')
+
+  // 来源记录与落盘内容相符。
+  const stored = await readRecord(world.projectDir, LOBBY.code)
+  assert.equal(stored.status, 'ok')
+  const record = stored.record
+  assert.equal(record.schema, 'ntfhjs-workbench.room-sheet-record/1')
+  assert.equal(record.projectId, 'p-05')
+  assert.equal(record.roomId, LOBBY.code)
+  assert.equal(record.roomLabel, '大堂')
+  assert.equal(record.roomCode, LOBBY.code)
+  assert.equal(record.summaryFingerprint, 'fp-1')
+  assert.equal(record.inputRelPath, '03_负荷/rooms.json')
+  assert.equal(record.generator.tool, 'fill_room_detail.py')
+  assert.equal(record.verification.tool, 'verify_detail.py')
+  assert.equal(record.verification.passed, true)
+  assert.equal(record.verification.exitCode, 0)
+  assert.equal(record.verification.totalFails, 0)
+  assert.equal(record.verification.checks, 43)
+  const artifactAbs = job.items[0].filePath
+  const xlsxBytes = await readFile(artifactAbs)
+  assert.equal(xlsxBytes.length, record.artifactBytes)
+  assert.equal(sha256Hex(xlsxBytes), record.artifactSha256)
+  assert.equal(xlsxBytes.subarray(0, 2).toString('latin1'), 'PK')
+  assert.ok(record.artifactRelPath.startsWith('.ntfhjs-workbench/room-sheets/artifacts/room-'))
+  assert.equal(record.artifactRelPath.split('/').at(-1), '房间负荷计算明细_1F-01.xlsx')
+  const resolvedPaths = resolveRecordPaths(world.projectDir, record)
+  assert.ok(resolvedPaths)
+  assert.equal(path.resolve(resolvedPaths.artifactAbs), path.resolve(artifactAbs))
+  assert.equal((await readFile(resolvedPaths.sidecarAbs)).length > 0, true)
+  assert.equal((await verifyRecordIntegrity(world.projectDir, record)).ok, true)
+
+  // 状态查询：current 带文件路径，不调用生成器。
+  const after = await world.states([OFFICE.code, LOBBY.code])
+  assert.deepEqual(after.map((state) => state.state), ['current', 'current'])
+  assert.equal(after[1].filePath, job.items[0].filePath)
+  assert.equal(after[0].filePath, job.items[1].filePath)
+  assert.equal(world.calls.length, 4, '状态查询不应调用生成器')
+  assert.ok(world.registered.some((entry) => entry.path === job.items[0].filePath))
+
+  // 第二个任务：结果仍是 current，直接复用，不重复生成。
+  const secondJob = await world.runJob([LOBBY.code, OFFICE.code])
+  assert.equal(secondJob.status, 'completed')
+  assert.equal(world.calls.length, 4, '当前结果应直接复用，不重复生成')
+  assert.equal(secondJob.items[0].filePath, job.items[0].filePath)
+  assert.equal(secondJob.items[1].filePath, job.items[1].filePath)
+
+  // 导出到不存在的多级目录（目录名带空格/中文）。
+  const dest = path.join(world.root, '导出 目录', '第一批')
+  const exported = await svc.exportRoomSheets({ jobId, destinationDirectory: dest })
+  assert.equal(exported.jobId, jobId)
+  assert.equal(exported.directory, path.resolve(dest))
+  assert.deepEqual(
+    exported.files.map((file) => ({ roomId: file.roomId, roomLabel: file.roomLabel })),
+    [
+      { roomId: LOBBY.code, roomLabel: '大堂' },
+      { roomId: OFFICE.code, roomLabel: '办公B' },
+    ],
+  )
+  for (const [index, file] of exported.files.entries()) {
+    assert.equal(path.dirname(file.filePath), path.resolve(dest))
+    assert.equal(sha256Hex(await readFile(file.filePath)), sha256Hex(await readFile(job.items[index].filePath)))
+  }
+  assert.deepEqual((await readdir(dest)).sort(), ['房间负荷计算明细_1F-01.xlsx', '房间负荷计算明细_2F-05.xlsx'].sort())
+  const exportedRegistration = world.registered.find((entry) => entry.path === exported.files[0].filePath)
+  assert.ok(exportedRegistration)
+  assert.equal(exportedRegistration.projectId, world.project.id)
+  assert.equal(exportedRegistration.label, '大堂 计算书')
+
+  // 同名冲突：整体拒绝，不覆盖、不新增任何文件。
+  const existingContent = await readFile(exported.files[0].filePath)
+  let conflictError
+  await assert.rejects(svc.exportRoomSheets({ jobId, destinationDirectory: dest }), (error) => {
+    conflictError = error
+    return true
+  })
+  assert.equal(conflictError?.code, 'EXPORT_CONFLICT')
+  assert.deepEqual(conflictError.details, {
+    directory: path.resolve(dest),
+    conflicts: ['房间负荷计算明细_1F-01.xlsx', '房间负荷计算明细_2F-05.xlsx'],
+  })
+  assert.deepEqual(await readFile(exported.files[0].filePath), existingContent)
+  assert.equal((await readdir(dest)).length, 2)
+
+  // 只导出子集（roomIds 可重复）。
+  const destSubset = path.join(world.root, '导出-子集')
+  const subset = await svc.exportRoomSheets({ jobId, roomIds: [OFFICE.code, OFFICE.code], destinationDirectory: destSubset })
+  assert.deepEqual(subset.files.map((file) => file.roomId), [OFFICE.code])
+  assert.deepEqual(await readdir(destSubset), ['房间负荷计算明细_2F-05.xlsx'])
+
+  // 参数错误。
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId, roomIds: ['不存在的房间'], destinationDirectory: path.join(world.root, 'x1') }),
+    'INVALID_INPUT',
+    '房间 不存在的房间 不属于这个生成任务。',
+  )
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId, roomIds: [], destinationDirectory: path.join(world.root, 'x2') }),
+    'SHEET_GENERATION_FAILED',
+    '这个任务没有可导出的成功计算书。',
+  )
+  await rejectsWith(svc.exportRoomSheets({ jobId, destinationDirectory: 'relative-out' }), 'INVALID_INPUT', '导出目录必须是绝对路径。')
+  await rejectsWith(svc.exportRoomSheets({ jobId, destinationDirectory: '   ' }), 'INVALID_INPUT', '导出目录必须是绝对路径。')
+  const occupied = path.join(world.root, '其实是个文件.txt')
+  await writeFile(occupied, 'x', 'utf8')
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId, destinationDirectory: occupied }),
+    'INVALID_INPUT',
+    '导出目录路径已被文件占用，无法作为目录。',
+  )
+  assert.equal(existsSync(path.join(world.root, 'x1')), false)
+  assert.equal(existsSync(path.join(world.root, 'x2')), false)
+
+  // 目标目录已有其中一个同名文件：另一个也不得被写入。
+  const destConflict = path.join(world.root, '导出-已有同名')
+  await mkdir(destConflict, { recursive: true })
+  const preexisting = path.join(destConflict, '房间负荷计算明细_2F-05.xlsx')
+  await writeFile(preexisting, '旧文件不能被覆盖', 'utf8')
+  await rejectsWith(svc.exportRoomSheets({ jobId, destinationDirectory: destConflict }), 'EXPORT_CONFLICT', /2F-05/)
+  assert.equal(await readFile(preexisting, 'utf8'), '旧文件不能被覆盖')
+  assert.equal(existsSync(path.join(destConflict, '房间负荷计算明细_1F-01.xlsx')), false)
+})
+
+test('部分失败隔离：失败项不影响其他房间；重试只补失败房间；全失败任务标 failed', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY, EXTRA, OFFICE] })
+  world.behavior.set(EXTRA.code, { fill: 'fail' })
+
+  const job = await world.runJob([LOBBY.code, EXTRA.code, OFFICE.code])
+  assert.equal(job.status, 'completed_with_errors')
+  assert.deepEqual(job.items.map((item) => item.status), ['succeeded', 'failed', 'succeeded'])
+  const failedItem = job.items[1]
+  assert.equal(failedItem.filePath, undefined)
+  assert.match(failedItem.message, /计算书生成失败（退出码 2）：模拟生成器错误：房间参数无效/)
+  assert.deepEqual(world.calls.map((call) => `${call.kind}:${call.code}`), [
+    'fill:1F-01',
+    'verify:1F-01',
+    'fill:1F-02',
+    'fill:2F-05',
+    'verify:2F-05',
+  ])
+  assert.equal((await readRecord(world.projectDir, EXTRA.code)).status, 'missing')
+  assert.deepEqual(await readdir(stagingDirectory(world.projectDir)), [])
+  assert.equal((await readdir(recordsDirectory(world.projectDir))).length, 2)
+
+  const states = await world.states([LOBBY.code, EXTRA.code, OFFICE.code])
+  assert.deepEqual(states.map((item) => item.state), ['current', 'needs_generation', 'current'])
+  assert.equal(states[1].filePath, undefined)
+
+  // 清除故障后只重试失败的那一间：其余两间不重复调用生成器。
+  world.behavior.delete(EXTRA.code)
+  const fillsBefore = world.calls.filter((call) => call.kind === 'fill').length
+  assert.equal(fillsBefore, 3)
+  const retry = await world.runJob([EXTRA.code])
+  assert.equal(retry.status, 'completed')
+  assert.equal(retry.items[0].status, 'succeeded')
+  assert.ok(existsSync(retry.items[0].filePath))
+  assert.equal(world.calls.filter((call) => call.kind === 'fill').length, 4)
+  const afterRetry = await world.states([LOBBY.code, EXTRA.code, OFFICE.code])
+  assert.deepEqual(afterRetry.map((item) => item.state), ['current', 'current', 'current'])
+
+  // 全部失败：任务状态为 failed（不是 completed_with_errors）。
+  const failing = await makeWorld(t, { rooms: [LOBBY] })
+  failing.behavior.set(LOBBY.code, { fill: 'fail' })
+  const failedJob = await failing.runJob([LOBBY.code])
+  assert.equal(failedJob.status, 'failed')
+  assert.equal(failedJob.items[0].status, 'failed')
+  assert.equal(failedJob.items[0].filePath, undefined)
+  assert.deepEqual(await failing.states([LOBBY.code]), [{ roomId: LOBBY.code, state: 'needs_generation' }])
+})
+
+test('生成器异常形态：超时、无法启动、输出异常、复核失败均逐间失败且不落记录', async (t) => {
+  const cases = [
+    { name: '生成超时', behavior: { fill: 'timeout' }, pattern: /计算书生成超时（5 秒）。/ },
+    { name: '无法启动', behavior: { fill: 'error' }, pattern: /无法启动计算书生成程序：spawn python ENOENT/ },
+    { name: 'stdout 兜底报错', behavior: { fill: 'fail-stdout' }, pattern: /计算书生成失败（退出码 1）：Traceback: KeyError summer/ },
+    { name: '多份 xlsx', behavior: { fill: 'extra-output' }, pattern: /生成器输出异常：应恰好产生一个计算书 xlsx，实际 2 个。/ },
+    { name: '缺校验侧车', behavior: { fill: 'no-sidecar' }, pattern: /生成器未产生计算书校验侧车文件（\.verify\.json）。/ },
+    { name: '复核退出码非零', behavior: { verify: 'fail-exit' }, pattern: /生成的计算书未通过复核（退出码 1）：合计=分项和（差 3\.0）/ },
+    { name: '复核报告计数不一致', behavior: { verify: 'fail-silent-exit' }, pattern: /生成的计算书未通过复核：复核报告存在 1 处不合格/ },
+    { name: '复核编号不一致', behavior: { verify: 'wrong-code' }, pattern: /复核报告的房间编号与生成请求不一致/ },
+    { name: '复核报告缺失', behavior: { verify: 'missing-report' }, pattern: /复核报告缺失或不是有效 JSON/ },
+  ]
+  for (const scenario of cases) {
+    const world = await makeWorld(t, { rooms: [LOBBY] })
+    world.behavior.set(LOBBY.code, scenario.behavior)
+    const job = await world.runJob([LOBBY.code])
+    assert.equal(job.status, 'failed', scenario.name)
+    assert.equal(job.items[0].status, 'failed', scenario.name)
+    assert.equal(job.items[0].filePath, undefined, scenario.name)
+    assert.match(job.items[0].message, scenario.pattern, scenario.name)
+    assert.equal((await readRecord(world.projectDir, LOBBY.code)).status, 'missing', scenario.name)
+    assert.equal(existsSync(artifactsDirectory(world.projectDir)), false, scenario.name)
+    const recordDir = recordsDirectory(world.projectDir)
+    assert.equal(existsSync(recordDir) ? (await readdir(recordDir)).length : 0, 0, scenario.name)
+    assert.deepEqual(await readdir(stagingDirectory(world.projectDir)), [], scenario.name)
+    assert.deepEqual((await world.states([LOBBY.code])).map((state) => state.state), ['needs_generation'], scenario.name)
+  }
+})
+
+test('简略表指纹变化：旧结果 stale、旧任务拒绝导出，重新生成替换旧产物且不影响其他房间，重启后恢复 current', async (t) => {
+  const world = await makeWorld(t)
+  const svc = world.service
+  const job1 = await world.runJob([LOBBY.code, OFFICE.code])
+  assert.equal(job1.status, 'completed')
+  const oldLobby = job1.items[0].filePath
+  const oldOffice = job1.items[1].filePath
+
+  world.setFingerprint('fp-2')
+  const stale = await world.states([LOBBY.code, OFFICE.code])
+  assert.deepEqual(stale.map((state) => state.state), ['stale', 'stale'])
+  for (const [index, state] of stale.entries()) {
+    assert.match(state.reason, /简略表已更新，原计算书需要重新生成。/)
+    assert.equal(state.filePath, job1.items[index].filePath)
+    assert.ok(existsSync(state.filePath))
+  }
+  await rejectsWith(world.states([LOBBY.code], 'fp-1'), 'SUMMARY_CHANGED')
+  await rejectsWith(
+    svc.startRoomSheets({ projectId: world.project.id, roomIds: [LOBBY.code], summaryFingerprint: 'fp-1' }),
+    'SUMMARY_CHANGED',
+  )
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId: job1.jobId, destinationDirectory: path.join(world.root, '不应创建') }),
+    'SUMMARY_CHANGED',
+  )
+  assert.equal(existsSync(path.join(world.root, '不应创建')), false)
+
+  // 只重新生成 LOBBY。
+  const callsBefore = world.calls.length
+  const job2 = await world.runJob([LOBBY.code])
+  assert.equal(job2.status, 'completed')
+  assert.equal(job2.summaryFingerprint, 'fp-2')
+  const newLobby = job2.items[0].filePath
+  assert.notEqual(newLobby, oldLobby)
+  assert.ok(existsSync(newLobby))
+  assert.equal(existsSync(oldLobby), false)
+  assert.ok(existsSync(oldOffice), '未重新生成的其他房间旧产物不应被删除')
+  assert.equal(world.calls.length, callsBefore + 2)
+
+  const states2 = await world.states([LOBBY.code, OFFICE.code])
+  assert.deepEqual(states2.map((state) => state.state), ['current', 'stale'])
+  assert.equal(states2[0].filePath, newLobby)
+  assert.equal(states2[1].filePath, oldOffice)
+
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId: job1.jobId, destinationDirectory: path.join(world.root, '旧任务导出') }),
+    'SUMMARY_CHANGED',
+  )
+  const out = path.join(world.root, '新任务导出')
+  const exported = await svc.exportRoomSheets({ jobId: job2.jobId, destinationDirectory: out })
+  assert.deepEqual(exported.files.map((file) => file.roomId), [LOBBY.code])
+  assert.equal(sha256Hex(await readFile(exported.files[0].filePath)), sha256Hex(await readFile(newLobby)))
+
+  // 模拟重启：新服务实例只靠磁盘记录就能识别 current，旧任务只存在内存 → JOB_NOT_FOUND。
+  world.restart()
+  const afterRestart = await world.states([LOBBY.code])
+  assert.deepEqual(afterRestart, [{ roomId: LOBBY.code, state: 'current', filePath: newLobby }])
+  assert.equal(world.calls.length, callsBefore + 2)
+  await rejectsWith(world.service.getRoomSheetJob(job2.jobId), 'JOB_NOT_FOUND')
+  const restartedOffice = await world.states([OFFICE.code])
+  assert.equal(restartedOffice[0].state, 'stale')
+  assert.match(restartedOffice[0].reason, /简略表已更新/)
+})
+
+test('房间负荷输入变化：键序重排不失效；数值变化变 stale 并阻止旧任务导出；重新生成入新目录', async (t) => {
+  const world = await makeWorld(t)
+  const svc = world.service
+  const job = await world.runJob([LOBBY.code])
+  const oldFile = job.items[0].filePath
+  const oldRecord = (await readRecord(world.projectDir, LOBBY.code)).record
+
+  // 键序/缩进变化 → 规范化散列不变。
+  const reversed = [Object.fromEntries(Object.entries(LOBBY).reverse())]
+  await writeFile(world.roomsFile, JSON.stringify(reversed, null, 4), 'utf8')
+  const afterReorder = await world.states([LOBBY.code])
+  assert.equal(afterReorder[0].state, 'current')
+  assert.equal(afterReorder[0].filePath, oldFile)
+
+  // 数值变化 → stale，旧任务不能再导出。
+  await writeFile(world.roomsFile, JSON.stringify([{ ...LOBBY, area: LOBBY.area + 1 }], null, 2), 'utf8')
+  const stale = await world.states([LOBBY.code])
+  assert.equal(stale[0].state, 'stale')
+  assert.equal(stale[0].reason, '房间负荷输入已更新，原计算书需要重新生成。')
+  assert.equal(stale[0].filePath, oldFile)
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId: job.jobId, destinationDirectory: path.join(world.root, '不应导出') }),
+    'SHEET_GENERATION_FAILED',
+    /不能导出该计算书：房间负荷输入已更新/,
+  )
+  assert.equal(existsSync(path.join(world.root, '不应导出')), false)
+
+  const regenerated = await world.runJob([LOBBY.code])
+  assert.equal(regenerated.status, 'completed')
+  const newFile = regenerated.items[0].filePath
+  assert.notEqual(newFile, oldFile)
+  assert.ok(existsSync(newFile))
+  assert.equal(existsSync(oldFile), false)
+  const newRecord = (await readRecord(world.projectDir, LOBBY.code)).record
+  assert.notEqual(newRecord.inputSha256, oldRecord.inputSha256)
+  assert.equal(newRecord.artifactSha256, oldRecord.artifactSha256, '替身夹具内容相同，只是输入散列不同')
+  assert.deepEqual((await world.states([LOBBY.code]))[0], { roomId: LOBBY.code, state: 'current', filePath: newFile })
+
+  // 参数文件被移走后：原结果 stale。
+  await rm(world.roomsFile, { force: true })
+  const afterRemoval = await world.states([LOBBY.code])
+  assert.equal(afterRemoval[0].state, 'stale')
+  assert.equal(afterRemoval[0].reason, '当前房间负荷输入已不存在，原计算书需要重新生成。')
+})
+
+test('文件完整性：产物/侧车被改或缺失、记录损坏或越界都判定 stale 并拒绝导出', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY] })
+  const svc = world.service
+  const job = await world.runJob([LOBBY.code])
+  const firstFile = job.items[0].filePath
+  const firstRecord = (await readRecord(world.projectDir, LOBBY.code)).record
+
+  // 1) 产物被追加字节 → 大小变化 → stale。
+  const original = await readFile(firstFile)
+  await writeFile(firstFile, Buffer.concat([original, Buffer.from(' ')]))
+  let state = (await world.states([LOBBY.code]))[0]
+  assert.equal(state.state, 'stale')
+  assert.match(state.reason, /原计算书文件大小已变化/)
+  assert.equal(state.filePath, firstFile)
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId: job.jobId, destinationDirectory: path.join(world.root, 'e1') }),
+    'SHEET_GENERATION_FAILED',
+    /不能导出该计算书：原计算书文件大小已变化/,
+  )
+  assert.equal(existsSync(path.join(world.root, 'e1')), false)
+
+  // 重新生成：同指纹同夹具字节，但旧目录仍被替换（不原地覆盖）。
+  const second = await world.runJob([LOBBY.code])
+  assert.equal(second.status, 'completed')
+  const secondFile = second.items[0].filePath
+  assert.notEqual(secondFile, firstFile)
+  assert.ok(existsSync(secondFile))
+  assert.equal(existsSync(firstFile), false)
+
+  // 2) 侧车首字符被替换（长度不变）→ 散列不一致 → stale。
+  const secondRecord = (await readRecord(world.projectDir, LOBBY.code)).record
+  const secondSidecar = absFromRel(world.projectDir, secondRecord.sidecarRelPath)
+  const sidecarText = await readFile(secondSidecar, 'utf8')
+  await writeFile(secondSidecar, (sidecarText[0] === '{' ? '[' : '{') + sidecarText.slice(1), 'utf8')
+  state = (await world.states([LOBBY.code]))[0]
+  assert.equal(state.state, 'stale')
+  assert.match(state.reason, /原计算书校验侧车文件内容已变化/)
+  assert.equal(state.filePath, secondFile)
+
+  // 3) 重新生成后删除侧车；4) 再删产物。
+  const third = await world.runJob([LOBBY.code])
+  assert.equal(third.status, 'completed')
+  const thirdFile = third.items[0].filePath
+  const thirdRecord = (await readRecord(world.projectDir, LOBBY.code)).record
+  const thirdSidecar = absFromRel(world.projectDir, thirdRecord.sidecarRelPath)
+  await rm(thirdSidecar)
+  state = (await world.states([LOBBY.code]))[0]
+  assert.equal(state.state, 'stale')
+  assert.match(state.reason, /原计算书校验侧车文件已不存在/)
+  assert.equal(state.filePath, thirdFile)
+  await rm(thirdFile)
+  state = (await world.states([LOBBY.code]))[0]
+  assert.equal(state.state, 'stale')
+  assert.match(state.reason, /原计算书文件已不存在/)
+  assert.equal(state.filePath, undefined)
+
+  // 5) 重新生成后把记录写坏。
+  const fourth = await world.runJob([LOBBY.code])
+  assert.equal(fourth.status, 'completed')
+  const recordPath = recordFile(world.projectDir, LOBBY.code)
+  const savedRecordText = await readFile(recordPath, 'utf8')
+  await writeFile(recordPath, '{ 这不是 JSON', 'utf8')
+  assert.equal((await readRecord(world.projectDir, LOBBY.code)).status, 'invalid')
+  state = (await world.states([LOBBY.code]))[0]
+  assert.equal(state.state, 'stale')
+  assert.match(state.reason, /原计算书记录已损坏或无效/)
+  assert.equal(state.filePath, undefined)
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId: fourth.jobId, destinationDirectory: path.join(world.root, 'e4') }),
+    'SHEET_GENERATION_FAILED',
+    /不能导出该计算书：原计算书记录已损坏或无效/,
+  )
+  assert.equal(existsSync(path.join(world.root, 'e4')), false)
+
+  // 形状不对的记录同样是 invalid。
+  await writeFile(recordPath, JSON.stringify({ schema: 'x' }), 'utf8')
+  assert.equal((await readRecord(world.projectDir, LOBBY.code)).status, 'invalid')
+
+  // 6) 记录形状合法但指向工程内非产物位置（被篡改）→ 拒绝。
+  const forged = JSON.parse(savedRecordText)
+  forged.artifactRelPath = '03_负荷/rooms.json'
+  assert.equal(recordShapeProblem(forged), null)
+  assert.equal(resolveRecordPaths(world.projectDir, forged), null)
+  await writeFile(recordPath, JSON.stringify(forged), 'utf8')
+  state = (await world.states([LOBBY.code]))[0]
+  assert.equal(state.state, 'stale')
+  assert.match(state.reason, /不在工作台产物目录内/)
+  assert.equal(state.filePath, undefined)
+  await rejectsWith(
+    svc.exportRoomSheets({ jobId: fourth.jobId, destinationDirectory: path.join(world.root, 'e6') }),
+    'SHEET_GENERATION_FAILED',
+    /不能导出该计算书：原计算书记录的文件位置不在工作台产物目录内/,
+  )
+  assert.equal(existsSync(path.join(world.root, 'e6')), false)
+})
+
+test('可用性：缺生成器/缺房间输入/非法编号 → unavailable；启动任务按项失败；映射与显式输入钩子', async (t) => {
+  // A) 没有工具链（临时 home 为空）。
+  const noTools = await makeWorld(t, { rooms: [LOBBY], withToolchain: false })
+  const statesA = await noTools.states([LOBBY.code])
+  assert.equal(statesA[0].state, 'unavailable')
+  assert.match(statesA[0].reason, /^没有可用的计算书生成器：/)
+  assert.match(statesA[0].reason, /缺少房间计算书生成脚本/)
+  assert.ok(!('filePath' in statesA[0]))
+  const jobA = await noTools.runJob([LOBBY.code])
+  assert.equal(jobA.status, 'failed')
+  assert.equal(jobA.items[0].status, 'failed')
+  assert.match(jobA.items[0].message, /^没有可用的计算书生成器：/)
+  assert.equal(noTools.calls.length, 0)
+  assert.equal(existsSync(stagingDirectory(noTools.projectDir)), false)
+  assert.equal(existsSync(artifactsDirectory(noTools.projectDir)), false)
+
+  // B) 简略表里有这间房，但工程里找不到对应编号的参数 JSON。
+  const missing = await makeWorld(t, {
+    rooms: [LOBBY],
+    summaryRows: [
+      { roomId: LOBBY.code, label: LOBBY.name },
+      { roomId: OFFICE.code, label: OFFICE.name },
+    ],
+  })
+  const statesB = await missing.states([LOBBY.code, OFFICE.code])
+  assert.equal(statesB[0].state, 'needs_generation')
+  assert.equal(statesB[1].state, 'unavailable')
+  assert.match(statesB[1].reason, /在工程目录内未找到编号为 2F-05 的房间负荷参数 JSON/)
+  const jobB = await missing.runJob([OFFICE.code])
+  assert.equal(jobB.status, 'failed')
+  assert.match(jobB.items[0].message, /未找到编号为 2F-05/)
+  assert.equal(missing.calls.length, 0)
+
+  // C) 非法房间编号（来自房间参数）→ 不可用，不会写出越界路径。
+  const badRoom = { ...LOBBY, code: '坏/编号', name: '坏房' }
+  const bad = await makeWorld(t, { rooms: [badRoom], summaryRows: [{ roomId: '坏/编号', label: '坏房' }] })
+  const statesC = await bad.states(['坏/编号'])
+  assert.equal(statesC[0].state, 'unavailable')
+  assert.match(statesC[0].reason, /房间编号包含文件名不允许的字符，无法生成计算书文件。/)
+  const jobC = await bad.runJob(['坏/编号'])
+  assert.equal(jobC.status, 'failed')
+  assert.match(jobC.items[0].message, /房间编号包含文件名不允许的字符/)
+  assert.equal(existsSync(path.join(bad.projectDir, '坏')), false)
+  assert.equal(bad.calls.length, 0)
+
+  // D) resolveRoomCode 钩子：简略表 roomId 与房间参数编号不同。
+  const mapped = await makeWorld(t, { rooms: [LOBBY], summaryRows: [{ roomId: 'room-uuid-7', label: '大堂' }] })
+  let statesD = await mapped.states(['room-uuid-7'])
+  assert.equal(statesD[0].state, 'unavailable')
+  assert.match(statesD[0].reason, /在工程目录内未找到编号为 room-uuid-7 的房间负荷参数 JSON/)
+  mapped.restart({ resolveRoomCode: ({ roomId }) => (roomId === 'room-uuid-7' ? '1F-01' : undefined) })
+  statesD = await mapped.states(['room-uuid-7'])
+  assert.equal(statesD[0].state, 'needs_generation')
+  const jobD = await mapped.runJob(['room-uuid-7'])
+  assert.equal(jobD.status, 'completed')
+  assert.equal(jobD.items[0].roomId, 'room-uuid-7')
+  assert.equal(jobD.items[0].roomLabel, '大堂')
+  assert.equal(path.basename(jobD.items[0].filePath), '房间负荷计算明细_1F-01.xlsx')
+  const recordD = (await readRecord(mapped.projectDir, 'room-uuid-7')).record
+  assert.equal(recordD.roomId, 'room-uuid-7')
+  assert.equal(recordD.roomCode, '1F-01')
+  assert.equal(sha256Hex(await readFile(jobD.items[0].filePath)), recordD.artifactSha256)
+  assert.equal((await mapped.states(['room-uuid-7']))[0].state, 'current')
+
+  // 映射抛错：已有旧结果时按“无法确定编号”判 stale 并说明原因。
+  mapped.restart({
+    resolveRoomCode: () => {
+      throw new Error('映射失败')
+    },
+  })
+  const mappedError = await mapped.states(['room-uuid-7'])
+  assert.equal(mappedError[0].state, 'stale')
+  assert.match(mappedError[0].reason, /无法确定当前房间参数编号（映射失败）/)
+
+  // E) roomInputFile 显式指定另一份参数文件（仍须在工程内）。
+  const explicit = await makeWorld(t, {
+    rooms: [LOBBY],
+    summaryRows: [
+      { roomId: LOBBY.code, label: LOBBY.name },
+      { roomId: OFFICE.code, label: OFFICE.name },
+    ],
+    overrides: { roomInputFile: '其他参数/rooms-alt.json' },
+  })
+  let statesE = await explicit.states([LOBBY.code, OFFICE.code])
+  assert.equal(statesE[0].state, 'unavailable')
+  assert.equal(statesE[1].state, 'unavailable')
+  assert.match(statesE[0].reason, /指定的房间参数文件不存在/)
+  await mkdir(path.join(explicit.projectDir, '其他参数'), { recursive: true })
+  await writeFile(path.join(explicit.projectDir, '其他参数', 'rooms-alt.json'), JSON.stringify([OFFICE]), 'utf8')
+  statesE = await explicit.states([LOBBY.code, OFFICE.code])
+  assert.equal(statesE[0].state, 'unavailable', '默认 rooms.json 应被显式指定覆盖')
+  assert.equal(statesE[1].state, 'needs_generation')
+  const jobE = await explicit.runJob([OFFICE.code])
+  assert.equal(jobE.status, 'completed')
+  const recordE = (await readRecord(explicit.projectDir, OFFICE.code)).record
+  assert.equal(recordE.inputRelPath, '其他参数/rooms-alt.json')
+
+  // F) 工具链解析的纯函数路径：缺工具链时给出可读 problems。
+  const resolution = await resolveRoomSheetToolchain({ homeDirectory: path.join(explicit.root, '不存在的home'), env: {} })
+  assert.equal(resolution.ok, false)
+  assert.ok(resolution.problems.length >= 5)
+  assert.ok(resolution.problems.some((problem) => problem.includes('缺少城市气象库')))
+})
+
+test('队列串行与中止：同房间并发任务只生成一次；dispose 中止在跑任务、其余标记失败并拒绝新任务', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY, OFFICE] })
+  world.behavior.set(LOBBY.code, { fill: 'slow' })
+  const first = await world.start([LOBBY.code, OFFICE.code])
+  const second = await world.start([LOBBY.code, OFFICE.code])
+  await world.service.waitForIdle()
+  const job1 = await world.service.getRoomSheetJob(first.jobId)
+  const job2 = await world.service.getRoomSheetJob(second.jobId)
+  assert.equal(job1.status, 'completed')
+  assert.equal(job2.status, 'completed')
+  assert.deepEqual(job2.items.map((item) => item.filePath), job1.items.map((item) => item.filePath))
+  assert.deepEqual(
+    world.calls.map((call) => `${call.kind}:${call.code}`),
+    ['fill:1F-01', 'verify:1F-01', 'fill:2F-05', 'verify:2F-05'],
+    '第二个任务应复用第一个任务刚落定的结果，不再调用生成器',
+  )
+
+  const w2 = await makeWorld(t, { rooms: [LOBBY, OFFICE] })
+  w2.behavior.set(LOBBY.code, { fill: 'abortable' })
+  const started = await w2.start([LOBBY.code, OFFICE.code])
+  const deadline = Date.now() + 3000
+  while (w2.calls.length === 0 && Date.now() < deadline) await sleep(10)
+  assert.equal(w2.calls.length, 1)
+  assert.equal(w2.calls[0].kind, 'fill')
+  assert.equal(w2.calls[0].code, LOBBY.code)
+
+  w2.service.dispose()
+  await w2.service.waitForIdle()
+  const abortedJob = await w2.service.getRoomSheetJob(started.jobId)
+  assert.equal(abortedJob.status, 'failed')
+  assert.deepEqual(abortedJob.items.map((item) => item.status), ['failed', 'failed'])
+  for (const item of abortedJob.items) {
+    assert.equal(item.message, '计算书生成已中止。')
+    assert.equal(item.filePath, undefined)
+  }
+  assert.equal(w2.calls.length, 1, '中止后不应继续启动后续房间的生成')
+  assert.equal(existsSync(artifactsDirectory(w2.projectDir)), false)
+  assert.deepEqual(await readdir(stagingDirectory(w2.projectDir)), [])
+  await rejectsWith(
+    w2.service.startRoomSheets({ projectId: w2.project.id, roomIds: [LOBBY.code], summaryFingerprint: w2.fingerprint }),
+    'SHEET_GENERATION_FAILED',
+    '计算书服务已停止，无法开始新的生成。',
+  )
+})
