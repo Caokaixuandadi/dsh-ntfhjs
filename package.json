@@ -27,6 +27,10 @@
       "types": "./dist/workbench/esm/mock/index.d.ts",
       "default": "./dist/workbench/esm/mock/index.js"
     },
+    "./workbench/ui/workflow": {
+      "types": "./dist/workbench/esm/ui/workflow/index.d.ts",
+      "default": "./dist/workbench/esm/ui/workflow/index.js"
+    },
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
@@ -66,7 +70,11 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.0",
+    "jsdom": "^27.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.0"
   },
   "keywords": [
