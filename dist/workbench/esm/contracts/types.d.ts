@@ -202,3 +202,100 @@ export interface OpenFileResult {
     opened: true;
     path: string;
 }
+/** 参数录入：仅支持两张正式输入模板的第一张工作表。 */
+export type ParameterWorkbookKind = 'enclosure' | 'heat';
+export type ParameterControl = 'text' | 'number' | 'select';
+export type ParameterFormState = 'waiting_source' | 'ready_to_import' | 'ready' | 'draft' | 'published' | 'external_changed' | 'missing_source' | 'conflict' | 'invalid_template';
+export interface ParameterField {
+    key: string;
+    /** Excel 列字母；只用于说明/测试，浏览器不得用其提交任意坐标。 */
+    column: string;
+    label: string;
+    group: string;
+    unit?: string;
+    control: ParameterControl;
+    /** 公式或派生结果只读；仍显示字段、单位与来源说明，不暴露旧缓存为当前值。 */
+    readonly?: boolean;
+    required?: boolean;
+    hint?: string;
+    options?: string[];
+}
+export interface ParameterChange {
+    roomId: string;
+    fieldKey: string;
+    value: JsonValue | null;
+}
+export interface ParameterIssue {
+    roomId: string | null;
+    roomLabel: string;
+    fieldKey: string | null;
+    severity: 'error' | 'warning';
+    code: string;
+    message: string;
+}
+export interface ParameterReference {
+    label: string;
+    value: string;
+}
+export interface ParameterSuggestion {
+    fieldKey: string;
+    label: string;
+    value: string | number;
+    reason: string;
+    /** 建议永远不等于用户确认，界面必须保留这一语义。 */
+    requiresConfirmation: true;
+}
+export interface ParameterRow {
+    id: string;
+    rowNumber: number;
+    roomLabel: string;
+    active: boolean;
+    values: Record<string, JsonValue | null>;
+    /** 本行只读字段（热源表 G 列在客房/病房时按模板说明例外放行）。 */
+    readonlyFields: string[];
+    options: Record<string, string[]>;
+    references: ParameterReference[];
+    suggestions: ParameterSuggestion[];
+    issues: ParameterIssue[];
+}
+export interface ParameterFormSummary {
+    kind: ParameterWorkbookKind;
+    title: string;
+    version: string;
+    workbookFileName: string;
+    handoffPath: string;
+    state: ParameterFormState;
+    stateLabel: string;
+    message: string;
+    canImport: boolean;
+    canEdit: boolean;
+    canPublish: boolean;
+    isDirty: boolean;
+    sourceChanged: boolean;
+    conflict: boolean;
+    draftRevision: number;
+    updatedAt: string | null;
+    publishedAt: string | null;
+    errors: number;
+    warnings: number;
+    /** 固定机制：发布后主表公式缓存清空并 fullCalcOnLoad=1；不把旧缓存作为新结果。 */
+    requiresExcelRecalculation: boolean;
+}
+export interface ParameterFormsView {
+    projectId: string;
+    items: ParameterFormSummary[];
+    notice: string;
+}
+export interface ParameterFormDetail extends ParameterFormSummary {
+    fields: ParameterField[];
+    rows: ParameterRow[];
+    issues: ParameterIssue[];
+    importSource: string | null;
+}
+export interface SaveParameterDraftInput {
+    revision: number;
+    changes: ParameterChange[];
+}
+export interface PublishParameterFormInput {
+    revision: number;
+}

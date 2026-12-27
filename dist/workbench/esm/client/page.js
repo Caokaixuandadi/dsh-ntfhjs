@@ -5,6 +5,7 @@ import { getDefaultDirectoryPicker, subscribeDefaultDirectoryPicker } from './di
 import { ProjectLibrary } from '../ui/project-library/index.js';
 import { WorkflowGuide } from '../ui/workflow/index.js';
 import { ResultsPanel } from '../ui/results/index.js';
+import { ParameterWorkbench } from '../ui/parameters/index.js';
 const defaultApi = createWorkbenchClient();
 const labelPrimary = 'var(--dsw-alias-label-primary, CanvasText)';
 const labelSecondary = 'var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))';
@@ -90,6 +91,6 @@ export function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
                                             color: labelSecondary,
                                             maxWidth: '100%',
                                             overflowWrap: 'anywhere',
-                                        }, children: selectedProjectId })] })] }), _jsx(WorkflowGuide, { api: api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`), _jsx(ResultsPanel, { api: api, projectId: selectedProjectId, pickDirectory: directoryPicker }, `results:${selectedProjectId}`)] }))] }));
+                                        }, children: selectedProjectId })] })] }), _jsx(ParameterWorkbench, { api: api, projectId: selectedProjectId }, `parameters:${selectedProjectId}`), _jsx(WorkflowGuide, { api: api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`), _jsx(ResultsPanel, { api: api, projectId: selectedProjectId, pickDirectory: directoryPicker }, `results:${selectedProjectId}`)] }))] }));
 }
 export default WorkbenchPage;

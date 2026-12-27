@@ -1,568 +1,332 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""按房间名判断功能、空调/非空调，并给出人员密度等建议值。
+"""按房间名称给「室内热源参数表_v18」的 C/D 列提供候选建议（仅建议，不写死用户参数）。
+
+现行模板证据：v18 首表「参数录入」C6:C50 的三种建筑类型、D6:D50 的
+INDIRECT("功能_"&$C6) 下拉，以及工作簿内「功能清单」「推荐参数取值」两页。
+本脚本不再输出 v17 时代的旧功能名（例如员工活动、培训室、设备机房等）。
 
 用法：
-    python classify_rooms.py 房间名清单.txt
-    python classify_rooms.py --name 第一培训室
-    python classify_rooms.py --json rooms.json --out 功能建议.json
+    python classify_rooms.py --rooms rooms_final.json --out 建议.json
+    python classify_rooms.py --rooms rooms_final.json --overrides 人工修订.json
 
-分类不是错误，正常跑完退出码为 0。
+输出只是候选：高置信关键词也仍需用户确认；低置信/兜底以及人工修订一律带
+needs_confirmation=true。脚本不会修改任何工作簿，也不会丢弃未命中关键词的房间。
 """
-
 from __future__ import annotations
 
 import argparse
 import json
 import re
 import sys
-import unicodedata
 from pathlib import Path
 from typing import Any, Iterable
 
+TEMPLATE_NAME = "室内热源参数表_v18.xlsx"
 
-# ---------------------------------------------------------------------------
-# 第一段：排除词。命中即非空调，必须先于功能规则执行。
-# 「卫」不能单字进表，否则「保卫科」「卫星通信机房」会被错杀；
-# 「机房」虽然泛化，但弱电机房另有更具体的「弱电」，结果同样是
-# 非空调，不影响判定。
-# ---------------------------------------------------------------------------
-NON_AC_WORDS: tuple[str, ...] = (
-    "电梯",
-    "客梯",
-    "货梯",
-    "楼梯",
-    "前室",
-    "走道",
-    "走廊",
-    "女卫",
-    "男卫",
-    "卫生间",
-    "洗手间",
-    "公共卫生间",
-    "女卫生间",
-    "男卫生间",
-    "茶水",
-    "弱电",
-    "机房",
-    "强电",
-    "配电",
-    "库房",
-    "储藏",
-    "杂物",
-    "档案",
-    "竖井",
-    "天井",
-    "井道",
-    "送风",
-    "排烟",
-    "烟井",
-    "水池",
-    "IT",
-    "阳台",
-    "车库",
-    "消防",
-    "控制室",
-    # 项目内的商铺按非空调处理；若某间商铺要做空调，在录入表里人工改。
-    "商铺",
-)
-
-
-# ---------------------------------------------------------------------------
-# 第二段：功能规则，顺序固定（培训室 → … → 设备房）。
-# ---------------------------------------------------------------------------
-RULE_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (
-        "培训室",
-        ("培训教室", "培训室", "培训", "教室", "实训室", "实训", "阶梯教室"),
+# 与 v18「功能清单」及 C 列数据验证逐字一致的合法组合。
+FUNCTIONS_BY_BUILDING: dict[str, tuple[str, ...]] = {
+    "公共建筑": ("办公室", "客房", "大堂（四季厅）", "其他（公共）"),
+    "居民医疗": ("病房", "手术室", "医院办公室", "其他（医疗）"),
+    "高密度人群建筑": (
+        "会议室", "多功能厅", "餐厅", "商场、超市", "教室", "图书馆",
+        "体育馆", "健身房", "展览厅", "交通等候室", "其他（高密）",
     ),
-    (
-        "会议室",
-        ("会议室", "会议厅", "会议", "研讨室", "研讨", "多功能厅", "报告厅", "会堂"),
-    ),
-    (
-        "员工活动",
-        ("员工活动", "活动室", "活动中心", "健身房", "健身", "康体", "职工之家", "阅览室", "休息室"),
-    ),
-    (
-        "办公室",
-        ("办公室", "办公", "设计室", "值班室", "管理室", "接待室", "资料室"),
-    ),
-    (
-        "餐厅",
-        ("餐厅", "餐饮", "食堂", "就餐", "包间", "厨房"),
-    ),
-    (
-        "大堂",
-        ("大堂", "门厅", "四季厅", "中庭", "前厅", "大厅"),
-    ),
-    (
-        "商场超市",
-        ("商场", "商店", "商铺", "营业厅", "营业", "超市", "卖场", "商业"),
-    ),
-    (
-        "客房",
-        ("客房", "旅馆", "酒店", "套房", "标准间", "客房层"),
-    ),
-    (
-        "病房",
-        ("病房", "病室", "住院"),
-    ),
-    (
-        "手术室",
-        ("手术室", "手术", "洁净手术"),
-    ),
-    (
-        "游泳馆",
-        ("游泳馆", "游泳池", "泳池", "游泳"),
-    ),
-    (
-        "设备机房",
-        ("设备机房", "设备房", "设备间", "配电室", "水泵房", "冷冻机房", "锅炉房", "空调机房", "风机房"),
-    ),
-)
-
-
-# 功能 → 人员密度 / 劳动强度 / 照明 LPD / 设备 W/m²（文档默认值，照抄）
-PARAMS: dict[str, tuple[float, str, int, int]] = {
-    "培训室": (0.40, "极轻", 11, 5),
-    "会议室": (0.40, "极轻", 11, 5),
-    "员工活动": (0.20, "轻", 9, 5),
-    "办公室": (0.25, "极轻", 11, 20),
-    "客房": (0.067, "极轻", 15, 20),
-    "餐厅": (0.40, "轻", 13, 5),
-    "大堂": (0.20, "轻", 11, 5),
-    "走道": (0.02, "轻", 5, 0),
-    "商场超市": (0.33, "轻", 12, 13),
-    "病房": (0.125, "极轻", 7, 15),
-    "手术室": (0.167, "中等", 15, 25),
-    "游泳馆": (0.50, "重", 10, 5),
-    "设备机房": (0.05, "轻", 5, 10),
+}
+FUNCTION_TO_BUILDING = {
+    function: building
+    for building, functions in FUNCTIONS_BY_BUILDING.items()
+    for function in functions
 }
 
-HEADERS: tuple[str, ...] = (
-    "房间名",
-    "判定",
-    "功能",
-    "人员密度",
-    "劳动强度",
-    "LPD",
-    "设备",
-    "conf",
-    "备注",
+# v18「推荐参数取值」的摘录（只用于报告参考，不写入 G/H/I/J/K… 任何用户格）。
+# density 单位 人/m²；labor 为表内建议且只作参考；lpd/equipment 单位 W/m²。
+RECOMMENDATIONS: dict[str, dict[str, Any]] = {
+    "办公室": {"density": 0.25, "labor": "极轻", "lpd": 11, "equipment": 15},
+    "客房": {"density": 0.067, "labor": "极轻", "lpd": 15, "equipment": 20},
+    "大堂（四季厅）": {"density": 0.2, "labor": "轻", "lpd": 15, "equipment": 5},
+    "其他（公共）": {"density": 0.1, "labor": "轻", "lpd": 9, "equipment": 5},
+    "病房": {"density": 0.0, "labor": "极轻", "lpd": 7, "equipment": 15},
+    "手术室": {"density": 0.0, "labor": "中等", "lpd": 15, "equipment": 25},
+    "医院办公室": {"density": 0.25, "labor": "极轻", "lpd": 11, "equipment": 15},
+    "其他（医疗）": {"density": 0.1, "labor": "轻", "lpd": 9, "equipment": 5},
+    "会议室": {"density": 0.4, "labor": "极轻", "lpd": 11, "equipment": 5},
+    "多功能厅": {"density": 0.2, "labor": "轻", "lpd": 9, "equipment": 5},
+    "餐厅": {"density": 0.4, "labor": "轻", "lpd": 13, "equipment": 5},
+    "商场、超市": {"density": 0.33, "labor": "轻", "lpd": 12, "equipment": 10},
+    "教室": {"density": 0.4, "labor": "极轻", "lpd": 11, "equipment": 5},
+    "图书馆": {"density": 0.2, "labor": "极轻", "lpd": 11, "equipment": 5},
+    "体育馆": {"density": 0.5, "labor": "轻", "lpd": 10, "equipment": 5},
+    "健身房": {"density": 0.5, "labor": "重", "lpd": 10, "equipment": 5},
+    "展览厅": {"density": 0.33, "labor": "轻", "lpd": 12, "equipment": 5},
+    "交通等候室": {"density": 0.5, "labor": "轻", "lpd": 9, "equipment": 5},
+    "其他（高密）": {"density": 0.5, "labor": "轻", "lpd": 9, "equipment": 5},
+}
+# 客房按床位数、病房按床位数直接给 G；其余房间不替用户决定人数口径。
+DIRECT_HEADCOUNT: dict[str, str] = {"客房": "床位数", "病房": "床位数"}
+
+# 先匹配更具体的关键词；每条规则是 (关键词, 建筑类型, 房间功能, 置信度, 说明)。
+# 房间名可能带“1F-”“（空调）”等前后缀，关键词用包含匹配。
+_RULES: tuple[tuple[tuple[str, ...], str, str, str, str], ...] = (
+    (("手术室", "手术间", "洁净手术", "手术区"), "居民医疗", "手术室", "high", "明确手术用房"),
+    (("病房", "留观室", "留观区", "重症监护", "icu", "ccu", "住院部", "住院"), "居民医疗", "病房", "high", "明确病房/住院用房"),
+    (("医院办公室", "医生办公室", "医生办", "医生值班室", "护士站", "护士办", "医院办公"), "居民医疗", "医院办公室", "high", "医疗办公/值班用房"),
+    (("门诊", "急诊", "药房", "取药", "挂号", "收费处", "检验科", "化验室", "b超", "彩超", "心电图", "放射科", "dr室", "ct室", "核磁", "mri", "治疗室", "处置室", "注射室", "输液室", "换药室", "产房", "牙科", "口腔科", "理疗室"), "居民医疗", "其他（医疗）", "medium", "医疗辅助用房，按推荐表中的医疗兜底项归类"),
+    (("会议室", "会议厅", "会议中心", "洽谈室", "洽谈区"), "高密度人群建筑", "会议室", "high", "明确会议用途"),
+    (("报告厅", "学术报告厅", "研讨室", "讨论室", "音乐厅", "影剧院", "剧场", "大会厅"), "高密度人群建筑", "会议室", "low", "按会议/观演用途近似归类，请核对实际使用人数与功能"),
+    (("多功能厅", "多功能厅堂", "多功能会议厅"), "高密度人群建筑", "多功能厅", "high", "明确多功能厅用途"),
+    (("餐厅", "食堂", "餐馆", "咖啡厅", "咖啡馆", "酒吧", "茶室", "包间", "宴会厅", "婚礼堂"), "高密度人群建筑", "餐厅", "high", "餐饮用途"),
+    (("商场", "超市", "商店", "商铺", "购物中心", "便利店", "卖场", "专卖店"), "高密度人群建筑", "商场、超市", "high", "商业零售用途"),
+    (("图书馆", "书库", "资料室", "阅览室", "自习室", "藏书室"), "高密度人群建筑", "图书馆", "high", "图书/阅览用途"),
+    (("教室", "普通教室", "阶梯教室", "多媒体教室", "微机室", "电脑室", "语音室"), "高密度人群建筑", "教室", "high", "明确教学用房"),
+    (("实验室", "培训室", "培训教室", "培训中心", "实训室"), "高密度人群建筑", "教室", "medium", "按教学/培训用途近似归类为教室，请核对"),
+    (("体育馆", "篮球馆", "羽毛球馆", "排球馆", "网球馆", "乒乓球馆", "体育场"), "高密度人群建筑", "体育馆", "high", "体育场馆用途"),
+    (("游泳馆", "游泳池", "游泳"), "高密度人群建筑", "体育馆", "medium", "按体育馆候选归类，请核对游泳馆的实际使用与新风口径"),
+    (("健身房", "健身中心", "体操房", "舞蹈房", "瑜伽室", "舞蹈室", "活动室", "员工活动"), "高密度人群建筑", "健身房", "medium", "按健身/活动用途近似归类，请核对"),
+    (("展览厅", "展厅", "展览馆", "展览室", "陈列室", "博物馆", "美术馆", "规划馆", "科技馆"), "高密度人群建筑", "展览厅", "high", "展览用途"),
+    (("交通等候室", "等候室", "候车室", "候车厅", "候机厅", "候船厅", "候车", "候机", "候船"), "高密度人群建筑", "交通等候室", "high", "交通/公共等候用途"),
+    (("等候区", "候诊区", "候诊室", "候诊厅"), "高密度人群建筑", "交通等候室", "medium", "按公共等候用途近似归类，请核对"),
+    (("客房", "旅馆客房", "宾馆客房", "标准间", "双人间", "单人间", "大床房", "套房", "行政房", "总统套房"), "公共建筑", "客房", "high", "旅馆客房用途；G 列按床位数直接填写"),
+    (("大堂", "四季厅", "门厅", "大堂吧", "接待大厅", "中庭", "前厅", "总服务台"), "公共建筑", "大堂（四季厅）", "high", "门厅/大堂用途"),
+    (("办公室", "办公区", "工作室", "经理室", "行政办公室", "财务室", "档案室", "值班室", "物业办公室", "办公"), "公共建筑", "办公室", "high", "明确办公用途"),
+    (("设备机房", "机房", "配电间", "配电室", "配电房", "水泵房", "空调机房", "电梯机房", "弱电间", "强电间", "排烟机房", "正压机房", "发电机房", "制冷机房", "锅炉房", "换热站", "水箱间", "消防泵房", "新风机房"), "公共建筑", "", "high", "疑似设备/机房，通常不作为空调房间；本行不删除、不建议室内热源功能，请用户确认是否属于空调范围"),
+    (("卫生间", "厕所", "洗手间", "楼梯间", "楼梯", "电梯厅", "电梯前室", "合用前室", "走廊", "走道", "连廊", "管井", "强弱电井", "车库", "地下车库"), "公共建筑", "", "high", "疑似非空调辅助空间；本行不删除，请用户确认是否纳入计算"),
 )
 
-
-def _safe_console() -> None:
-    """终端是 GBK 时，遇到 ² / ± / 生僻字只替换，不让脚本崩。"""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(errors="replace")
-        except (AttributeError, ValueError):
-            pass
+# 没有关键词时只给兜底候选，必须请用户确认；不会替用户设定建筑类型。
+_FALLBACKS = {
+    "公共建筑": ("其他（公共）", "低置信兜底：未命中明确关键词，仅给公共建筑“其他（公共）”候选"),
+    "居民医疗": ("其他（医疗）", "低置信兜底：未命中明确关键词，仅给居民医疗“其他（医疗）”候选"),
+    "高密度人群建筑": ("其他（高密）", "低置信兜底：未命中明确关键词，仅给高密度人群建筑“其他（高密）”候选"),
+}
 
 
-def _eprint(*args: Any, **kwargs: Any) -> None:
-    print(*args, file=sys.stderr, **kwargs)
+def _normalise_name(name: str) -> str:
+    text = re.sub(r"[\s\u3000·・,，。;；:：()（）\[\]【】<>《》\-—_/\\]+", "", name).lower()
+    return text
 
 
-def _display_width(text: str) -> int:
-    """按显示宽度算：中文/全角算 2，组合字符算 0，其余算 1。"""
-    width = 0
-    for char in str(text):
-        if unicodedata.combining(char):
-            continue
-        if unicodedata.east_asian_width(char) in {"W", "F"}:
-            width += 2
-        elif unicodedata.category(char).startswith("C"):
-            continue
-        else:
-            width += 1
-    return width
-
-
-def _pad(text: str, width: int, align: str = "left") -> str:
-    text = str(text)
-    gap = max(0, width - _display_width(text))
-    if align == "right":
-        return " " * gap + text
-    return text + " " * gap
-
-
-def _render_table(rows: list[dict[str, Any]]) -> str:
-    body: list[list[str]] = []
-    for room in rows:
-        if room["judgment"] == "非空调":
-            function = "—"
-            density = "—"
-            labor = "—"
-            lpd = "—"
-            equipment = "—"
-            conf = "—"
-        else:
-            function = str(room["function"])
-            density = f"{room['density']:g}"
-            labor = str(room["labor"])
-            lpd = str(room["lpd"])
-            equipment = str(room["equipment"])
-            conf = f"{room['conf']:.2f}"
-        body.append(
-            [
-                str(room["name"]),
-                str(room["judgment"]),
-                function,
-                density,
-                labor,
-                lpd,
-                equipment,
-                conf,
-                str(room["note"]),
-            ]
-        )
-
-    all_rows = [list(HEADERS)] + body
-    widths = [max(_display_width(row[i]) for row in all_rows) for i in range(len(HEADERS))]
-
-    separator = "+" + "+".join("-" * (width + 2) for width in widths) + "+"
-
-    def make_line(cells: list[str]) -> str:
-        rendered: list[str] = []
-        for index, cell in enumerate(cells):
-            align = "right" if HEADERS[index] in {"人员密度", "LPD", "设备", "conf"} else "left"
-            rendered.append(_pad(cell, widths[index], align))
-        return "| " + " | ".join(rendered) + " |"
-
-    lines = [separator, make_line(list(HEADERS)), separator]
-    lines.extend(make_line(cells) for cells in body)
-    lines.append(separator)
-    return "\n".join(lines)
-
-
-def _contains_keyword(name: str, word: str) -> bool:
-    """中文按子串；纯 ASCII 词按整词，避免 hits/suite 里的 it 误伤。"""
-    if word.isascii() and word.isalnum():
-        pattern = rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])"
-        return re.search(pattern, name, flags=re.IGNORECASE) is not None
-    return word.casefold() in name.casefold()
-
-
-def _first_non_ac_word(name: str) -> str | None:
-    """第一段：排除词第一顺位，命中即返回（保留原词用于备注）。"""
-    for word in NON_AC_WORDS:
-        if _contains_keyword(name, word):
-            return word
-    return None
-
-
-def _match_function(name: str) -> tuple[str, str, int] | None:
-    """第二、三段：收集所有功能命中词，取最长；同长按规则先后。"""
-    matches: list[tuple[int, int, str, str]] = []
-    for rule_index, (function, words) in enumerate(RULE_SPECS):
-        for word in words:
-            if _contains_keyword(name, word):
-                matches.append((len(word), -rule_index, function, word))
-    if not matches:
-        return None
-    # 长度优先；同长时 -rule_index 越大代表规则越靠前
-    length, _neg_rule, function, word = max(matches, key=lambda item: (item[0], item[1]))
-    return function, word, length
-
-
-def _base_record(name: str) -> dict[str, Any]:
-    return {
-        "name": name,
-        "judgment": "空调",
-        "function": "",
-        "density": None,
-        "labor": "",
-        "lpd": None,
-        "equipment": None,
-        "conf": None,
-        "need_check": False,
-        "note": "",
-        "exclude_word": None,
-        "matched_word": "",
-    }
-
-
-def classify(name: str) -> dict[str, Any]:
-    """四段结构：排除词 → 功能规则 → 长词优先 → 兜底与置信度。"""
-    name = name.strip().lstrip("\ufeff")
-    record = _base_record(name)
-
-    # 1) 排除词第一顺位
-    excluded = _first_non_ac_word(name)
-    if excluded:
-        record.update(
-            judgment="非空调",
-            function="",
-            conf=None,
-            need_check=False,
-            note=f"排除词：{excluded}",
-            exclude_word=excluded,
-            matched_word=excluded,
-        )
-        return record
-
-    # 2) 功能规则按顺序匹配；3) 长词优先在 _match_function 内完成
-    matched = _match_function(name)
-    if matched is None:
-        # 4) 兜底 + 置信度：未识别按办公室，conf=0，必须让用户确认
-        density, labor, lpd, equipment = PARAMS["办公室"]
-        record.update(
-            judgment="空调",
-            function="办公室",
-            density=density,
-            labor=labor,
-            lpd=lpd,
-            equipment=equipment,
-            conf=0.0,
-            need_check=True,
-            note="← 待确认（未识别，按办公室兜底）",
-        )
-        return record
-
-    function, word, length = matched
-    density, labor, lpd, equipment = PARAMS[function]
-    conf = min(1.0, length / max(1, len(name)))
-
-    if conf >= 0.5:
-        need_check = False
-        note = ""
-    elif conf >= 0.25:
-        need_check = False
-        note = "← 建议看一眼"
+def _room_records(data: Any) -> list[dict[str, Any]]:
+    """兼容 rooms_final.json 的常见外形；房间条目原样保留，不做筛选。"""
+    if isinstance(data, list):
+        rooms = data
+    elif isinstance(data, dict):
+        rooms = None
+        for key in ("rooms", "rooms_final", "房间", "房间清单"):
+            if isinstance(data.get(key), list):
+                rooms = data[key]
+                break
+        if rooms is None and isinstance(data.get("room"), dict):
+            rooms = [data["room"]]
+        if rooms is None:
+            raise ValueError("rooms JSON 需要是房间数组，或含 rooms/rooms_final/房间 数组的对象")
     else:
-        need_check = True
-        note = "← 待确认"
-
-    record.update(
-        judgment="空调",
-        function=function,
-        density=density,
-        labor=labor,
-        lpd=lpd,
-        equipment=equipment,
-        conf=conf,
-        need_check=need_check,
-        note=note,
-        matched_word=word,
-    )
-    return record
+        raise ValueError("rooms JSON 需要是数组或对象")
+    result: list[dict[str, Any]] = []
+    for index, room in enumerate(rooms, start=1):
+        if not isinstance(room, dict):
+            raise ValueError(f"第 {index} 个房间不是对象")
+        name = room.get("name", room.get("房间名称", room.get("label")))
+        name = str(name).strip() if name is not None else ""
+        if not name:
+            raise ValueError(f"第 {index} 个房间缺少 name/房间名称，不能丢弃该行")
+        item = dict(room)
+        item["name"] = name
+        item.setdefault("id", room.get("room_id", room.get("编号", f"row-{index}")))
+        result.append(item)
+    return result
 
 
-def _decode_text(raw: bytes) -> str:
-    for encoding in ("utf-8-sig", "gb18030", "utf-8"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
+def load_rooms(path: str | Path) -> list[dict[str, Any]]:
+    with open(path, "r", encoding="utf-8-sig") as stream:
+        return _room_records(json.load(stream))
 
 
-def _read_text_file(path: Path) -> list[str]:
-    raw = path.read_bytes()
-    text = _decode_text(raw)
-    names: list[str] = []
-    for line in text.splitlines():
-        name = line.strip().lstrip("\ufeff")
-        if name:
-            names.append(name)
-    return names
+def _normalise_overrides(raw: Any) -> dict[str, dict[str, Any]]:
+    """人工修订可按 id 或房间名索引：{名字: {building_type?, function?}}。"""
+    if raw is None:
+        return {}
+    if isinstance(raw, list):
+        entries: Iterable[tuple[Any, Any]] = (
+            (item.get("id", item.get("name")), item) for item in raw if isinstance(item, dict)
+        )
+    elif isinstance(raw, dict):
+        entries = raw.items()
+    else:
+        raise ValueError("overrides 需要是对象或数组")
+    result: dict[str, dict[str, Any]] = {}
+    for key, value in entries:
+        if not isinstance(value, dict):
+            raise ValueError(f"overrides[{key}] 需要是对象")
+        if not key:
+            raise ValueError("overrides 条目缺少房间 id/名称")
+        result[str(key)] = dict(value)
+    return result
 
 
-def _coerce_name(item: Any) -> str | None:
-    if isinstance(item, str):
-        name = item.strip()
-        return name or None
-    if isinstance(item, dict):
-        for key in ("name", "房间名", "room", "room_name", "房间"):
-            value = item.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-    return None
+def _recommendation(function: str) -> dict[str, Any]:
+    if function not in RECOMMENDATIONS:
+        return {}
+    rec = dict(RECOMMENDATIONS[function])
+    rec["people_basis"] = DIRECT_HEADCOUNT.get(function, "按人员密度建议值 × 面积，须用户确认")
+    rec["note"] = "仅为 v18「推荐参数取值」摘录，不是规范强制值，也未写入工作簿"
+    return rec
 
 
-def _load_rooms_json(path: Path) -> list[str]:
-    data = json.loads(_decode_text(path.read_bytes()))
-    items: Any = data
-    if isinstance(data, dict):
-        if isinstance(data.get("name"), str):
-            items = [data]
-        else:
-            for key in ("rooms", "房间", "房间名清单", "data", "items"):
-                if isinstance(data.get(key), list):
-                    items = data[key]
-                    break
-            else:
-                # 也接受 { "第一培训室": {...}, "XK-01": {...} } 这种以房名为键的对象
-                items = list(data.keys())
-    if not isinstance(items, list):
-        raise ValueError("JSON 顶层应是数组，或含 rooms 数组的对象")
-
-    names: list[str] = []
-    for item in items:
-        name = _coerce_name(item)
-        if name:
-            names.append(name)
-    return names
-
-
-def _write_json(path: Path, rows: list[dict[str, Any]], names: list[str]) -> None:
-    pending = [room["name"] for room in rows if room["need_check"]]
-    non_ac = sum(1 for room in rows if room["judgment"] == "非空调")
-    ac = sum(
-        1 for room in rows if room["judgment"] == "空调" and not room["need_check"]
-    )
-    payload = {
-        "count": len(rows),
-        "ac_count": ac,
-        "non_ac_count": non_ac,
-        "pending_count": len(pending),
-        "pending": pending,
-        "rooms": [
-            {
-                "name": room["name"],
-                "judgment": room["judgment"],
-                "function": room["function"] or None,
-                "density": room["density"],
-                "labor": room["labor"] or None,
-                "lpd": room["lpd"],
-                "equipment": room["equipment"],
-                "conf": room["conf"],
-                "need_check": room["need_check"],
-                "note": room["note"],
-                "exclude_word": room["exclude_word"],
-            }
-            for room in rows
-        ],
+def classify_room(
+    room: dict[str, Any],
+    *,
+    overrides: dict[str, dict[str, Any]] | None = None,
+    forced_building_type: str | None = None,
+) -> dict[str, Any]:
+    """返回一间房的纯数据建议；不会改 room 或写文件。"""
+    name = str(room.get("name", "")).strip()
+    if not name:
+        raise ValueError("房间缺少名称")
+    if forced_building_type is not None and forced_building_type not in FUNCTIONS_BY_BUILDING:
+        raise ValueError(f"未知建筑类型：{forced_building_type}")
+    room_id = room.get("id")
+    override = None
+    if overrides:
+        for key in (str(room_id) if room_id is not None else None, name):
+            if key is not None and key in overrides:
+                override = overrides[key]
+                break
+    result: dict[str, Any] = {
+        "id": room_id,
+        "name": name,
+        "building_type": None,
+        "function": None,
+        "confidence": "low",
+        "needs_confirmation": True,
+        "changed": False,
+        "matched_keyword": None,
+        "reason": "",
+        "recommendation": None,
     }
-    path = path.expanduser()
-    if not path.is_absolute():
-        path = Path.cwd() / path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as handle:
-        json.dump(payload, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
-    _eprint(f"[输出] 功能建议已写入：{path}")
-    _eprint(f"[核对] 输入 {len(names)} 行，输出 {len(rows)} 间。")
+    if override is not None:
+        building = override.get("building_type", override.get("buildingType"))
+        function = override.get("function")
+        if building is None and function is None:
+            raise ValueError(f"overrides[{name}] 至少给出 building_type 或 function")
+        if function in (None, ""):
+            # 不指定功能的显式修订：不写 D，保留待确认。
+            building = building or None
+            if building is not None and building not in FUNCTIONS_BY_BUILDING:
+                raise ValueError(f"overrides[{name}] 的 building_type 非法：{building}")
+            result.update(
+                building_type=building, function=None, confidence="user_override",
+                needs_confirmation=True, changed=True, matched_keyword=None,
+                reason="人工修订为不指定功能，请用户确认并在工作台选择",
+            )
+            return result
+        if building is None:
+            building = FUNCTION_TO_BUILDING.get(str(function))
+        if building not in FUNCTIONS_BY_BUILDING or str(function) not in FUNCTIONS_BY_BUILDING[building]:
+            raise ValueError(f"overrides[{name}] 的功能 {function!r} 不属于 v18 建筑类型 {building!r}")
+        result.update(
+            building_type=building, function=str(function), confidence="user_override",
+            needs_confirmation=True, changed=True, matched_keyword=None,
+            reason="人工修订/变更，必须由用户确认",
+        )
+        result["recommendation"] = _recommendation(str(function))
+        return result
+
+    normalised = _normalise_name(name)
+    for keywords, building, function, confidence, reason in _RULES:
+        for keyword in keywords:
+            probe = _normalise_name(keyword)
+            if probe and probe in normalised:
+                result.update(
+                    building_type=building, function=function or None,
+                    confidence=confidence, needs_confirmation=(confidence != "high") or not function,
+                    matched_keyword=keyword, reason=reason,
+                )
+                result["recommendation"] = _recommendation(function) if function else None
+                return result
+    if forced_building_type is not None:
+        function, reason = _FALLBACKS[forced_building_type]
+        result.update(
+            building_type=forced_building_type, function=function, confidence="low",
+            needs_confirmation=True, matched_keyword=None, reason=reason,
+        )
+        result["recommendation"] = _recommendation(function)
+        return result
+    result.update(
+        building_type=None, function=None, confidence="low", needs_confirmation=True,
+        matched_keyword=None,
+        reason="未命中关键词；未猜建筑类型和房间功能，请用户选择 C/D 列",
+    )
+    return result
 
 
-def build_parser() -> argparse.ArgumentParser:
+def classify_rooms(
+    rooms: Iterable[dict[str, Any]],
+    *,
+    overrides: dict[str, dict[str, Any]] | None = None,
+    forced_building_type: str | None = None,
+) -> list[dict[str, Any]]:
+    return [
+        classify_room(room, overrides=overrides, forced_building_type=forced_building_type)
+        for room in rooms
+    ]
+
+
+def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="classify_rooms.py",
-        description=(
-            "按房间名判断功能（培训室/会议室/办公室/餐厅…）、"
-            "空调或非空调，并给出人员密度、劳动强度、LPD、设备建议值。"
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "示例：\n"
-            "  python classify_rooms.py 房间名清单.txt\n"
-            "  python classify_rooms.py --name 第一培训室\n"
-            "  python classify_rooms.py --json rooms.json --out 功能建议.json\n"
-            "\n"
-            "四段规则：排除词第一顺位 → 功能规则按顺序 → 长词优先 → 兜底并标待确认。\n"
-            "退出码：正常分类恒为 0。"
-        ),
+        description="为室内热源参数表 v18 的 C/D 列给出候选建议（不改工作簿，不替用户确认）"
     )
-    parser.add_argument(
-        "rooms_file",
-        nargs="?",
-        metavar="房间名清单",
-        help="文本文件，每行一个房间名（也可用 --name 或 --json）",
-    )
-    parser.add_argument(
-        "--name",
-        action="append",
-        default=[],
-        metavar="房间名",
-        help="直接判断一个房间名，可重复给多个",
-    )
-    parser.add_argument(
-        "--json",
-        dest="json_in",
-        metavar="输入JSON",
-        help="从 JSON 读房间名（数组，或含 rooms 数组的对象）",
-    )
-    parser.add_argument(
-        "--out",
-        metavar="输出JSON",
-        help="把判定与建议值写成 JSON 文件",
-    )
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    _safe_console()
-    parser = build_parser()
+    parser.add_argument("--rooms", required=True, help="rooms_final.json 或含 rooms 数组的 JSON")
+    parser.add_argument("--out", help="建议 JSON 输出路径（可选）")
+    parser.add_argument("--overrides", help="人工修订 JSON（按 id/房间名），修订项一律 needs_confirmation=true")
+    parser.add_argument("--building-type", choices=list(FUNCTIONS_BY_BUILDING),
+                        help="只对未命中关键词的房间指定兜底建筑类型（仍为低置信、需用户确认）")
     args = parser.parse_args(argv)
-
-    names: list[str] = []
-    sources = 0
-
-    if args.rooms_file:
-        sources += 1
-        path = Path(args.rooms_file).expanduser()
-        if not path.is_absolute():
-            path = Path.cwd() / path
-        if not path.is_file():
-            _eprint(f"[错误] 房间名清单不存在：{path}")
-            return 1
-        try:
-            names.extend(_read_text_file(path))
-        except OSError as exc:
-            _eprint(f"[错误] 房间名清单读不了：{path}（{exc}）")
-            return 1
-
-    if args.json_in:
-        sources += 1
-        path = Path(args.json_in).expanduser()
-        if not path.is_absolute():
-            path = Path.cwd() / path
-        if not path.is_file():
-            _eprint(f"[错误] 输入 JSON 不存在：{path}")
-            return 1
-        try:
-            names.extend(_load_rooms_json(path))
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            _eprint(f"[错误] 输入 JSON 读不了或格式不对：{path}（{exc}）")
-            return 1
-
-    names.extend(name.strip() for name in args.name if name and name.strip())
-
-    if sources == 0 and not args.name:
-        # 没给输入不算分类失败；打帮助并正常退出。
-        parser.print_help()
-        return 0
-
-    # 保持输入顺序，重复房名也照实保留，避免悄悄改用户清单。
-    rows = [classify(name) for name in names if name.strip()]
-
-    print(_render_table(rows))
-
-    non_ac = sum(1 for room in rows if room["judgment"] == "非空调")
-    pending = [room["name"] for room in rows if room["need_check"]]
-    confirmed_ac = sum(
-        1 for room in rows if room["judgment"] == "空调" and not room["need_check"]
-    )
-    print()
-    print(
-        f"共 {len(rows)} 间：非空调 {non_ac} 间、待确认 {len(pending)} 间"
-        f"（已确认空调 {confirmed_ac} 间）。"
-    )
-    if pending:
-        print(f"待确认 {len(pending)} 间：{'、'.join(pending)}")
-
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+    try:
+        rooms = load_rooms(args.rooms)
+        overrides = None
+        if args.overrides:
+            with open(args.overrides, "r", encoding="utf-8-sig") as stream:
+                overrides = _normalise_overrides(json.load(stream))
+        suggestions = classify_rooms(rooms, overrides=overrides, forced_building_type=args.building_type)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(f"错误：{error}", file=sys.stderr)
+        return 2
+    summary = {
+        "total": len(suggestions),
+        "with_function": sum(1 for item in suggestions if item["function"]),
+        "needs_confirmation": sum(1 for item in suggestions if item["needs_confirmation"]),
+    }
+    payload = {
+        "template": TEMPLATE_NAME,
+        "mode": "advisory_only",
+        "user_confirmation_required": True,
+        "summary": summary,
+        "rooms": suggestions,
+    }
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
     if args.out:
         try:
-            _write_json(Path(args.out), rows, names)
-        except OSError as exc:
-            _eprint(f"[错误] 输出 JSON 写不进去：{exc}")
-            return 1
-
+            out = Path(args.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            # 建议文件不是工作簿；仍不覆盖已有文件，避免抹掉人工修订记录。
+            with open(out, "x", encoding="utf-8") as stream:
+                stream.write(text + "\n")
+        except FileExistsError:
+            print(f"错误：建议文件已存在，不覆盖：{args.out}", file=sys.stderr)
+            return 2
+        except OSError as error:
+            print(f"错误：无法写建议文件：{error}", file=sys.stderr)
+            return 2
+        print(f"已写建议（待用户确认）：{out}（{summary['total']} 间，{summary['needs_confirmation']} 间待确认）")
+    else:
+        print(text)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_main())

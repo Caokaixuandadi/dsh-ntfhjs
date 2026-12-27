@@ -10,6 +10,7 @@ import {
   type WorkflowService,
 } from '../core/workflow/index.js'
 import { createSummaryService, type SummaryService } from '../core/summary/index.js'
+import { createParameterService, type ParameterService } from '../core/parameters/service.js'
 import {
   createRoomSheetsService,
   type RoomSheetService,
@@ -75,6 +76,7 @@ export interface IntegratedWorkbench {
   readonly library: ProjectLibrary
   readonly workflow: WorkflowService
   readonly summary: SummaryService
+  readonly parameters: ParameterService
   readonly sheets: RoomSheetService
   /** 安装完成后由宿主注入真实登记簿；之后每次摘要读取/出书都会重新登记可打开产物。 */
   setRegisterFile(register: ((input: WorkbenchFileRegistration) => unknown) | undefined): void
@@ -137,6 +139,11 @@ export function createIntegratedWorkbench(options: WorkbenchIntegrationOptions =
     registerFile: register,
     onRegisterError: registrationError,
   })
+  const parameters = createParameterService({
+    getProject: (projectId) => library.getProject(projectId),
+    getScope: (projectId) => library.projectScope(projectId),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
   const overrides = options.sheets ?? {}
   // 计算书工具的数据库/技能/解释器默认值来自同一份插件配置，避免界面显示已就绪而 05 却在
   // 默认位置找文件的“两套配置”。显式 sheets 覆盖优先级最高，便于测试注入工具执行器。
@@ -179,6 +186,12 @@ export function createIntegratedWorkbench(options: WorkbenchIntegrationOptions =
     startRoomSheets: (input) => sheets.startRoomSheets(input),
     getRoomSheetJob: (jobId) => sheets.getRoomSheetJob(jobId),
     exportRoomSheets: (input) => sheets.exportRoomSheets(input),
+    getParameterForms: (projectId) => parameters.getParameterForms(projectId),
+    getParameterForm: (projectId, kind) => parameters.getParameterForm(projectId, kind),
+    importParameterWorkbook: (projectId, kind) => parameters.importParameterWorkbook(projectId, kind),
+    saveParameterDraft: (projectId, kind, input) => parameters.saveParameterDraft(projectId, kind, input),
+    discardParameterDraft: (projectId, kind) => parameters.discardParameterDraft(projectId, kind),
+    publishParameterForm: (projectId, kind, input) => parameters.publishParameterForm(projectId, kind, input),
   }
 
   let disposed = false
@@ -187,6 +200,7 @@ export function createIntegratedWorkbench(options: WorkbenchIntegrationOptions =
     library,
     workflow,
     summary,
+    parameters,
     sheets,
     setRegisterFile(next) {
       registerFile = next

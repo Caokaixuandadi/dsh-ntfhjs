@@ -31,6 +31,7 @@ import {
   mockFixtures,
   mockPrompt,
 } from './fixtures.js'
+import { createMockParameterApi } from './parameters.js'
 
 export type MockScenario = 'populated' | 'empty'
 /** startRoomSheets 创建的任务初始结局；静态 MOCK_JOB_IDS 也可以直接 getRoomSheetJob 查看。 */
@@ -438,6 +439,7 @@ export function createMockWorkbenchApi(options: MockWorkbenchOptions = {}): Mock
   const openFile = async (_input: OpenFileInput): Promise<OpenFileResult> => {
     throw new WorkbenchError('FILE_OPEN_UNAVAILABLE', '模拟适配器不会打开本机文件（模拟）。请在正式宿主中打开已登记的真实文件。')
   }
+  const parameterApi = createMockParameterApi((projectId) => { void project(projectId) })
 
   return {
     mode: 'mock',
@@ -457,6 +459,7 @@ export function createMockWorkbenchApi(options: MockWorkbenchOptions = {}): Mock
     startRoomSheets,
     getRoomSheetJob,
     exportRoomSheets,
+    ...parameterApi,
     openFile,
   }
 }

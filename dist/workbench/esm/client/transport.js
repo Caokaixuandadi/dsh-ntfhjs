@@ -68,6 +68,12 @@ export function createWorkbenchClient(options = {}) {
         startRoomSheets: (input) => call('startRoomSheets', input),
         getRoomSheetJob: (jobId) => call('getRoomSheetJob', jobId),
         exportRoomSheets: (input) => call('exportRoomSheets', input),
+        getParameterForms: (projectId) => call('getParameterForms', projectId),
+        getParameterForm: (projectId, kind) => call('getParameterForm', projectId, kind),
+        importParameterWorkbook: (projectId, kind) => call('importParameterWorkbook', projectId, kind),
+        saveParameterDraft: (projectId, kind, input) => call('saveParameterDraft', projectId, kind, input),
+        discardParameterDraft: (projectId, kind) => call('discardParameterDraft', projectId, kind),
+        publishParameterForm: (projectId, kind, input) => call('publishParameterForm', projectId, kind, input),
         openFile: (input) => call('openFile', input),
     };
 }

@@ -137,8 +137,11 @@ test('固定提示词采用现行模板、工具与口径，不把旧版经验�
   const envelope = promptOf('envelope_params')
   const classifyAt = envelope.indexOf('tools/envelope_lines.py')
   const userLinesAt = envelope.indexOf('补画/确认门窗线')
-  const issueV7At = envelope.indexOf('发现行围护结构参数录入表 v7')
-  assert.equal(classifyAt >= 0 && classifyAt < userLinesAt && userLinesAt < issueV7At, true)
+  const prepareV7At = envelope.indexOf('准备现行围护结构参数录入表 v7')
+  assert.equal(classifyAt >= 0 && classifyAt < userLinesAt && userLinesAt < prepareV7At, true)
+  assert.equal(envelope.includes('在工作台保存草稿并点击发布'), true)
+  assert.equal(envelope.includes('若文件已由工作台接管或已发布，不得重跑预填覆盖'), true)
+  assert.equal(envelope.includes('不直接改固定交接工作簿'), true)
   assert.equal(envelope.includes('不用 v6 及更早旧档'), true)
   assert.equal(allPrompts.includes('围护结构参数录入表 v6 必须'), false)
   assert.equal(allPrompts.includes('室内热源参数表 v17 已由用户回填'), false)
@@ -149,9 +152,13 @@ test('固定提示词采用现行模板、工具与口径，不把旧版经验�
   }
 
   const gains = promptOf('internal_gains')
-  for (const fragment of ['B 列备注留给用户自己写', 'A 列', '劳动强度”表按 H 列五档 VLOOKUP', '无规范明确值', '红字标注', '功率密度 W/m²', '不能称为“规范表查得”']) {
+  for (const fragment of ['B 备注留给用户', 'A 列', '按表内下拉口径确认劳动强度（静坐、极轻、轻、中等、重）', '无规范明确值', '红字标注', '安装功率密度', '不能称为“规范表查得”']) {
     assert.equal(gains.includes(fragment), true, fragment)
   }
+  assert.equal(gains.includes('用户在工作台发布后'), true)
+  assert.equal(gains.includes('不直接修改已交接工作簿'), true)
+  assert.equal(gains.includes('模板公式列不得手改'), true)
+  assert.equal(gains.includes('使用现行 室内热源参数表 v18，不使用 v17 及更早旧档'), true)
 
   const details = promptOf('room_loads')
   for (const fragment of ['use_hours', '单一连续区间', 'GB 50736-2012 表 H.0.5-1～3', '首小时系数 0', '不是把固定曲线按时刻表整体平移', '非使用时段系数取 0 且列隐藏', '旧的 people.clq/light.X/equip.X 不参与计算']) {

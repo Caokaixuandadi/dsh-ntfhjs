@@ -34,7 +34,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 
 // src/workbench/client/page.tsx
-var import_react8 = require("react");
+var import_react10 = require("react");
 
 // src/workbench/contracts/errors.ts
 var WORKBENCH_ERROR_CODES = [
@@ -161,6 +161,12 @@ function createWorkbenchClient(options = {}) {
     startRoomSheets: (input) => call("startRoomSheets", input),
     getRoomSheetJob: (jobId) => call("getRoomSheetJob", jobId),
     exportRoomSheets: (input) => call("exportRoomSheets", input),
+    getParameterForms: (projectId) => call("getParameterForms", projectId),
+    getParameterForm: (projectId, kind) => call("getParameterForm", projectId, kind),
+    importParameterWorkbook: (projectId, kind) => call("importParameterWorkbook", projectId, kind),
+    saveParameterDraft: (projectId, kind, input) => call("saveParameterDraft", projectId, kind, input),
+    discardParameterDraft: (projectId, kind) => call("discardParameterDraft", projectId, kind),
+    publishParameterForm: (projectId, kind, input) => call("publishParameterForm", projectId, kind, input),
     openFile: (input) => call("openFile", input)
   };
 }
@@ -6977,8 +6983,911 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize, pickDirectory 
   );
 }
 
-// src/workbench/client/page.tsx
+// src/workbench/ui/parameters/ParameterWorkbench.tsx
+var import_react9 = require("react");
+
+// src/workbench/ui/parameters/form-editor.tsx
+var import_react8 = require("react");
 var import_jsx_runtime11 = require("react/jsx-runtime");
+var inputId = (kind, rowNumber, fieldKey) => `ntfp-${kind}-${rowNumber}-${fieldKey}`;
+var pendingKey = (roomId, fieldKey) => `${roomId}\0${fieldKey}`;
+function errorMessage(error) {
+  if (error && typeof error === "object") {
+    const candidate = error;
+    const code = typeof candidate.code === "string" ? `（${candidate.code}）` : "";
+    if (typeof candidate.message === "string" && candidate.message) return `${candidate.message}${code}`;
+  }
+  return typeof error === "string" ? error : "操作失败，请稍后重试。";
+}
+function formatTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false });
+}
+function sameValue(a, b) {
+  return a === b || a === null && b === void 0 || a === void 0 && b === null;
+}
+function editorInputValue(control, raw) {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  if (control === "number") {
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : trimmed;
+  }
+  return control === "select" ? trimmed : raw;
+}
+function ParameterFormEditor({ api, projectId, initialDetail, onDetailChanged, onClose }) {
+  const [detail, setDetail] = (0, import_react8.useState)(initialDetail);
+  const detailRef = (0, import_react8.useRef)(initialDetail);
+  const [pending, setPending] = (0, import_react8.useState)(() => /* @__PURE__ */ new Map());
+  const pendingRef = (0, import_react8.useRef)(/* @__PURE__ */ new Map());
+  const inFlightRef = (0, import_react8.useRef)(null);
+  const flushRef = (0, import_react8.useRef)(async () => null);
+  const [saving, setSaving] = (0, import_react8.useState)(false);
+  const [saveError, setSaveError] = (0, import_react8.useState)(null);
+  const [actionError, setActionError] = (0, import_react8.useState)(null);
+  const [published, setPublished] = (0, import_react8.useState)(null);
+  const [discardArmed, setDiscardArmed] = (0, import_react8.useState)(false);
+  const [publishing, setPublishing] = (0, import_react8.useState)(false);
+  const [search, setSearch] = (0, import_react8.useState)("");
+  const [onlyProblems, setOnlyProblems] = (0, import_react8.useState)(false);
+  const [selectedRoomId, setSelectedRoomId] = (0, import_react8.useState)(() => initialDetail.rows.find((row) => row.active && row.issues.length > 0)?.id ?? initialDetail.rows.find((row) => row.active)?.id ?? null);
+  const [groupFilter, setGroupFilter] = (0, import_react8.useState)("all");
+  const [showIssues, setShowIssues] = (0, import_react8.useState)(initialDetail.errors > 0);
+  const [focusTarget, setFocusTarget] = (0, import_react8.useState)(null);
+  const commitDetail = (0, import_react8.useCallback)((next) => {
+    detailRef.current = next;
+    setDetail(next);
+    onDetailChanged(next);
+  }, [onDetailChanged]);
+  const setPendingBoth = (0, import_react8.useCallback)((next) => {
+    pendingRef.current = next;
+    setPending(next);
+  }, []);
+  const flushPending = (0, import_react8.useCallback)(async () => {
+    if (inFlightRef.current) {
+      await inFlightRef.current;
+      if (pendingRef.current.size > 0) return flushRef.current();
+      return detailRef.current;
+    }
+    const snapshot = [...pendingRef.current.entries()];
+    if (snapshot.length === 0) return detailRef.current;
+    let task;
+    const run = async () => {
+      setSaving(true);
+      try {
+        const next = await api.saveParameterDraft(projectId, detailRef.current.kind, {
+          revision: detailRef.current.draftRevision,
+          changes: snapshot.map(([, change]) => change)
+        });
+        const remaining = /* @__PURE__ */ new Map();
+        for (const [key, current] of pendingRef.current.entries()) {
+          const sent = snapshot.find(([snapshotKey]) => snapshotKey === key)?.[1];
+          if (!sent || !sameValue(sent.value, current.value)) remaining.set(key, current);
+        }
+        setPendingBoth(remaining);
+        setSaveError(null);
+        commitDetail(next);
+        setActionError(null);
+        return next;
+      } catch (error) {
+        setSaveError(errorMessage(error));
+        return null;
+      } finally {
+        if (inFlightRef.current === task) inFlightRef.current = null;
+        setSaving(false);
+      }
+    };
+    task = run();
+    inFlightRef.current = task;
+    return task;
+  }, [api, commitDetail, projectId, setPendingBoth]);
+  flushRef.current = flushPending;
+  (0, import_react8.useEffect)(() => {
+    if (pending.size === 0) return;
+    const timer = window.setTimeout(() => {
+      void flushRef.current();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
+  (0, import_react8.useEffect)(() => () => {
+    if (pendingRef.current.size > 0) void flushRef.current();
+  }, []);
+  const effectiveIssues = (0, import_react8.useMemo)(() => detail.issues.filter((issue) => {
+    if (!issue.roomId || !issue.fieldKey) return true;
+    return !pending.has(pendingKey(issue.roomId, issue.fieldKey));
+  }), [detail.issues, pending]);
+  const errorCount = effectiveIssues.filter((issue) => issue.severity === "error").length;
+  const warningCount = effectiveIssues.filter((issue) => issue.severity === "warning").length;
+  const activeRows = (0, import_react8.useMemo)(() => detail.rows.filter((row) => row.active), [detail.rows]);
+  const visibleRows = (0, import_react8.useMemo)(() => {
+    const needle = search.trim().toLocaleLowerCase();
+    return detail.rows.filter((row) => {
+      if (needle && !row.roomLabel.toLocaleLowerCase().includes(needle) && !String(row.rowNumber).includes(needle)) return false;
+      if (onlyProblems && (!row.active || row.issues.length === 0)) return false;
+      return true;
+    });
+  }, [detail.rows, onlyProblems, search]);
+  const selectedRow = visibleRows.find((row) => row.id === selectedRoomId) ?? null;
+  (0, import_react8.useEffect)(() => {
+    if (visibleRows.some((row) => row.id === selectedRoomId)) return;
+    setSelectedRoomId(visibleRows[0]?.id ?? null);
+  }, [selectedRoomId, visibleRows]);
+  const groups = (0, import_react8.useMemo)(() => {
+    const grouped = /* @__PURE__ */ new Map();
+    for (const field of detail.fields) {
+      const list = grouped.get(field.group) ?? [];
+      list.push(field);
+      grouped.set(field.group, list);
+    }
+    return [...grouped.entries()];
+  }, [detail.fields]);
+  (0, import_react8.useEffect)(() => {
+    if (groupFilter !== "all" && !groups.some(([name]) => name === groupFilter)) setGroupFilter("all");
+  }, [groupFilter, groups]);
+  const displayedGroups = groupFilter === "all" ? groups : groups.filter(([name]) => name === groupFilter);
+  (0, import_react8.useEffect)(() => {
+    if (!focusTarget) return;
+    const timer = window.setTimeout(() => {
+      const row = detailRef.current.rows.find((candidate) => candidate.id === focusTarget.roomId);
+      if (row) {
+        const key = focusTarget.fieldKey ?? detailRef.current.fields.find((field) => field.key === "A")?.key ?? detailRef.current.fields[0]?.key;
+        const element = key ? document.getElementById(inputId(detailRef.current.kind, row.rowNumber, key)) : null;
+        if (element instanceof HTMLElement) {
+          element.scrollIntoView?.({ block: "center" });
+          element.focus?.();
+        }
+      }
+      setFocusTarget(null);
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [focusTarget, selectedRoomId, displayedGroups]);
+  const updateField = (roomId, fieldKey, value) => {
+    const next = new Map(pendingRef.current);
+    const key = pendingKey(roomId, fieldKey);
+    const row = detail.rows.find((candidate) => candidate.id === roomId);
+    if (!row) return;
+    if (sameValue(row.values[fieldKey] ?? null, value)) next.delete(key);
+    else next.set(key, { roomId, fieldKey, value });
+    setPendingBoth(next);
+    setSaveError(null);
+    setActionError(null);
+    setPublished(null);
+  };
+  const locateIssue = (issue) => {
+    if (!issue.roomId) return;
+    setSearch("");
+    setOnlyProblems(false);
+    setSelectedRoomId(issue.roomId);
+    setGroupFilter("all");
+    setFocusTarget({ roomId: issue.roomId, fieldKey: issue.fieldKey });
+  };
+  const locateFirstError = () => {
+    const first = effectiveIssues.find((issue) => issue.severity === "error");
+    if (!first) return;
+    setShowIssues(true);
+    if (first.roomId) setOnlyProblems(true);
+    locateIssue(first);
+  };
+  const handlePublish = async () => {
+    setActionError(null);
+    setPublished(null);
+    setDiscardArmed(false);
+    setPublishing(true);
+    try {
+      let attempts = 0;
+      while ((inFlightRef.current || pendingRef.current.size > 0) && attempts < 12) {
+        attempts += 1;
+        const result = await flushRef.current();
+        if (!result && (inFlightRef.current || pendingRef.current.size > 0)) {
+          setActionError("还有改动未保存为草稿，暂不能发布。请查看保存错误后重试。");
+          return;
+        }
+        if (inFlightRef.current) await inFlightRef.current;
+      }
+      if (inFlightRef.current || pendingRef.current.size > 0) {
+        setActionError("改动仍在保存，请稍候再发布。");
+        return;
+      }
+      const latest = detailRef.current;
+      if (latest.errors > 0) {
+        locateFirstError();
+        setActionError(`有 ${latest.errors} 项错误会阻止发布；已在下方定位。修正并等待草稿保存后再发布。`);
+        return;
+      }
+      const next = await api.publishParameterForm(projectId, latest.kind, { revision: latest.draftRevision });
+      commitDetail(next);
+      setDiscardArmed(false);
+      setShowIssues(next.errors > 0);
+      setPublished(next.requiresExcelRecalculation ? "已发布到项目交接工作簿。公式旧缓存已清除，需用 Excel/WPS 打开重算后才能作为计算结果；保存不等于用户确认全部工程假设，也不会自动把阶段标为完成。" : "已发布到项目交接工作簿，等待 Agent 核验。");
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setPublishing(false);
+    }
+  };
+  const handleDiscard = async () => {
+    if (!discardArmed) {
+      setDiscardArmed(true);
+      return;
+    }
+    setActionError(null);
+    setPublished(null);
+    try {
+      if (inFlightRef.current) await inFlightRef.current;
+      setPendingBoth(/* @__PURE__ */ new Map());
+      const next = await api.discardParameterDraft(projectId, detailRef.current.kind);
+      commitDetail(next);
+      setDiscardArmed(false);
+      setSaveError(null);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    }
+  };
+  const handleClose = async () => {
+    if (!onClose) return;
+    if (inFlightRef.current || pendingRef.current.size > 0) {
+      let attempts = 0;
+      while ((inFlightRef.current || pendingRef.current.size > 0) && attempts < 4) {
+        attempts += 1;
+        const result = await flushRef.current();
+        if (!result && (!detailRef.current || pendingRef.current.size > 0)) break;
+        if (inFlightRef.current) await inFlightRef.current;
+      }
+    }
+    if (inFlightRef.current || pendingRef.current.size > 0) {
+      setActionError("草稿还未保存完成，暂时不能收起。请查看保存错误后重试。");
+      return;
+    }
+    onClose();
+  };
+  const canEdit = detail.canEdit && !publishing;
+  const dirty = pending.size > 0 || saving || detail.isDirty || detail.state === "draft";
+  const stateText = pending.size > 0 ? `有 ${pending.size} 项改动尚未写入草稿${saving ? "（正在保存…）" : "（即将自动保存）"}` : saving ? "正在保存草稿…" : detail.isDirty || detail.state === "draft" ? "草稿已保存在工作台，尚未写入供计算的 Excel" : detail.state === "published" ? "已保存待 Agent 核验" : detail.stateLabel;
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-editor", "data-parameter-editor": detail.kind, "data-parameter-state": detail.state, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-between", style: { marginBottom: 9 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { style: { minWidth: 0 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("h4", { className: "ntfp-heading", children: [
+            detail.title,
+            " · ",
+            detail.version
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-badge", "data-tone": detail.state === "published" ? "success" : dirty ? "warning" : "info", children: detail.stateLabel }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-badge", children: "第 1 张工作表" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-subtle ntfp-path", children: [
+          detail.kind === "enclosure" ? "工作表：围护参数" : "工作表：参数录入",
+          detail.importSource ? ` · 导入来源：${detail.importSource}` : ""
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-toolbar", children: onClose ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-btn", onClick: () => void handleClose(), disabled: publishing, children: "收起编辑区" }) : null })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": detail.state === "conflict" || detail.state === "external_changed" ? "warning" : "info", style: { marginBottom: 9 }, children: detail.message }),
+    detail.sourceChanged || detail.conflict ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": "warning", role: "status", style: { marginBottom: 9 }, children: detail.conflict ? "检测到冲突：来源工作簿已在外部修改，且工作台有未发布草稿。草稿已保留，不会静默覆盖来源。请先核对差异、导出/备份草稿或按流程处理后重试。" : "来源已变化：外部工作簿内容或版本与当前草稿基准不同；发布前会重新核对，若草稿非空将拒绝覆盖。" }) : null,
+    detail.state === "published" && detail.requiresExcelRecalculation ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": "warning", style: { marginBottom: 9 }, role: "status", children: "需 Excel/WPS 重算：发布时已清除主表公式旧缓存并设置打开时全表重算；在真实电子表格重算并保存前，不应把派生结果当作最新数值。" }) : null,
+    published ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": "success", role: "status", style: { marginBottom: 9 }, children: published }) : null,
+    actionError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": "danger", role: "alert", style: { marginBottom: 9 }, children: actionError }) : null,
+    saveError ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-notice", "data-tone": "danger", role: "alert", style: { marginBottom: 9 }, children: [
+      "草稿保存失败：",
+      saveError,
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-btn", onClick: () => {
+        setSaveError(null);
+        void flushRef.current();
+      }, children: "重试保存" })
+    ] }) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-between", style: { alignItems: "center", marginBottom: 9 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-status-line", role: "status", "aria-live": "polite", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-badge", "data-tone": saving || pending.size > 0 ? "warning" : detail.state === "published" ? "success" : detail.state === "conflict" || detail.state === "external_changed" ? "danger" : "neutral", children: stateText }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-subtle", children: [
+          "草稿修订 ",
+          detail.draftRevision,
+          " · 更新 ",
+          formatTime(detail.updatedAt),
+          " · 发布 ",
+          formatTime(detail.publishedAt)
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-toolbar", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-btn", disabled: !canEdit || pending.size === 0 && !saving && !saveError, onClick: () => {
+          setSaveError(null);
+          void flushRef.current();
+        }, children: "立即保存草稿" }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-btn ntfp-btn-primary", disabled: !canEdit, onClick: () => void handlePublish(), children: publishing ? "正在校验并发布…" : "保存并发布" }),
+        detail.isDirty || pending.size > 0 || detail.state === "draft" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-btn ntfp-btn-danger", disabled: !canEdit || saving || publishing, onClick: () => void handleDiscard(), children: discardArmed ? "再次点击确认放弃草稿" : "放弃草稿" }) : null
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-row", style: { marginBottom: 9 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-badge", "data-tone": errorCount > 0 ? "danger" : "success", children: [
+        errorCount,
+        " 项错误"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-badge", "data-tone": warningCount > 0 ? "warning" : "neutral", children: [
+        warningCount,
+        " 项提醒"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-subtle", children: [
+        "活动房间 ",
+        activeRows.length,
+        " 间（共 ",
+        detail.rows.length,
+        " 个模板行）。错误阻止发布；提醒不阻止。"
+      ] })
+    ] }),
+    activeRows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": "info", role: "status", children: "当前尚无已启用的参数行。可直接从左侧模板空白行中选择并录入；保存草稿后该行即启用，也可先由上游预填房间名称再导入。本页不新增模板以外的行。" }) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-toolbar", style: { marginBottom: 9 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { className: "ntfp-input ntfp-search", type: "search", value: search, onChange: (event) => setSearch(event.target.value), placeholder: "搜索房间名称或行号…", "aria-label": "搜索房间" }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "ntfp-check", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("input", { type: "checkbox", checked: onlyProblems, onChange: (event) => setOnlyProblems(event.target.checked) }),
+          "只看有问题的房间（",
+          activeRows.filter((row) => row.issues.length > 0).length,
+          "）"
+        ] }),
+        search || onlyProblems ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-btn", onClick: () => {
+          setSearch("");
+          setOnlyProblems(false);
+        }, children: "清除筛选" }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-subtle", children: [
+          "显示 ",
+          visibleRows.length,
+          " / ",
+          detail.rows.length,
+          " 个模板行（已启用 ",
+          activeRows.length,
+          " 间）"
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-work", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("nav", { className: "ntfp-rooms", "aria-label": "活动房间", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-rooms-head", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { style: { fontSize: 12 }, children: "房间" }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-subtle", children: "点选一行，右侧逐项填写" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-room-list", children: [
+            visibleRows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-subtle", style: { padding: 10 }, children: "没有符合筛选条件的房间行。" }) : null,
+            visibleRows.map((row) => {
+              const errors = row.issues.filter((issue) => issue.severity === "error").length;
+              const warnings = row.issues.filter((issue) => issue.severity === "warning").length;
+              return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", className: "ntfp-room", "aria-current": row.id === selectedRow?.id, onClick: () => {
+                setSelectedRoomId(row.id);
+                setGroupFilter("all");
+              }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-room-name", children: row.roomLabel }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-room-meta ntfp-subtle", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+                    "第 ",
+                    row.rowNumber,
+                    " 行"
+                  ] }),
+                  !row.active ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { "data-blank-row": "true", children: "空白模板行 · 可填写启用" }) : null,
+                  row.active && errors > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-field-issue", "data-severity": "error", children: [
+                    errors,
+                    " 错误"
+                  ] }) : null,
+                  row.active && warnings > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-field-issue", "data-severity": "warning", children: [
+                    warnings,
+                    " 提醒"
+                  ] }) : null,
+                  row.active && errors === 0 && warnings === 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: "无问题" }) : null
+                ] })
+              ] }, row.id);
+            })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-form-pane", children: [
+          effectiveIssues.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", className: "ntfp-btn", "aria-expanded": showIssues, onClick: () => setShowIssues((value) => !value), children: [
+              showIssues ? "收起" : "展开",
+              "校验问题（",
+              errorCount,
+              " 错误 / ",
+              warningCount,
+              " 提醒）"
+            ] }),
+            showIssues ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("ul", { className: "ntfp-issue-list", style: { marginTop: 6 }, "aria-label": "校验问题列表", children: effectiveIssues.map((issue, index) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("li", { children: /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", onClick: () => locateIssue(issue), title: issue.roomId ? "定位到对应房间和字段" : "整表问题", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-badge", "data-tone": issue.severity === "error" ? "danger" : "warning", children: issue.severity === "error" ? "错误" : "提醒" }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { children: issue.roomLabel }),
+                issue.fieldKey ? ` · ${issue.fieldKey} 列` : "",
+                "：",
+                issue.message
+              ] })
+            ] }) }, `${issue.code}-${issue.roomId ?? "whole"}-${issue.fieldKey ?? "row"}-${index}`)) }) : null
+          ] }) : null,
+          selectedRow ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(import_jsx_runtime11.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-between", style: { alignItems: "center" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("h4", { className: "ntfp-heading", children: selectedRow.roomLabel }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-subtle", children: [
+                  "模板第 ",
+                  selectedRow.rowNumber,
+                  " 行 · 列字母仅用于和原表核对，保存只按允许字段提交。"
+                ] })
+              ] }),
+              selectedRow.suggestions.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-badge", "data-tone": "info", children: [
+                "有 ",
+                selectedRow.suggestions.length,
+                " 条功能建议待你确认"
+              ] }) : null
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-groups", role: "group", "aria-label": "按业务分组筛选字段", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("button", { type: "button", className: "ntfp-group-chip", "aria-pressed": groupFilter === "all", onClick: () => setGroupFilter("all"), children: "全部分组" }),
+              groups.map(([name, fields]) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", className: "ntfp-group-chip", "aria-pressed": groupFilter === name, onClick: () => setGroupFilter(name), children: [
+                name,
+                "（",
+                fields.length,
+                "）"
+              ] }, name))
+            ] }),
+            displayedGroups.map(([name, fields]) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("fieldset", { className: "ntfp-fieldset", "data-parameter-group": name, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("legend", { children: name }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-fields", children: fields.map((field) => {
+                const key = pendingKey(selectedRow.id, field.key);
+                const pendingChange = pending.get(key);
+                const original = selectedRow.values[field.key] ?? null;
+                const value = pendingChange ? pendingChange.value : original;
+                const readonly = selectedRow.readonlyFields.includes(field.key);
+                const fieldIssues = effectiveIssues.filter((issue) => issue.roomId === selectedRow.id && issue.fieldKey === field.key);
+                const suggestions = selectedRow.suggestions.filter((suggestion) => suggestion.fieldKey === field.key);
+                const inputValue = value === null || value === void 0 ? "" : String(value);
+                const aria = `${inputId(detail.kind, selectedRow.rowNumber, field.key)}-desc`;
+                return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-field", "data-parameter-field": field.key, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("label", { className: "ntfp-label", htmlFor: inputId(detail.kind, selectedRow.rowNumber, field.key), children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+                      field.label,
+                      field.unit ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-subtle", children: [
+                        "（",
+                        field.unit,
+                        "）"
+                      ] }) : null
+                    ] }),
+                    field.required ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "ntfp-required", title: "模板必填项", children: "必填" }) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-col", children: [
+                      field.column,
+                      readonly ? " · 只读" : ""
+                    ] })
+                  ] }),
+                  readonly ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-readonly", "aria-readonly": "true", id: inputId(detail.kind, selectedRow.rowNumber, field.key), children: value === null || value === "" ? "由模板公式/派生规则给出 · 当前不采用旧缓存，详见提示并用 Excel/WPS 重算" : inputValue }) : field.control === "select" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+                    "select",
+                    {
+                      id: inputId(detail.kind, selectedRow.rowNumber, field.key),
+                      className: "ntfp-input",
+                      value: inputValue,
+                      disabled: !canEdit,
+                      "aria-invalid": fieldIssues.some((issue) => issue.severity === "error"),
+                      "aria-describedby": aria,
+                      "data-invalid": fieldIssues.some((issue) => issue.severity === "error"),
+                      "data-pending": pendingChange ? "true" : void 0,
+                      onChange: (event) => updateField(selectedRow.id, field.key, editorInputValue(field.control, event.target.value)),
+                      onBlur: () => {
+                        if (pendingRef.current.size > 0) void flushRef.current();
+                      },
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: "", children: "未填写（请选择）" }),
+                        (selectedRow.options[field.key] ?? field.options ?? []).map((option) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("option", { value: option, children: option }, option))
+                      ]
+                    }
+                  ) : field.control === "number" ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                    "input",
+                    {
+                      id: inputId(detail.kind, selectedRow.rowNumber, field.key),
+                      className: "ntfp-input",
+                      type: "number",
+                      step: "any",
+                      inputMode: "decimal",
+                      value: inputValue,
+                      disabled: !canEdit,
+                      "aria-invalid": fieldIssues.some((issue) => issue.severity === "error"),
+                      "aria-describedby": aria,
+                      "data-invalid": fieldIssues.some((issue) => issue.severity === "error"),
+                      "data-pending": pendingChange ? "true" : void 0,
+                      onChange: (event) => updateField(selectedRow.id, field.key, editorInputValue(field.control, event.target.value)),
+                      onBlur: () => {
+                        if (pendingRef.current.size > 0) void flushRef.current();
+                      },
+                      onPaste: (event) => handleGridPaste(event, selectedRow, field, fields, canEdit, updateField)
+                    }
+                  ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                    "input",
+                    {
+                      id: inputId(detail.kind, selectedRow.rowNumber, field.key),
+                      className: "ntfp-input",
+                      type: "text",
+                      value: inputValue,
+                      disabled: !canEdit,
+                      "aria-invalid": fieldIssues.some((issue) => issue.severity === "error"),
+                      "aria-describedby": aria,
+                      "data-invalid": fieldIssues.some((issue) => issue.severity === "error"),
+                      "data-pending": pendingChange ? "true" : void 0,
+                      onChange: (event) => updateField(selectedRow.id, field.key, event.target.value === "" ? null : event.target.value),
+                      onBlur: () => {
+                        if (pendingRef.current.size > 0) void flushRef.current();
+                      }
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { id: aria, className: "ntfp-subtle", children: [
+                    field.hint ?? "",
+                    pendingChange ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { children: " · 本地已改，等待草稿保存" }) : null,
+                    fieldIssues.map((issue, index) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-field-issue", "data-severity": issue.severity, "data-param-issue": "true", children: issue.message }, `${issue.code}-${index}`))
+                  ] }),
+                  suggestions.map((suggestion) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                    SuggestionBox,
+                    {
+                      suggestion,
+                      unit: field.unit,
+                      disabled: !canEdit,
+                      onAccept: () => updateField(selectedRow.id, suggestion.fieldKey, suggestion.value)
+                    },
+                    `${suggestion.fieldKey}-${String(suggestion.value)}-${suggestion.reason}`
+                  ))
+                ] }, field.key);
+              }) })
+            ] }, name)),
+            selectedRow.references.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("details", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("summary", { className: "ntfp-subtle", style: { cursor: "pointer" }, children: [
+                "查看本行已有值记录（只读，",
+                selectedRow.references.length,
+                " 项；不替代模板保存与核验）"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-subtle", style: { display: "flex", gap: "3px 12px", flexWrap: "wrap", padding: "6px 0" }, children: selectedRow.references.map((reference) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+                reference.label,
+                "：",
+                reference.value
+              ] }, `${reference.label}-${reference.value}`)) })
+            ] }) : null
+          ] }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "ntfp-notice", "data-tone": "info", children: "当前筛选下没有可显示的房间行。清空搜索或关闭“只看有问题”即可重新选择。" })
+        ] })
+      ] })
+    ] })
+  ] });
+}
+function SuggestionBox({ suggestion, unit, disabled, onAccept }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "ntfp-suggestion", "data-parameter-suggestion": suggestion.fieldKey, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("strong", { children: "程序建议值（尚未采用，需你确认）" }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { children: [
+      suggestion.label,
+      "：",
+      String(suggestion.value),
+      unit ? ` ${unit}` : ""
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "ntfp-subtle", children: [
+      "依据：",
+      suggestion.reason
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("button", { type: "button", disabled, onClick: onAccept, children: [
+      "确认采用建议值 ",
+      String(suggestion.value),
+      unit ? ` ${unit}` : ""
+    ] })
+  ] });
+}
+function handleGridPaste(event, row, field, groupFields, canEdit, update) {
+  if (!canEdit) return;
+  const text = event.clipboardData.getData("text/plain");
+  if (!text || !text.includes("	")) return;
+  const parts = text.replace(/\r/g, "").trimEnd().split("\n")[0].split("	");
+  if (parts.length <= 1) return;
+  event.preventDefault();
+  const targets = groupFields.filter((candidate) => candidate.control !== "select" && !row.readonlyFields.includes(candidate.key));
+  const start = targets.findIndex((candidate) => candidate.key === field.key);
+  if (start < 0) return;
+  for (let offset = 0; offset < parts.length && start + offset < targets.length; offset += 1) {
+    const raw = parts[offset].trim();
+    update(row.id, targets[start + offset].key, editorInputValue(targets[start + offset].control, raw));
+  }
+}
+
+// src/workbench/ui/parameters/styles.ts
+var parametersCss = `
+.ntfp-root {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  color: var(--dsw-alias-label-primary, CanvasText);
+  font-size: 13px; line-height: 1.55;
+}
+.ntfp-root :is(button, input, select):focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #2f76e8); outline-offset: 2px;
+}
+.ntfp-root button, .ntfp-root input, .ntfp-root select { font-family: inherit; }
+.ntfp-card {
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, CanvasText 4%, transparent));
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.ntfp-heading { margin: 0; font-size: 15px; font-weight: 650; }
+.ntfp-subtle { color: var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent)); font-size: 12px; line-height: 1.6; }
+.ntfp-muted { color: var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 52%, transparent)); }
+.ntfp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ntfp-between { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ntfp-btn {
+  font: inherit; line-height: 1.5; cursor: pointer; border-radius: 7px; padding: 5px 12px;
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  color: var(--dsw-alias-label-primary, CanvasText); background: transparent; white-space: nowrap;
+}
+.ntfp-btn:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary, #2f76e8); }
+.ntfp-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ntfp-btn-primary {
+  color: #fff; background: var(--dsw-alias-brand-primary, #2f76e8); border-color: transparent;
+}
+.ntfp-btn-primary:hover:not(:disabled) { border-color: transparent; filter: brightness(1.08); }
+.ntfp-btn-danger { color: #c84b4b; }
+.ntfp-badge {
+  display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; line-height: 1.6;
+  white-space: nowrap; color: var(--dsw-alias-label-secondary, CanvasText); background: color-mix(in srgb, CanvasText 7%, transparent);
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+}
+.ntfp-badge[data-tone="info"] { color: #2367c9; background: color-mix(in srgb, #2f76e8 12%, transparent); border-color: color-mix(in srgb, #2f76e8 32%, transparent); }
+.ntfp-badge[data-tone="success"] { color: #127a54; background: color-mix(in srgb, #1c9a6b 12%, transparent); border-color: color-mix(in srgb, #1c9a6b 32%, transparent); }
+.ntfp-badge[data-tone="warning"] { color: #a26712; background: color-mix(in srgb, #d18a28 14%, transparent); border-color: color-mix(in srgb, #d18a28 38%, transparent); }
+.ntfp-badge[data-tone="danger"] { color: #bd3b3b; background: color-mix(in srgb, #d25050 12%, transparent); border-color: color-mix(in srgb, #d25050 34%, transparent); }
+.ntfp-notice {
+  border-radius: 8px; padding: 8px 11px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  background: color-mix(in srgb, CanvasText 4%, transparent);
+}
+.ntfp-notice[data-tone="info"] { border-color: color-mix(in srgb, #2f76e8 32%, transparent); background: color-mix(in srgb, #2f76e8 9%, transparent); }
+.ntfp-notice[data-tone="warning"] { border-color: color-mix(in srgb, #d18a28 38%, transparent); background: color-mix(in srgb, #d18a28 11%, transparent); }
+.ntfp-notice[data-tone="danger"] { border-color: color-mix(in srgb, #d25050 38%, transparent); background: color-mix(in srgb, #d25050 9%, transparent); color: #b43333; }
+.ntfp-notice[data-tone="success"] { border-color: color-mix(in srgb, #1c9a6b 34%, transparent); background: color-mix(in srgb, #1c9a6b 9%, transparent); }
+.ntfp-source-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; }
+.ntfp-source-card {
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  border-radius: 9px; padding: 12px 13px; display: flex; flex-direction: column; gap: 7px; min-width: 0;
+  background: color-mix(in srgb, CanvasText 2%, transparent);
+}
+.ntfp-source-card[data-selected="true"] { border-color: color-mix(in srgb, var(--dsw-alias-brand-primary, #2f76e8) 55%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, #2f76e8 9%, transparent); }
+.ntfp-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.ntfp-editor { border-top: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent)); padding-top: 12px; }
+.ntfp-toolbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ntfp-input {
+  font: inherit; color: inherit; background: transparent; min-width: 0; border-radius: 6px; padding: 5px 9px;
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 20%, transparent));
+}
+.ntfp-input:focus { border-color: var(--dsw-alias-brand-primary, #2f76e8); }
+.ntfp-input:disabled { opacity: .62; background: color-mix(in srgb, CanvasText 4%, transparent); }
+.ntfp-input[data-invalid="true"] { border-color: #d25050; box-shadow: 0 0 0 1px color-mix(in srgb, #d25050 22%, transparent); }
+.ntfp-input[data-pending="true"] { border-color: #2f76e8; }
+.ntfp-search { width: min(270px, 100%); }
+.ntfp-work { display: grid; grid-template-columns: minmax(190px, 236px) minmax(0, 1fr); gap: 12px; align-items: start; min-width: 0; }
+.ntfp-rooms { border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent)); border-radius: 9px; overflow: hidden; min-width: 0; }
+.ntfp-rooms-head { padding: 9px 10px; border-bottom: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent)); display: flex; flex-direction: column; gap: 7px; }
+.ntfp-room-list { max-height: 560px; overflow: auto; display: flex; flex-direction: column; }
+.ntfp-room {
+  border: none; border-bottom: 1px solid color-mix(in srgb, CanvasText 7%, transparent); background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.ntfp-room:hover { background: color-mix(in srgb, CanvasText 4%, transparent); }
+.ntfp-room[aria-current="true"] { background: color-mix(in srgb, #2f76e8 10%, transparent); box-shadow: inset 3px 0 0 var(--dsw-alias-brand-primary, #2f76e8); }
+.ntfp-room-name { font-weight: 600; overflow-wrap: anywhere; }
+.ntfp-room-meta { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+.ntfp-form-pane { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ntfp-groups { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ntfp-group-chip { border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent)); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.ntfp-group-chip[aria-pressed="true"] { border-color: var(--dsw-alias-brand-primary, #2f76e8); background: color-mix(in srgb, #2f76e8 11%, transparent); color: var(--dsw-alias-brand-primary, #2f76e8); }
+.ntfp-fieldset { border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent)); border-radius: 9px; padding: 10px 12px 12px; margin: 0; min-width: 0; }
+.ntfp-fieldset legend { padding: 0 5px; font-weight: 650; font-size: 13px; }
+.ntfp-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 11px 13px; align-items: start; }
+.ntfp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ntfp-label { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-weight: 600; font-size: 12.5px; }
+.ntfp-col { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 400; color: var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 52%, transparent)); }
+.ntfp-required { color: #c84b4b; font-size: 11px; }
+.ntfp-field .ntfp-input { width: 100%; box-sizing: border-box; }
+.ntfp-readonly { padding: 5px 9px; border-radius: 6px; border: 1px dashed var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 26%, transparent)); background: color-mix(in srgb, CanvasText 4%, transparent); color: var(--dsw-alias-label-secondary, CanvasText); overflow-wrap: anywhere; min-height: 30px; box-sizing: border-box; }
+.ntfp-field-issue { font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.ntfp-field-issue[data-severity="error"] { color: #c43d3d; }
+.ntfp-field-issue[data-severity="warning"] { color: #a26712; }
+.ntfp-suggestion { border: 1px dashed color-mix(in srgb, #2f76e8 40%, transparent); background: color-mix(in srgb, #2f76e8 6%, transparent); border-radius: 6px; padding: 5px 7px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.ntfp-suggestion button { font: inherit; font-size: 11.5px; cursor: pointer; border: 1px solid color-mix(in srgb, #2f76e8 38%, transparent); color: var(--dsw-alias-brand-primary, #2f76e8); background: transparent; border-radius: 5px; padding: 2px 6px; align-self: flex-start; text-align: left; white-space: normal; }
+.ntfp-issue-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; max-height: 240px; overflow: auto; }
+.ntfp-issue-list button { font: inherit; font-size: 12px; color: inherit; border: none; background: transparent; cursor: pointer; padding: 3px 2px; text-align: left; display: flex; gap: 6px; align-items: baseline; width: 100%; }
+.ntfp-issue-list button:hover { text-decoration: underline; }
+.ntfp-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+.ntfp-status-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; }
+@media (max-width: 680px) {
+  .ntfp-work { grid-template-columns: minmax(0, 1fr); }
+  .ntfp-room-list { max-height: 190px; }
+  .ntfp-card { padding: 11px 12px; }
+  .ntfp-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ntfp-root * { scroll-behavior: auto !important; transition: none !important; }
+}
+`;
+
+// src/workbench/ui/parameters/ParameterWorkbench.tsx
+var import_jsx_runtime12 = require("react/jsx-runtime");
+function messageOf(error) {
+  if (error && typeof error === "object") {
+    const candidate = error;
+    if (typeof candidate.message === "string" && candidate.message) {
+      return `${candidate.message}${typeof candidate.code === "string" ? `（${candidate.code}）` : ""}`;
+    }
+  }
+  return typeof error === "string" ? error : "参数录入区操作失败，请稍后重试。";
+}
+function summaryOf(detail) {
+  const { fields: _fields, rows: _rows, issues: _issues, importSource: _importSource, ...summary } = detail;
+  return summary;
+}
+function toneOf(summary) {
+  if (summary.conflict || summary.state === "conflict" || summary.state === "invalid_template") return "danger";
+  if (summary.state === "published") return "success";
+  if (summary.state === "draft" || summary.isDirty || summary.sourceChanged || summary.state === "external_changed") return "warning";
+  if (summary.state === "ready_to_import" || summary.state === "ready") return "info";
+  return "neutral";
+}
+function timeOf(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", { hour12: false });
+}
+function ParameterWorkbench({ api, projectId }) {
+  const supported = typeof api.getParameterForms === "function";
+  const [view, setView] = (0, import_react9.useState)(null);
+  const [loading, setLoading] = (0, import_react9.useState)(true);
+  const [refreshing, setRefreshing] = (0, import_react9.useState)(false);
+  const [error, setError] = (0, import_react9.useState)(null);
+  const [busyKind, setBusyKind] = (0, import_react9.useState)(null);
+  const [editor, setEditor] = (0, import_react9.useState)(null);
+  const requestSeq = (0, import_react9.useRef)(0);
+  const mounted = (0, import_react9.useRef)(true);
+  (0, import_react9.useEffect)(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const loadView = (0, import_react9.useCallback)(async (background = false) => {
+    if (!supported) return;
+    const seq = ++requestSeq.current;
+    if (background) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const next = await api.getParameterForms(projectId);
+      if (!mounted.current || seq !== requestSeq.current) return;
+      setView(next);
+    } catch (caught) {
+      if (mounted.current && seq === requestSeq.current) setError(messageOf(caught));
+    } finally {
+      if (mounted.current && seq === requestSeq.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [api, projectId, supported]);
+  (0, import_react9.useEffect)(() => {
+    setView(null);
+    setEditor(null);
+    setError(null);
+    void loadView(false);
+  }, [loadView]);
+  const syncSummary = (0, import_react9.useCallback)((detail) => {
+    setView((current) => {
+      if (!current || current.projectId !== projectId) return current;
+      const summary = summaryOf(detail);
+      return { ...current, items: current.items.map((item) => item.kind === summary.kind ? summary : item) };
+    });
+  }, [projectId]);
+  const openEditor = (detail) => {
+    syncSummary(detail);
+    setEditor({ kind: detail.kind, detail, nonce: Date.now() });
+  };
+  const openForm = async (kind) => {
+    if (busyKind) return;
+    setBusyKind(kind);
+    setError(null);
+    try {
+      const detail = await api.getParameterForm(projectId, kind);
+      if (mounted.current) openEditor(detail);
+    } catch (caught) {
+      if (mounted.current) setError(messageOf(caught));
+    } finally {
+      if (mounted.current) setBusyKind(null);
+    }
+  };
+  const importForm = async (kind) => {
+    if (busyKind) return;
+    setBusyKind(kind);
+    setError(null);
+    try {
+      const detail = await api.importParameterWorkbook(projectId, kind);
+      if (mounted.current) openEditor(detail);
+    } catch (caught) {
+      if (mounted.current) setError(messageOf(caught));
+    } finally {
+      if (mounted.current) setBusyKind(null);
+    }
+  };
+  if (!supported) return null;
+  const closeEditor = () => {
+    setEditor(null);
+    void loadView(true);
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "ntfp-root", "aria-labelledby": "ntfp-heading", "data-workbench-parameters": projectId, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("style", { children: parametersCss }),
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-card", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-between", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { style: { minWidth: 0 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h3", { className: "ntfp-heading", id: "ntfp-heading", children: "参数录入" }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-subtle", style: { marginTop: 3 }, children: "围护结构 v7「围护参数」与室内热源 v18「参数录入」第一张工作表。改值先进入工作台草稿并自动保存；校验通过后显式发布到项目交接工作簿，由 Agent 从最新已发布版接续。" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-toolbar", children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", className: "ntfp-btn", disabled: refreshing || busyKind !== null, onClick: () => void loadView(true), children: refreshing ? "正在重新检查…" : "重新检查来源与草稿" }) })
+      ] }),
+      error ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-notice", "data-tone": "danger", role: "alert", children: [
+        error,
+        " ",
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", className: "ntfp-btn", onClick: () => void loadView(true), children: "重试加载" })
+      ] }) : null,
+      loading && !view ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-notice", "data-tone": "info", role: "status", children: "正在检查两张参数表的来源、草稿与发布状态…" }) : null,
+      view ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+        view.notice ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-notice", "data-tone": "info", role: "status", children: view.notice }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-source-cards", children: view.items.map((item) => {
+          const waiting = item.state === "waiting_source" || item.state === "missing_source" || item.state === "invalid_template";
+          const canOpen = item.canEdit || item.isDirty || item.state === "published" || item.state === "conflict" || item.state === "external_changed" || item.state === "draft";
+          const importing = item.canImport && item.state === "ready_to_import";
+          const isBusy = busyKind === item.kind;
+          return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("article", { className: "ntfp-source-card", "data-parameter-source": item.kind, "data-selected": editor?.kind === item.kind, "aria-busy": isBusy, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-between", style: { alignItems: "center" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-row", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("strong", { style: { fontSize: 14 }, children: item.title }),
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-badge", children: item.version })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-badge", "data-tone": toneOf(item), children: item.stateLabel })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-subtle ntfp-path", title: item.handoffPath, children: [
+              "固定交接位置：",
+              item.handoffPath
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-notice", "data-tone": toneOf(item) === "danger" ? "danger" : toneOf(item) === "warning" ? "warning" : "info", style: { fontSize: 12 }, children: item.message }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-row", style: { gap: 6 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "ntfp-badge", "data-tone": item.errors > 0 ? "danger" : "success", children: [
+                item.errors,
+                " 错误"
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "ntfp-badge", "data-tone": item.warnings > 0 ? "warning" : "neutral", children: [
+                item.warnings,
+                " 提醒"
+              ] }),
+              item.isDirty ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-badge", "data-tone": "warning", children: "草稿未发布" }) : null,
+              item.sourceChanged ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-badge", "data-tone": "warning", children: "来源已变化" }) : null,
+              item.conflict ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-badge", "data-tone": "danger", children: "冲突待处理" }) : null
+            ] }),
+            item.updatedAt ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "ntfp-subtle", children: [
+              "草稿更新：",
+              timeOf(item.updatedAt),
+              item.publishedAt ? ` · 最近发布：${timeOf(item.publishedAt)}` : ""
+            ] }) : null,
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-row", style: { marginTop: 2 }, children: importing ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", className: "ntfp-btn ntfp-btn-primary", disabled: busyKind !== null, onClick: () => void importForm(item.kind), children: isBusy ? "正在导入…" : "确认导入并编辑" }),
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-subtle", children: "复制到工作台草稿区，不改原文件。" })
+            ] }) : canOpen ? /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(import_jsx_runtime12.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", className: item.state === "published" ? "ntfp-btn" : "ntfp-btn ntfp-btn-primary", disabled: busyKind !== null, onClick: () => void openForm(item.kind), children: isBusy ? "正在打开…" : item.state === "conflict" ? "查看冲突并保留草稿" : item.state === "published" ? "查看 / 继续修改" : "打开编辑" }),
+              waiting ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-subtle", children: "重新检查后再试。" }) : null
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "ntfp-subtle", children: "现在不可填写。请按上面的说明先完成上游准备，再点“重新检查来源与草稿”。" }) })
+          ] }, item.kind);
+        }) }),
+        view.items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-notice", "data-tone": "warning", children: "此工程暂无可显示的两张参数表。" }) : null
+      ] }) : null,
+      editor ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+        ParameterFormEditor,
+        {
+          api,
+          projectId,
+          initialDetail: editor.detail,
+          onDetailChanged: syncSummary,
+          onClose: closeEditor
+        },
+        `${editor.kind}:${editor.nonce}`
+      ) : view && !loading ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "ntfp-subtle", children: "打开任一张表后，将在这里逐房间填写。保存草稿不会修改计算文件；只有“保存并发布”会写回真实工作簿。" }) : null
+    ] })
+  ] });
+}
+
+// src/workbench/client/page.tsx
+var import_jsx_runtime13 = require("react/jsx-runtime");
 var defaultApi = createWorkbenchClient();
 var labelPrimary = "var(--dsw-alias-label-primary, CanvasText)";
 var labelSecondary = "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))";
@@ -7011,7 +7920,7 @@ var shellCss = `
 }
 `;
 function WorkbenchIcon({ size = 20 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
     "svg",
     {
       width: size,
@@ -7024,22 +7933,22 @@ function WorkbenchIcon({ size = 20 }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("rect", { x: "3", y: "3", width: "18", height: "18", rx: "4" }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("path", { d: "M7.5 8h5.5M7.5 12h3M7.5 16h3" }),
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("path", { d: "m14.4 12.3 1.6 1.6 3-3.2" })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("rect", { x: "3", y: "3", width: "18", height: "18", rx: "4" }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("path", { d: "M7.5 8h5.5M7.5 12h3M7.5 16h3" }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("path", { d: "m14.4 12.3 1.6 1.6 3-3.2" })
       ]
     }
   );
 }
 function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
-  const [selectedProjectId, setSelectedProjectId] = (0, import_react8.useState)(null);
-  const registeredPicker = (0, import_react8.useSyncExternalStore)(
+  const [selectedProjectId, setSelectedProjectId] = (0, import_react10.useState)(null);
+  const registeredPicker = (0, import_react10.useSyncExternalStore)(
     subscribeDefaultDirectoryPicker,
     getDefaultDirectoryPicker,
     getDefaultDirectoryPicker
   );
   const directoryPicker = pickDirectory === void 0 ? registeredPicker : pickDirectory;
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
     "div",
     {
       "data-workbench-shell": "ntfhjs.workbench",
@@ -7053,15 +7962,15 @@ function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
         background: "radial-gradient(1100px 440px at 12% -12%, color-mix(in srgb, #3579f6 13%, transparent), transparent 62%), var(--dsw-alias-bg-base, transparent)"
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("style", { children: shellCss }),
-        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("style", { children: shellCss }),
+        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           ProjectLibrary,
           {
             api,
             onOpenProject: (projectId) => setSelectedProjectId(projectId),
             pickDirectory: directoryPicker
           }
-        ) }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+        ) }) : /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
           "div",
           {
             "data-workbench-route": "project",
@@ -7077,7 +7986,7 @@ function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
               minWidth: 0
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+              /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
                 "header",
                 {
                   style: {
@@ -7089,7 +7998,7 @@ function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
                     minWidth: 0
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+                    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
                       "button",
                       {
                         type: "button",
@@ -7098,12 +8007,12 @@ function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
                         onClick: () => setSelectedProjectId(null),
                         "aria-label": "返回项目库",
                         children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { "aria-hidden": "true", style: { fontSize: 15, lineHeight: 1 }, children: "←" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { "aria-hidden": "true", style: { fontSize: 15, lineHeight: 1 }, children: "←" }),
                           "返回项目库"
                         ]
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+                    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
                       "div",
                       {
                         style: {
@@ -7117,11 +8026,11 @@ function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
                           lineHeight: 1.5
                         },
                         children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: { display: "inline-flex", color: "var(--dsw-alias-brand-primary, #2f76e8)" }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WorkbenchIcon, { size: 18 }) }),
-                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: { color: labelPrimary, fontWeight: 600 }, children: "负荷计算工作台" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { "aria-hidden": "true", style: { color: labelTertiary }, children: "·" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: { color: labelTertiary }, children: "当前工程" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: { display: "inline-flex", color: "var(--dsw-alias-brand-primary, #2f76e8)" }, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(WorkbenchIcon, { size: 18 }) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: { color: labelPrimary, fontWeight: 600 }, children: "负荷计算工作台" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { "aria-hidden": "true", style: { color: labelTertiary }, children: "·" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { style: { color: labelTertiary }, children: "当前工程" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
                             "span",
                             {
                               "data-workbench-project-id": selectedProjectId,
@@ -7141,8 +8050,9 @@ function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
                   ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WorkflowGuide, { api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(ParameterWorkbench, { api, projectId: selectedProjectId }, `parameters:${selectedProjectId}`),
+              /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(WorkflowGuide, { api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`),
+              /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
                 ResultsPanel,
                 {
                   api,

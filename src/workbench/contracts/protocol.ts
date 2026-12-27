@@ -16,6 +16,12 @@ export const WORKBENCH_API_METHODS = [
   'startRoomSheets',
   'getRoomSheetJob',
   'exportRoomSheets',
+  'getParameterForms',
+  'getParameterForm',
+  'importParameterWorkbook',
+  'saveParameterDraft',
+  'discardParameterDraft',
+  'publishParameterForm',
   'openFile',
 ] as const satisfies readonly (keyof WorkbenchApi)[]
 

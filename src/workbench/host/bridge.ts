@@ -33,6 +33,12 @@ const ARITY: Record<WorkbenchApiMethod, number> = {
   startRoomSheets: 1,
   getRoomSheetJob: 1,
   exportRoomSheets: 1,
+  getParameterForms: 1,
+  getParameterForm: 2,
+  importParameterWorkbook: 2,
+  saveParameterDraft: 3,
+  discardParameterDraft: 2,
+  publishParameterForm: 3,
   openFile: 1,
 }
 
@@ -155,6 +161,7 @@ async function dispatch(
     case 'getProgress':
     case 'getSummary':
     case 'getRoomSheetJob':
+    case 'getParameterForms':
       needString(params[0], '工程标识/任务标识')
       break
     case 'getPrompt':
@@ -202,6 +209,18 @@ async function dispatch(
         throw new WorkbenchError('INVALID_INPUT', '房间标识列表格式无效。')
       }
       needString(params[2], '简略表指纹')
+      break
+    case 'getParameterForm':
+    case 'importParameterWorkbook':
+    case 'discardParameterDraft':
+      needString(params[0], '工程标识')
+      if (params[1] !== 'enclosure' && params[1] !== 'heat') throw new WorkbenchError('INVALID_INPUT', '参数录入表类型必须是 enclosure 或 heat。')
+      break
+    case 'saveParameterDraft':
+    case 'publishParameterForm':
+      needString(params[0], '工程标识')
+      if (params[1] !== 'enclosure' && params[1] !== 'heat') throw new WorkbenchError('INVALID_INPUT', '参数录入表类型必须是 enclosure 或 heat。')
+      needObject(params[2], method === 'saveParameterDraft' ? '草稿参数' : '发布参数')
       break
     case 'startRoomSheets':
     case 'exportRoomSheets':

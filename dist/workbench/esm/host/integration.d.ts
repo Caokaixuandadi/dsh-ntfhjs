@@ -3,6 +3,7 @@ import type { HostContextLike } from './index.js';
 import { type ProjectLibrary } from './projects/index.js';
 import { type WorkflowService } from '../core/workflow/index.js';
 import { type SummaryService } from '../core/summary/index.js';
+import { type ParameterService } from '../core/parameters/service.js';
 import { type RoomSheetService, type RoomSheetServiceDependencies } from '../core/sheets/index.js';
 import type { WorkbenchFileRegistration } from './registry.js';
 /** 与根插件 makeLogger / ctx.logger 兼容的最小日志形状（只使用告警）。 */
@@ -41,6 +42,7 @@ export interface IntegratedWorkbench {
     readonly library: ProjectLibrary;
     readonly workflow: WorkflowService;
     readonly summary: SummaryService;
+    readonly parameters: ParameterService;
     readonly sheets: RoomSheetService;
     /** 安装完成后由宿主注入真实登记簿；之后每次摘要读取/出书都会重新登记可打开产物。 */
     setRegisterFile(register: ((input: WorkbenchFileRegistration) => unknown) | undefined): void;

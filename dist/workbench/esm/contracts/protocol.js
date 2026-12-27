@@ -12,6 +12,12 @@ export const WORKBENCH_API_METHODS = [
     'startRoomSheets',
     'getRoomSheetJob',
     'exportRoomSheets',
+    'getParameterForms',
+    'getParameterForm',
+    'importParameterWorkbook',
+    'saveParameterDraft',
+    'discardParameterDraft',
+    'publishParameterForm',
     'openFile',
 ];
 export function isWorkbenchApiMethod(value) {

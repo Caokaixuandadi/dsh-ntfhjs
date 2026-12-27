@@ -1,6 +1,7 @@
 import { WorkbenchError } from '../contracts/errors.js';
 import { WORKBENCH_STAGE_IDS, WORKBENCH_STAGE_STATUSES } from '../contracts/types.js';
 import { MOCK_API_NOTICE, MOCK_JOB_IDS, MOCK_ROOT, MOCK_ROOM_IDS, MOCK_SHEET_REVIEW_WARNINGS, mockFixtures, mockPrompt, } from './fixtures.js';
+import { createMockParameterApi } from './parameters.js';
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
@@ -374,6 +375,7 @@ export function createMockWorkbenchApi(options = {}) {
     const openFile = async (_input) => {
         throw new WorkbenchError('FILE_OPEN_UNAVAILABLE', '模拟适配器不会打开本机文件（模拟）。请在正式宿主中打开已登记的真实文件。');
     };
+    const parameterApi = createMockParameterApi((projectId) => { void project(projectId); });
     return {
         mode: 'mock',
         notice: MOCK_API_NOTICE,
@@ -392,6 +394,7 @@ export function createMockWorkbenchApi(options = {}) {
         startRoomSheets,
         getRoomSheetJob,
         exportRoomSheets,
+        ...parameterApi,
         openFile,
     };
 }

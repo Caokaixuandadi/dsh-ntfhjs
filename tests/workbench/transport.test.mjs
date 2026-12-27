@@ -28,6 +28,12 @@ test('生产传输门面以同源 POST 调用固定 RPC 路径，方法、参数
     startRoomSheets: [{ projectId: 'p-1', roomIds: ['r1'], summaryFingerprint: 'fp' }],
     getRoomSheetJob: ['job-1'],
     exportRoomSheets: [{ jobId: 'job-1', destinationDirectory: 'D:\\out' }],
+    getParameterForms: ['p-1'],
+    getParameterForm: ['p-1', 'enclosure'],
+    importParameterWorkbook: ['p-1', 'enclosure'],
+    saveParameterDraft: ['p-1', 'enclosure', { revision: 1, changes: [] }],
+    discardParameterDraft: ['p-1', 'enclosure'],
+    publishParameterForm: ['p-1', 'enclosure', { revision: 1 }],
     openFile: [{ projectId: 'p-1', path: 'D:\\p\\out.xlsx' }],
   }
   assert.deepEqual(Object.keys(argumentsByMethod).sort(), [...WORKBENCH_API_METHODS].sort())

@@ -6,6 +6,7 @@ import type { DirectoryPicker } from '../ui/directory-choice.js'
 import { ProjectLibrary } from '../ui/project-library/index.js'
 import { WorkflowGuide } from '../ui/workflow/index.js'
 import { ResultsPanel } from '../ui/results/index.js'
+import { ParameterWorkbench } from '../ui/parameters/index.js'
 
 const defaultApi = createWorkbenchClient()
 
@@ -180,6 +181,7 @@ export function WorkbenchPage({ api = defaultApi, pickDirectory }: WorkbenchPage
           </header>
 
           {/* key 让同一组件在返回后再次进入另一工程时从干净状态开始；两个模块共享当前工程 id。 */}
+          <ParameterWorkbench key={`parameters:${selectedProjectId}`} api={api} projectId={selectedProjectId} />
           <WorkflowGuide key={`workflow:${selectedProjectId}`} api={api} projectId={selectedProjectId} />
           <ResultsPanel
             key={`results:${selectedProjectId}`}

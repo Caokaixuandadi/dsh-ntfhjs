@@ -26,6 +26,6 @@ export declare const WORKBENCH_ROUTE: {
     kind: "exact";
     path: string;
 };
-export declare const WORKBENCH_METHODS: readonly ["listProjects", "createProject", "getProject", "getProgress", "getPrompt", "reportStage", "getSummary", "getRoomSheetStates", "startRoomSheets", "getRoomSheetJob", "exportRoomSheets", "openFile"];
+export declare const WORKBENCH_METHODS: readonly ["listProjects", "createProject", "getProject", "getProgress", "getPrompt", "reportStage", "getSummary", "getRoomSheetStates", "startRoomSheets", "getRoomSheetJob", "exportRoomSheets", "getParameterForms", "getParameterForm", "importParameterWorkbook", "saveParameterDraft", "discardParameterDraft", "publishParameterForm", "openFile"];
 /** 保留给宿主集成方的结构化错误探测。 */
 export declare function isKnownWorkbenchError(error: unknown): boolean;

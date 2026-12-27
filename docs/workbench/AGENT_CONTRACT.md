@@ -3,7 +3,7 @@
 > 面向 02–09。先读本文件，再读任务包里的 `00_共享接口约定.md`。
 > 逻辑语义以 00 为准；**可编译的类型、方法名、错误码、路由和装配入口以本文件及 `src/workbench/contracts/` 为准**。这里的路径都相对插件仓库根目录。
 >
-> **当前交付状态（v2.1.2）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录。`dsh-ntfhjs@2.1.0` 已由 09 接通真实后端；v2.1.0 因待核对警告未贯通与缺少真实重新生成入口被拒收，v2.1.1 已关闭两项阻断（旧标签与旧包都保留）。当前候选 `dsh-ntfhjs@2.1.2` 在 2.1.1 上新增原生文件夹选择器，完整验收、修复证据、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
+> **当前交付状态（v2.2.0）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录。`dsh-ntfhjs@2.1.0` 已由 09 接通真实后端；v2.1.0 因待核对警告未贯通与缺少真实重新生成入口被拒收，v2.1.1 已关闭两项阻断（旧标签与旧包都保留）；v2.1.2 新增原生文件夹选择器。当前候选 `dsh-ntfhjs@2.2.0` 在 2.1.2 上新增真实围护 v7 / 室内热源 v18 参数录入工作台（本文件第 11 节），完整验收、修复证据、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
 
 ## 1. 这座底座现在是什么
 
@@ -221,3 +221,48 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 - **自动验证**：新增 8 项（`directory-picker.test.mjs` 4、`06-project-library.test.mjs` 3、`08-results-sheets.test.mjs` 1），全量 **198/198 通过**；typecheck exit 0；build exit 0，ESM 132 文件、client.js 285.0 KiB（291,841 字节，SHA-256 `4ad19c312eb477d23d631e7106bf123246f1cbb5cd144843cb8724db6690d348`）。
 - **真机与未验证边界**：DSH_HOME `_e2e09\dsh-home` / profile wb09 安装 `release\10-ntfhjs-2.1.2\dsh-ntfhjs-2.1.2.tgz`，监听 50227。新建项目对话框（09-25）与导出表单（09-26）都出现「选择文件夹…」，点击后（09-27/09-28）按钮变「正在选择…」、控件锁定；只读进程查询看到 DeepSeek Harness 进程的原生窗口 `Select Workspace Directory`，重载页面后关闭。CUA 访问 DSH 桌面窗口授权超时，未能在原生对话框内实际点选，因此回填/提交真机链路未走完，不冒充通过；由真实 React 事件+实际 API 参数自动测试覆盖。另：同次真机点单间「重新生成并复核」仍走真实 fill/verify，1F-01 新产物目录 `f26f1ec0-4ee6167955c5`，8 条 warnings/needsReview:true 保持不变，verify passed、0 失败。
 - **发布**：package.json 2.1.2；新候选 `release\10-ntfhjs-2.1.2\`，附注 tag `v2.1.2`；v2.1.0/v2.1.1 标签与旧包未动，未发布 npm/远端，未改用户真实 `.dsh`。
+
+## 11. v2.2.0 参数录入工作台契约
+
+### 11.1 职责与唯一交接路径
+
+- 工作台直接读写真实模板首表：围护 `围护结构参数录入表_v7.xlsx` → `围护参数!A5:AF44`；热源 `室内热源参数表_v18.xlsx` → `参数录入!A6:AH50`。其余工作表、只读/公式列、下拉、样式及公式单元格不被用作输入；G 列人数是热源模板明确允许的客房/病房例外。
+- 模板源是集成配置的 `dataDir\模板\`。Project-scoped 状态、工作副本、草稿均在项目 `records` scope；唯一对 Agent 公布的最新正式交接路径是：
+  - `<工程目录>\工作台记录\输入\围护结构参数录入表_v7.xlsx`
+  - `<工程目录>\工作台记录\输入\室内热源参数表_v18.xlsx`
+- 发布前该交接路径可以是外部既有预填表或初始登记的可导入文件；导入后是工作台草稿副本的发布底稿。界面草稿、初始预填文件、`records` 内部状态都不是正式交付。外部准备程序（`fill_enclosure.py` / `fill_heat.py`）只创建尚不存在的交接文件，不修改已有文件；工作台一经接管，不再允许预填脚本覆盖。
+
+### 11.2 公共 API（Host 集成、RPC、client、mock 同形）
+
+```ts
+getParameterForms(projectId: string): Promise<ParameterFormsView>
+getParameterForm(projectId: string, kind: 'enclosure' | 'heat'): Promise<ParameterFormDetail>
+importParameterWorkbook(projectId: string, kind: 'enclosure' | 'heat'): Promise<ParameterFormDetail>
+saveParameterDraft(projectId: string, kind: 'enclosure' | 'heat', input: { revision: number; changes: ParameterChange[] }): Promise<ParameterFormDetail>
+discardParameterDraft(projectId: string, kind: 'enclosure' | 'heat'): Promise<ParameterFormDetail>
+publishParameterForm(projectId: string, kind: 'enclosure' | 'heat', input: { revision: number }): Promise<ParameterFormDetail>
+```
+
+- `ParameterChange = { roomId, fieldKey, value: string | number | boolean | null }`（服务只接受文本、有限数字、`null`）；`roomId`/`fieldKey` 必须由当前模板适配器签发，浏览器不能提交任意行号/列坐标。一次最多 3000 处修改。每次保存/放弃/发布带 `revision` 乐观锁；并发窗口须刷新后重试，过期版本不得写入。详情里 `fields`、`rows[].readonlyFields/options/references/suggestions/issues` 是展示和校验依据；`issues` 的 `severity` 区分 `error`（阻止发布）和 `warning`（提示但允许发布）。`requiresExcelRecalculation` 在发布后为真。
+- `ParameterFormState`：`waiting_source`、`ready_to_import`、`ready`、`draft`、`published`、`external_changed`、`missing_source`、`conflict`、`invalid_template`。`canImport/canEdit/canPublish` 由服务状态给出，前端不得自行放宽。外部改表、丢失、未知模板列位、损坏状态分别明确阻止覆盖/写入；导入副本后只可以在工作台内保存/放弃/发布，不静默重建丢失的交接文件。
+- RPC 白名单扩至此 18 个方法（新增 6 个），沿用第 5.2 节信封与错误状态；错误仍只使用既有稳定 `WorkbenchError` 码，典型 `details.reason` 有 `REVISION_CONFLICT`、`CONFLICT`、`EXTERNAL_CHANGED`、`SOURCE_MISSING`、`INVALID_TEMPLATE`、`ALREADY_IMPORTED`、`NOT_IMPORTED`。业务细节不返回堆栈/任意宿主路径。
+
+### 11.3 校验、草稿与发布保真
+
+- 服务端负责校验而不是只靠 UI：真实模板下拉与列位（字段 key 由 schema 固定）、必填、数值有限且符合范围和整数规则、房间唯一/至少有一间房、热源 C 建筑类型与 D 功能兼容、客房/病房人数 G 正数例外、成组提醒/方向性 SHGC 仅警告。警告不是下游计算通过；新建议只是建议，保留 `requiresConfirmation: true`，不能写回为已确认值。
+- 草稿在项目隔离的内部 records 中保存，不写固定交接文件；放弃草稿二次确认只恢复至上次发布/导入基线。草稿无独立发布版时回到已发布版；从未发布则回到导入版/等待初始源。切换工程不得串草稿。
+- 发布只写入相对发布基线有变化的用户字段；对需要改写的 OOXML 使用安全 ZIP/XML 补丁保留其余部件和模板公式。清空公式缓存并设置 `workbookPr fullCalcOnLoad="1"`，不把旧缓存当新结果；发布后提醒用 Excel/WPS 打开正式文件重算，再让下游读取。发布经同工程串行、先写临时文件、基线/最终哈希检查、旧版备份回滚及原子替换；外部占用、源被替换或写入失败不得留下半写/损坏的旧发布版。
+- Agent 流程：围护识别后先用 `fill_enclosure.py`（仅图纸可确定的 A 房名/C 面积与明确 B/D/L 等）建立预填交接；热源在围护/负荷阶段后由 `fill_heat.py` 仅建议 A/D 候选。随后请用户在“负荷计算工作台 → 参数录入”导入、逐字段确认/补充、保存草稿并发布；不要口头发“Excel 发回来”或让用户手改固定交接簿。下游 `load-calc-envelope` / `room-load-detail` / `load-book-format` 只读取已发布固定路径；发现字段缺失/需修订时请用户在工作台修改并重新发布，禁止 Agent 直接覆盖已发布工作簿。
+
+### 11.4 实现与自动验证入口
+
+- `src/workbench/core/parameters/`：`schema.ts`（两表模板适配器/真实字段、只读列、选项、校验）、`ooxml.ts`（不引入第三方依赖的保守 OOXML 单元格补丁与公式缓存清理）、`zip.ts`（ZIP 完整性/路径安全/CRC 等读取与重打包）、`service.ts`（项目隔离状态、草稿版本、导入/放弃/发布事务）。
+- `src/workbench/ui/parameters/` 与 `WorkbenchPage` 的“参数录入”页负责展示只读/可编辑字段、来源、警告、草稿与发布状态；`src/workbench/mock/parameters.ts` 仅提供明确标注的 mock 联调数据，生产主机不 import mock。
+- `tests/workbench/parameters.test.mjs` 用从依赖目录找到的真实 v7/v18 模板验证字段、草稿隔离/并发版本、外部修改/丢失、发布保真/缓存清理/失败不损旧版；`tests/workbench/parameters-ui.test.mjs` 用真实 React 事件验证警告/错误/发布交互。Python 预填工具按各自 `--help` 运行，并通过工作台读取其生成的交接副本做衔接验证；未在干净机器、真实 Excel/WPS 重算或原生多窗口界面中实跑的部分不冒充已验证。
+
+### 11.5 v2.2.0 验证与交付记录（2026-12-28）
+
+- **自动回归**：`pnpm run check:workbench` 的 build/typecheck 通过，`node --test tests/workbench/*.test.mjs` **206 / 206 通过**（0 失败、0 跳过、0 待办）；`tests/python/test_parameter_helpers.py` **9 / 9 通过**。
+- **真实隔离 GUI**：在只属于本次验收的 DSH_HOME、真实 Harness Web 客户端/桌面进程和隔离工程内，从实际安装的 2.2.0 包导入两表、编辑、自动保存草稿并“保存并发布”。围护实际改 `S5` 与 `AA5:AA7` 后发布；热源对三间房补齐必填并对客房 `G8` 填人数后发布。界面截图归档为 `docs/workbench/acceptance-09/09-29`～`09-32`，发布状态与重算提示可见。
+- **独立读回**：不使用 TypeScript OOXML 补丁代码，另用 openpyxl 读取固定交接文件并逐格比对：仅预期单元格变化、公式保留、非空公式缓存为 0、两文件 `calcPr` 含 `fullCalcOnLoad="1"`。交接文件 SHA-256 与修订号记录在 `ACCEPTANCE-09.md` 顶部 v2.2.0 章；**未执行真实 Excel/WPS 重算或下游负荷计算**，阶段也不会被自动推进。
+- **候选**：`release\11-ntfhjs-2.2.0\`（tgz、SHA256SUMS、交接说明）；未发布 npm/远端、未改用户真实 profile。命令与证据的完整说明见 `README.md`、`PARAMETERS.md` 与 `ACCEPTANCE-09.md`。

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createProjectLibrary } from './projects/index.js';
 import { createProjectScopeWorkflowProgressStore, createWorkflowService, registerWorkflowReportTool as registerWorkflowReportToolHost, } from '../core/workflow/index.js';
 import { createSummaryService } from '../core/summary/index.js';
+import { createParameterService } from '../core/parameters/service.js';
 import { createRoomSheetsService, } from '../core/sheets/index.js';
 const integrated = new WeakMap();
 function safeWarn(logger, message, ...args) {
@@ -62,6 +63,11 @@ export function createIntegratedWorkbench(options = {}) {
         registerFile: register,
         onRegisterError: registrationError,
     });
+    const parameters = createParameterService({
+        getProject: (projectId) => library.getProject(projectId),
+        getScope: (projectId) => library.projectScope(projectId),
+        ...(options.now === undefined ? {} : { now: options.now }),
+    });
     const overrides = options.sheets ?? {};
     // 计算书工具的数据库/技能/解释器默认值来自同一份插件配置，避免界面显示已就绪而 05 却在
     // 默认位置找文件的“两套配置”。显式 sheets 覆盖优先级最高，便于测试注入工具执行器。
@@ -101,6 +107,12 @@ export function createIntegratedWorkbench(options = {}) {
         startRoomSheets: (input) => sheets.startRoomSheets(input),
         getRoomSheetJob: (jobId) => sheets.getRoomSheetJob(jobId),
         exportRoomSheets: (input) => sheets.exportRoomSheets(input),
+        getParameterForms: (projectId) => parameters.getParameterForms(projectId),
+        getParameterForm: (projectId, kind) => parameters.getParameterForm(projectId, kind),
+        importParameterWorkbook: (projectId, kind) => parameters.importParameterWorkbook(projectId, kind),
+        saveParameterDraft: (projectId, kind, input) => parameters.saveParameterDraft(projectId, kind, input),
+        discardParameterDraft: (projectId, kind) => parameters.discardParameterDraft(projectId, kind),
+        publishParameterForm: (projectId, kind, input) => parameters.publishParameterForm(projectId, kind, input),
     };
     let disposed = false;
     return {
@@ -108,6 +120,7 @@ export function createIntegratedWorkbench(options = {}) {
         library,
         workflow,
         summary,
+        parameters,
         sheets,
         setRegisterFile(next) {
             registerFile = next;

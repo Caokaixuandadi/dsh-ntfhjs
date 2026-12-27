@@ -1,276 +1,398 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 rooms.json（+ 框选/围护辨识的侧车）灌进「围护结构参数录入表 v6」。
+"""为「围护结构参数录入表_v7.xlsx」生成工作台初始交接文件（只写可算的几何字段）。
 
-一房间一行；表里不再有各朝向面积与窗墙比，面积只在 rooms.json 里，
-窗墙比由 fill_room_detail.py 计算时自算。
+现行 v7 模板证据：首表「围护参数」，第 4 行表头，数据行 5–44，32 列 A–AF。
+- A 房间名称（编号）、B 楼层、C 房间面积、D 净高可取自 rooms_final.json（B/D 有才写）。
+- L 幕墙 SHGC 只有在输入明确给出 shgc 时才直接写该值；绝不把 v6 的 SC 换算或 ×0.87。
+- 其余 K 值、室内温湿度、朝向/风力/高度/间歇附加、外门类型和尺寸等全部由用户在工作台填。
+- E 体积、AF 外门附加率是模板公式，保持不动；全部样式/数据验证/非首表原样保留。
+- 只读模板、只创建还不存在的固定交接文件；已存在时拒绝覆盖，之后只经工作台保存/发布。
 
-用法：
-    python fill_enclosure.py --template <围护结构参数录入表_v6.xlsx> \
-        --rooms <rooms.json> --out <填好的表.xlsx> [--ac <ac_rooms 侧车.json>]
-
-只写「能确定」的格：K 值、温湿度、换气次数、附加、门型、面积、净高。
-名字/楼层/门宽门高若 rooms.json 没给，就保持表里原样（不编数）。
+统一在当前技能 tools 目录运行：
+    python fill_enclosure.py --template <围护结构参数录入表_v7.xlsx> --rooms <rooms_final.json> \
+        --out <项目目录>/工作台记录/输入/围护结构参数录入表_v7.xlsx
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
-try:
-    import openpyxl
-except ImportError:  # pragma: no cover
-    sys.exit("缺少 openpyxl：pip install openpyxl")
+from openpyxl import load_workbook
 
-SHEET = "围护参数"
+FIRST_SHEET = "围护参数"
 FIRST_ROW = 5
 LAST_ROW = 44
-
-# 表列 -> rooms.json 取值路径
-TEMPS_KEY = {
-    "F": ("summer", "tn", 26), "G": ("summer", "rh", 50),
-    "H": ("winter", "tn", 20), "I": ("winter", "rh", 40),
-}
-BETA_KEY = {"U": "N", "V": "E", "W": "S", "X": "W"}
-BETA_DEFAULT = {"U": 5, "V": -5, "W": -20, "X": -5}
-DOOR_TYPE_ALIAS = {
-    "none": "无外门", "无": "无外门", "无外门": "无外门",
-    "single": "一道门", "一道门": "一道门", "1": "一道门",
-    "two": "两道门（有门斗）", "两道门（有门斗）": "两道门（有门斗）", "2": "两道门（有门斗）",
-    "three": "三道门（两个门斗）", "三道门（两个门斗）": "三道门（两个门斗）", "3": "三道门（两个门斗）",
-    "main": "公共建筑主要出入口", "主要出入口": "公共建筑主要出入口", "500": "公共建筑主要出入口",
+LAST_COL = 32
+HEADER_ROW = 4
+READONLY_COLS = (5, 32)  # E 体积、AF 外门附加率，仅模板公式
+EXPECTED_HEADERS = {
+    1: "房间名称",
+    3: "房间面积",
+    4: "净高",
+    5: "体积",
+    12: "幕墙SHGC",
+    19: "换气次数K",
+    27: "外门类型",
+    32: "外门附加率",
 }
 
 
-def _num(v):
-    if v in (None, ""):
-        return None
+class PrefillError(RuntimeError):
+    pass
+
+
+def _short(value: Any) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _norm_formula(value: Any) -> str:
+    text = re.sub(r"\s+", "", _short(value))
+    return text[1:] if text.startswith("=") else text
+
+
+def _norm_header(value: Any) -> str:
+    return re.sub(r"\s+", "", _short(value))
+
+
+def _expected_volume_formula(row: int) -> str:
+    return f'IF(OR($C{row}="",$D{row}=""),"",$C{row}*$D{row})'
+
+
+def _expected_door_formula(row: int) -> str:
+    return (
+        f'IF($AA{row}="无外门","",IF($AA{row}="一道门",65*$AB{row},'
+        f'IF($AA{row}="两道门（有门斗）",80*$AB{row},'
+        f'IF($AA{row}="三道门（两个门斗）",60*$AB{row},500))))'
+    )
+
+
+def _check_template(wb: Any) -> None:
+    if wb.sheetnames[0] != FIRST_SHEET:
+        raise PrefillError(f"模板第一张表必须是「{FIRST_SHEET}」，实际是「{wb.sheetnames[0]}」；这不是现行 v7 模板")
+    ws = wb[FIRST_SHEET]
+    if ws.max_row < LAST_ROW or ws.max_column < LAST_COL:
+        raise PrefillError(f"模板「{FIRST_SHEET}」应至少有 {LAST_ROW} 行、{LAST_COL} 列")
+    for col, fragment in EXPECTED_HEADERS.items():
+        actual = _norm_header(ws.cell(HEADER_ROW, col).value)
+        if fragment not in actual:
+            raise PrefillError(
+                f"模板表头不符：{ws.cell(HEADER_ROW, col).coordinate} 应含「{fragment}」的 v7 表头，实际为「{actual}」；拒绝用旧版/错位模板预填"
+            )
+    for row in range(FIRST_ROW, LAST_ROW + 1):
+        if _norm_formula(ws.cell(row, 5).value) != _expected_volume_formula(row):
+            raise PrefillError(f"模板 E{row} 体积公式不符合现行 v7，拒绝改写或猜测")
+        if _norm_formula(ws.cell(row, 32).value) != _expected_door_formula(row):
+            raise PrefillError(f"模板 AF{row} 外门附加率公式不符合现行 v7，拒绝改写或猜测")
+
+
+def _style_signature(cell: Any) -> tuple[Any, ...]:
+    fill = cell.fill
     try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+        fg = str(fill.fgColor)
+    except Exception:  # pragma: no cover - 仅用于保存后的保守核对
+        fg = repr(fill.fgColor)
+    return (
+        cell.number_format, cell.font.name, cell.font.sz, cell.font.b, cell.font.i,
+        fill.patternType, fg, cell.alignment.horizontal, cell.alignment.vertical,
+        cell.alignment.wrap_text, cell.protection.locked, cell.protection.hidden,
+    )
 
 
-def norm_door(v):
-    if v in (None, ""):
-        return None
-    key = str(v).strip().lower()
-    return DOOR_TYPE_ALIAS.get(key) or DOOR_TYPE_ALIAS.get(str(v).strip())
+def _check_validations(before: Any, after: Any) -> None:
+    expected = before[FIRST_SHEET].data_validations.dataValidation
+    actual = after[FIRST_SHEET].data_validations.dataValidation
+    if len(actual) < len(expected) or len(actual) == 0:
+        raise PrefillError("保存后模板的数据验证丢失或减少，已中止且不输出交接文件")
+    for dv in expected:
+        found = any(
+            str(dv.sqref) == str(item.sqref)
+            and dv.type == item.type
+            and str(dv.formula1) == str(item.formula1)
+            for item in actual
+        )
+        if not found:
+            raise PrefillError(f"保存后模板的数据验证 {dv.sqref} 未原样保留，已中止且不输出交接文件")
 
 
-def first_k(items):
-    """从 [{'K':0.45,...}, ...] 取第一条的 K（同构造通常同 K）。"""
-    for it in items or []:
-        k = _num((it or {}).get("K"))
-        if k is not None:
-            return k
+def _number(value: Any, label: str, where: str, *, positive: bool = False) -> float:
+    if isinstance(value, bool) or value is None or (isinstance(value, str) and not value.strip()):
+        raise PrefillError(f"{where} 的 {label} 缺失；不能把空值当 0 预填")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as error:
+        raise PrefillError(f"{where} 的 {label} 不是数值：{value!r}") from error
+    if not (number == number and number not in (float("inf"), float("-inf"))):
+        raise PrefillError(f"{where} 的 {label} 不是有限数值：{value!r}")
+    if positive and number <= 0:
+        raise PrefillError(f"{where} 的 {label} 必须大于 0：{value!r}")
+    return number
+
+
+def _extract_value(room: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for key in keys:
+        if key in room and room[key] not in (None, ""):
+            return room[key]
+    for nested_key in ("envelope", "envelope_params", "params"):
+        nested = room.get(nested_key)
+        if isinstance(nested, dict):
+            for key in keys:
+                if key in nested and nested[key] not in (None, ""):
+                    return nested[key]
     return None
 
 
-def floor_of(room):
-    for key in ("floor", "storey", "level", "楼层"):
-        if room.get(key) not in (None, ""):
-            v = room[key]
-            if isinstance(v, (int, float)):
-                return int(v)
-            m = re.search(r"(\d+)", str(v))
-            if m:
-                return int(m.group(1))
-    code = str(room.get("code") or room.get("name") or "")
-    m = re.match(r"\s*(\d+)\s*[FfＦ层]", code)
-    if m:
-        return int(m.group(1))
-    return None
+def _room_records(data: Any) -> list[dict[str, Any]]:
+    if isinstance(data, list):
+        rooms = data
+    elif isinstance(data, dict):
+        rooms = None
+        for key in ("rooms", "rooms_final", "房间", "房间清单"):
+            if isinstance(data.get(key), list):
+                rooms = data[key]
+                break
+        if rooms is None and isinstance(data.get("room"), dict):
+            rooms = [data["room"]]
+        if rooms is None:
+            raise ValueError("rooms JSON 需要是房间数组，或含 rooms/rooms_final/房间 数组的对象")
+    else:
+        raise ValueError("rooms JSON 需要是数组或对象")
+    result: list[dict[str, Any]] = []
+    for index, room in enumerate(rooms, start=1):
+        if not isinstance(room, dict):
+            raise ValueError(f"第 {index} 个房间不是对象")
+        name = room.get("name", room.get("房间名称", room.get("label")))
+        name = str(name).strip() if name is not None else ""
+        if not name:
+            raise ValueError(f"第 {index} 个房间缺少 name/房间名称，不能丢弃该行")
+        item = dict(room)
+        item["name"] = name
+        item.setdefault("id", room.get("room_id", room.get("编号", f"row-{index}")))
+        result.append(item)
+    return result
 
 
-def build_rows(rooms, ac_rooms):
-    """按 code 合并：rooms.json 为主，ac 侧车补 面积/名称/楼层。"""
-    ac_idx = {}
-    for r in ac_rooms or []:
-        key = str(r.get("code") or r.get("name") or "").strip()
-        if not key:
-            continue
-        if key in ac_idx:
-            sys.stderr.write(
-                "警告: ac 侧车里键 {} 重复（ac_rooms 新版会输出 code=id，"
-                "重名房间请改 rooms_final 里的名称）\n".format(key))
-        ac_idx[key] = r
-    out = []
-    for r in rooms:
-        code = str(r.get("code") or r.get("name") or "").strip()
-        ac = ac_idx.get(code) or {}
-        area = _num(r.get("area")) or _num(ac.get("area"))
-        name = r.get("name") or ac.get("name")
-        out.append({"room": r, "ac": ac, "code": code, "name": name,
-                    "area": area, "floor": floor_of(r) or floor_of(ac)})
-    return out
+def load_rooms(path: str | Path) -> list[dict[str, Any]]:
+    with open(path, "r", encoding="utf-8-sig") as stream:
+        return _room_records(json.load(stream))
 
 
-def apply_row(ws, row, item):
-    room, ac = item["room"], item["ac"]
-    notes = []
-    ws[f"A{row}"] = item["code"] + ("　" + str(item["name"]) if item["name"] and item["name"] != item["code"] else "")
-    if item["floor"]:
-        ws[f"B{row}"] = item["floor"]
-    if item["area"]:
-        ws[f"C{row}"] = round(item["area"], 2)
-    h = _num(room.get("height")) or _num(ac.get("height")) or _num((room.get("envelope") or {}).get("height"))
-    if h:
-        ws[f"D{row}"] = h
+def _index_ac(path: str | Path | None) -> dict[str, dict[str, Any]]:
+    """可选的房间面积/净高补充来源（仅当 rooms_final 缺该字段时按 id/name 查用）。"""
+    if not path:
+        return {}
+    with open(path, "r", encoding="utf-8-sig") as stream:
+        data = json.load(stream)
+    if isinstance(data, dict):
+        for key in ("rooms", "ac_rooms", "房间"):
+            if isinstance(data.get(key), list):
+                data = data[key]
+                break
+    if not isinstance(data, list):
+        return {}
+    index: dict[str, dict[str, Any]] = {}
+    for room in data:
+        if isinstance(room, dict):
+            for key in (room.get("id"), room.get("name")):
+                if key not in (None, ""):
+                    index[str(key)] = room
+    return index
 
-    for col, (grp, key, dflt) in TEMPS_KEY.items():
-        v = _num((room.get(grp) or {}).get(key))
-        if v is not None:
-            ws[f"{col}{row}"] = v
 
-    env = room.get("envelope") or {}
-    # J 列是「邻室（非空调）温度」：明细侧用的是各内围护自己的 t_neighbor，
-    # 这里取第一个有值的（内墙 → 内门 → 内窗 → 楼板），不再让模板默认 12 ℃ 冒充。
-    j_nei = None
-    for grp in ("inner_wall", "inner_door", "inner_window", "slab"):
-        for it in env.get(grp) or []:
-            if isinstance(it, dict):
-                v = _num(it.get("t_neighbor"))
-                if v is not None:
-                    j_nei = v
-                    break
-        if j_nei is not None:
+def _floor_value(value: Any) -> Any:
+    if isinstance(value, bool) or value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value) if float(value).is_integer() else value
+    text = str(value).strip()
+    try:
+        number = float(text)
+        return int(number) if number.is_integer() else number
+    except ValueError:
+        return text
+
+
+def build_prefill(
+    template_path: str | Path,
+    rooms_path: str | Path,
+    out_path: str | Path,
+    *,
+    ac_path: str | Path | None = None,
+) -> dict[str, Any]:
+    template = Path(template_path).expanduser().resolve()
+    out = Path(out_path).expanduser().resolve()
+    if not template.is_file():
+        raise PrefillError(f"找不到现行 v7 模板：{template}")
+    if out.exists():
+        raise PrefillError(
+            f"目标已存在，拒绝覆盖（工作台/用户已接管的文件只能经工作台保存与发布）：{out}"
+        )
+    if out == template:
+        raise PrefillError("输出路径不能是模板本身")
+
+    rooms = load_rooms(rooms_path)
+    if not rooms:
+        raise PrefillError("rooms 为空；至少需要 1 个已确认房间")
+    if len(rooms) > LAST_ROW - FIRST_ROW + 1:
+        raise PrefillError(
+            f"房间数 {len(rooms)} 超过 v7 模板数据行 {LAST_ROW - FIRST_ROW + 1}；不截断、不悄悄丢房间，请用户确认拆分或扩展模板"
+        )
+    names = [str(room["name"]).strip() for room in rooms]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        raise PrefillError(f"房间名称重复：{duplicates}；A 列名称必须唯一才能与围护表/工作台对应")
+    ac_index = _index_ac(ac_path)
+
+    wb = load_workbook(template, data_only=False)
+    _check_template(wb)
+    ws = wb[FIRST_SHEET]
+    original_formulas = {
+        (row, col): ws.cell(row, col).value
+        for row in range(FIRST_ROW, LAST_ROW + 1)
+        for col in READONLY_COLS
+    }
+    original_styles = {
+        (row, col): _style_signature(ws.cell(row, col))
+        for row in range(FIRST_ROW, LAST_ROW + 1)
+        for col in range(1, LAST_COL + 1)
+    }
+
+    # v7 模板第 5 行是示例房 1F-01；必须用模板空白数据行的默认值把 5–44 全部还原，
+    # 否则会产生假房间/残留示例参数。只改可编辑值，不碰样式与公式。
+    prototype_row = None
+    for row in range(FIRST_ROW, LAST_ROW + 1):
+        if ws.cell(row, 1).value in (None, "") and ws.cell(row, 3).value in (None, ""):
+            prototype_row = row
             break
-    if j_nei is not None:
-        ws[f"J{row}"] = j_nei
+    if prototype_row is None:
+        raise PrefillError("模板中找不到空白数据行作为默认值样板，拒绝把示例房/旧数据带入工程")
+    prototype = {col: ws.cell(prototype_row, col).value for col in range(1, LAST_COL + 1)}
+    for row in range(FIRST_ROW, LAST_ROW + 1):
+        for col in range(1, LAST_COL + 1):
+            if col not in READONLY_COLS:
+                ws.cell(row, col).value = prototype[col]
 
-    kmap = {"K": [env.get("wall")], "L": [env.get("curtain")], "N": [env.get("roof")],
-            "O": [env.get("inner_wall")], "P": [env.get("inner_window")],
-            "Q": [env.get("inner_door")], "R": [env.get("slab")], "S": [env.get("ground")]}
-    for col, groups in kmap.items():
-        items = []
-        for g in groups:
-            if isinstance(g, list):
-                items.extend(g)
-            elif isinstance(g, dict):
-                items.append(g)
-        k = first_k(items)
-        if k is not None:
-            ws[f"{col}{row}"] = k
-    sc = None
-    for it in env.get("curtain") or []:
-        if isinstance(it, dict) and _num(it.get("SC")) is not None:
-            sc = _num(it.get("SC"))
-            break
-    if sc is not None:
-        ws[f"M{row}"] = sc
+    written_rooms: list[dict[str, Any]] = []
+    for index, room in enumerate(rooms):
+        row = FIRST_ROW + index
+        name = str(room["name"]).strip()
+        fallback = ac_index.get(str(room.get("id")), ac_index.get(name, {}))
+        area_value = _extract_value(room, ("area", "area_m2", "areaM2", "房间面积"))
+        if area_value is None:
+            area_value = _extract_value(fallback, ("area", "area_m2", "areaM2", "房间面积"))
+        area = _number(area_value, "房间面积 area", f"房间「{name}」", positive=True)
+        height_value = _extract_value(room, ("height", "clear_height", "net_height", "room_height", "净高"))
+        if height_value is None:
+            height_value = _extract_value(fallback, ("height", "clear_height", "net_height", "room_height", "净高"))
+        height = None
+        if height_value is not None:
+            height = _number(height_value, "净高 height", f"房间「{name}」", positive=True)
+        floor = _floor_value(_extract_value(room, ("floor", "storey", "level", "楼层")))
+        shgc_value = _extract_value(room, ("shgc", "SHGC", "curtain_wall_shgc", "幕墙SHGC"))
+        shgc = None
+        if shgc_value is not None:
+            shgc = _number(shgc_value, "幕墙 SHGC", f"房间「{name}」")
+            if not 0 <= shgc <= 1:
+                raise PrefillError(f"房间「{name}」的幕墙 SHGC={shgc} 超出 0–1；不做 ×0.87 等猜测换算")
 
-    w = room.get("winter") or {}
-    infil = w.get("infil") or {}
-    ach = _num(infil.get("ach")) if isinstance(infil, dict) else None
-    if ach is None and isinstance(infil, dict) and infil.get("method") in (None, "ach"):
-        ach = 0.5          # 表里已预设 0.5；老 rooms.json 没写就当 0.5，别空着
-    if ach is not None:
-        ws[f"T{row}"] = ach
-    beta = w.get("beta") or {}
-    for col, orient in BETA_KEY.items():
-        v = _num(beta.get(orient))
-        ws[f"{col}{row}"] = v if v is not None else BETA_DEFAULT[col]
-    bf = _num(beta.get("wind"))
-    ws[f"Y{row}"] = bf if bf is not None else 0
+        ws.cell(row, 1).value = name
+        if floor is not None:
+            ws.cell(row, 2).value = floor
+        ws.cell(row, 3).value = area
+        if height is not None:
+            ws.cell(row, 4).value = height
+        if shgc is not None:
+            ws.cell(row, 12).value = shgc
+        written_rooms.append({
+            "row": row, "name": name, "floor": floor, "area": area, "height": height,
+            "shgc": shgc,
+        })
 
-    door = w.get("door") or {}
-    dtype = norm_door(door.get("type"))
-    if dtype is None and not door:
-        dtype = "无外门"   # 老 rooms.json 没有门信息：先按无外门，用户按图改
-    if dtype:
-        ws[f"AB{row}"] = dtype
-    n = _num(door.get("n_floors"))
-    if n:
-        ws[f"AC{row}"] = int(n)
-    width = _num(door.get("width")) or _num((room.get("envelope") or {}).get("door_width"))
-    height = _num(door.get("height")) or _num((room.get("envelope") or {}).get("door_height"))
-    if width:
-        ws[f"AD{row}"] = width
-    if height:
-        ws[f"AE{row}"] = height
-    kd = _num(door.get("K"))
-    if kd is not None:
-        ws[f"AF{row}"] = kd
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(str(out), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        os.close(fd)
+    except FileExistsError as error:
+        raise PrefillError(f"目标在写入前被创建，拒绝覆盖：{out}") from error
+    tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp.xlsx")
+    try:
+        wb.save(tmp)
+        check = load_workbook(tmp, data_only=False)
+        if check.sheetnames != wb.sheetnames:
+            raise PrefillError("保存后工作表清单变化，已中止且不输出交接文件")
+        check_ws = check[FIRST_SHEET]
+        for (row, col), expected in original_formulas.items():
+            if check_ws.cell(row, col).value != expected:
+                raise PrefillError(f"保存后 {ws.cell(row, col).coordinate} 的公式被改变，已中止")
+        for (row, col), expected in original_styles.items():
+            if _style_signature(check_ws.cell(row, col)) != expected:
+                raise PrefillError(f"保存后 {ws.cell(row, col).coordinate} 的样式变化，已中止")
+        for item in written_rooms:
+            at = item["row"]
+            if check_ws.cell(at, 1).value != item["name"] or float(check_ws.cell(at, 3).value) != item["area"]:
+                raise PrefillError(f"保存后第 {at} 行预填值不符，已中止")
+        _check_validations(wb, check)
+        os.replace(tmp, out)
+    except Exception:
+        try:
+            out.unlink()
+        except OSError:
+            pass
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
-    missing = []
-    if not item["area"]:
-        missing.append("面积")
-    if not item["floor"]:
-        missing.append("楼层")
-    if ach is None:
-        missing.append("换气次数")
-    if not dtype:
-        missing.append("外门类型")
-    if j_nei is None and any(env.get(g) for g in ("inner_wall", "inner_door", "inner_window", "slab")):
-        missing.append("邻室温度")
-    return missing, notes
+    missing_height = [item["name"] for item in written_rooms if item["height"] is None]
+    return {
+        "template": "围护结构参数录入表_v7.xlsx",
+        "sheet": FIRST_SHEET,
+        "out": str(out),
+        "rooms": written_rooms,
+        "missing_height": missing_height,
+        "not_written": [
+            "F–K/M–R 的 K 值、室内温湿度等热工参数（用户）",
+            "L 幕墙 SHGC 仅在输入明确给出 shgc 时直写；不由 SC 换算，不乘 0.87",
+            "S 换气次数、T–X 朝向/风力附加及 Y/Z 高度/间歇附加（模板默认值留待用户核对）",
+            "AA–AE 外门类型/层数/尺寸/K（用户；AB 保留模板默认 1，用户核对）",
+            "E/AF 公式（模板原有，保持不动）",
+        ],
+    }
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description="把 rooms.json 灌进围护结构参数录入表 v6")
-    ap.add_argument("--template", required=True, help="围护结构参数录入表_v6.xlsx")
-    ap.add_argument("--rooms", required=True, help="rooms.json（列表）")
-    ap.add_argument("--ac", help="ac_rooms.py 的侧车 JSON（可选，补面积/楼层/名称）")
-    ap.add_argument("--env", help="envelope_lines.py 的侧车 JSON（可选，补各朝向围护面积/窗墙比）")
-    ap.add_argument("--out", required=True, help="输出 xlsx")
-    args = ap.parse_args(argv)
-
-    tpl = Path(args.template)
-    if not tpl.is_file():
-        sys.exit("找不到模板：%s" % tpl)
-    rooms = json.loads(Path(args.rooms).read_text(encoding="utf-8"))
-    if isinstance(rooms, dict):
-        rooms = rooms.get("rooms") or []
-    ac_rooms = []
-    if args.ac:
-        raw = json.loads(Path(args.ac).read_text(encoding="utf-8"))
-        ac_rooms = raw.get("rooms") if isinstance(raw, dict) else raw
-        ac_rooms = ac_rooms or []
-
-    env_rows = {}
-    if args.env:
-        # v6 表已取消各朝向面积/窗墙比列，--env 只为兼容老命令行保留，不再写任何格
-        print("! --env 已忽略：v6 表不再有各朝向围护面积/窗墙比列，面积只在 rooms.json 里")
-        raw = json.loads(Path(args.env).read_text(encoding="utf-8"))
-        seq = raw.get("rooms") if isinstance(raw, dict) else raw
-        for r in seq or []:
-            k = str(r.get("code") or r.get("name") or "").strip()
-            if k:
-                env_rows[k] = r
-
-    wb = openpyxl.load_workbook(str(tpl))
-    if SHEET not in wb.sheetnames:
-        sys.exit("模板里没有「%s」工作表" % SHEET)
-    ws = wb[SHEET]
-
-    rows = build_rows(rooms, ac_rooms)
-    if len(rows) > LAST_ROW - FIRST_ROW + 1:
-        print("! rooms.json 有 %d 间，表里只有 %d 行（%d–%d），多余的不写"
-              % (len(rows), LAST_ROW - FIRST_ROW + 1, FIRST_ROW, LAST_ROW))
-        rows = rows[: LAST_ROW - FIRST_ROW + 1]
-
-    all_missing = []
-    for i, item in enumerate(rows):
-        r = FIRST_ROW + i
-        missing, _ = apply_row(ws, r, item)
-        if missing:
-            all_missing.append((item["code"], missing))
-
-    wb.save(args.out)
-    print("写入 %d 间 → %s" % (len(rows), args.out))
-    if all_missing:
-        print("下面这些格没数据、保持原样（请在表里补）：")
-        for code, miss in all_missing:
-            print("  - %-10s %s" % (code, "、".join(miss)))
-    if len(rows) < LAST_ROW - FIRST_ROW + 1:
-        print("提醒：第 %d–%d 行仍是空的，用不到可留空或删行。"
-              % (FIRST_ROW + len(rows), LAST_ROW))
+def _main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="创建围护结构参数录入表 v7 的工作台初始交接文件：仅按实际 v7 列位预填图纸可算项"
+    )
+    parser.add_argument("--template", required=True, help="现行 围护结构参数录入表_v7.xlsx 的只读模板路径")
+    parser.add_argument("--rooms", required=True, help="rooms_final.json（或含 rooms 数组的 JSON）")
+    parser.add_argument("--out", required=True,
+                        help="工作台固定交接路径 <项目目录>/工作台记录/输入/围护结构参数录入表_v7.xlsx；必须尚不存在")
+    parser.add_argument("--ac", "--env", dest="ac", help="可选：仅在 rooms_final 缺面积/净高时按 id/name 补充查询的房间 JSON")
+    args = parser.parse_args(argv)
+    try:
+        report = build_prefill(args.template, args.rooms, args.out, ac_path=args.ac)
+    except (PrefillError, OSError, ValueError, json.JSONDecodeError) as error:
+        print(f"错误：{error}", file=sys.stderr)
+        return 2
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+    print(f"已创建 v7 初始交接文件：{report['out']}")
+    print(f"已按 v7 列位预填 {len(report['rooms'])} 行：A 房名、C 面积；有值才写 B 楼层、D 净高、L 明确给出的 SHGC。")
+    print("未写入：K 值/幕墙 SHGC 的 SC 换算(SHGC 未明确给出则留空)/温湿度/换气/朝向风力高度间歇附加/外门参数；E、AF 公式原样保留。")
+    print("上述模板默认值与空白项须由用户在工作台核对填写；该文件未经工作台发布前只是程序预填的初始文件。")
+    if report["missing_height"]:
+        print("缺净高需用户补填：" + "、".join(report["missing_height"]))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_main())
