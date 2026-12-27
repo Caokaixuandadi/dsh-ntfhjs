@@ -1,0 +1,190 @@
+# 暖通负荷计算工作台 · Agent 契约（01 底座）
+
+> 面向 02–09。先读本文件，再读任务包里的 `00_共享接口约定.md`。
+> 逻辑语义以 00 为准；**可编译的类型、方法名、错误码、路由和装配入口以本文件及 `src/workbench/contracts/` 为准**。这里的路径都相对插件仓库根目录。
+
+## 1. 这座底座现在是什么
+
+- 这是 `dsh-ntfhjs@2.0.0` 的 Web 客户端插件骨架：左侧栏新增原生入口「负荷计算工作台」，`main` 插槽打开原生页面容器。
+- 页面目前**只是一个底座状态占位页**，负责任务包 01 不实现项目存储、真实提示词、真实进度规则、Excel 读取、计算书生成或完整业务 UI。
+- 原有 8 个技能、`ntfhjs_status` 工具、bundle/皮肤/i18n 保持原样。工作台是可选增量：只有宿主提供可注册路由的 `webServer` 时才安装。
+- 生产路径是 浏览器 → 同源 HTTP JSON RPC → Host 桥 → 02–05 的 `WorkbenchDataBackend`。01 的装配函数暂返回 `null`，所以**现在打开页面会看到「业务后端待接入」**，这是真实状态，不是错误回退到假数据。
+- 模拟适配器是单独的显式依赖，生产客户端和 Host 桥都不 import 它。
+
+## 2. 目录归属（开工前先看）
+
+| 任务 | 独占源码目录（其他人不改） | 可独占使用的测试文件 |
+|---|---|---|
+| 01 底座 | `src/workbench/contracts/`、`src/workbench/client/`、`src/workbench/host/{index,bridge,registry}.ts`、`src/workbench/mock/`、`scripts/build-workbench.mjs`、`tsconfig.workbench.json`、本文件 | `tests/workbench/contracts.test.mjs`、`mock.test.mjs`、`host.test.mjs`、`transport.test.mjs`、`client-bundle.test.mjs` |
+| 02 项目库 | `src/workbench/host/projects/` | `tests/workbench/02-*.test.mjs` |
+| 03 流程提示 | `src/workbench/core/workflow/` | `tests/workbench/03-*.test.mjs` |
+| 04 简略表 | `src/workbench/core/summary/` | `tests/workbench/04-*.test.mjs` |
+| 05 计算书 | `src/workbench/core/sheets/` | `tests/workbench/05-*.test.mjs` |
+| 06 项目列表 UI | `src/workbench/ui/project-library/` | `tests/workbench/06-*.test.mjs` |
+| 07 阶段指引 UI | `src/workbench/ui/workflow/` | `tests/workbench/07-*.test.mjs` |
+| 08 结果 UI | `src/workbench/ui/results/` | `tests/workbench/08-*.test.mjs` |
+
+- 上述 02–08 目录已经建立并放了归属说明。每个目录的公开入口用该目录的 `index.ts`；模块内部实现可自由拆分。UI 组件必须是浏览器可打包的代码（不要 `node:fs`、`node:child_process`、Electron/`require`）。
+- **01 的公共契约、传输、底座 UI、模拟器默认禁止后续任务修改。** 02–08 需要新增共享字段时，在自己的模块里定义扩展类型或返回普通可序列化对象，不要改 `contracts/`；需要改公共层时交给 09 收尾。
+- `src/workbench/host/integration.ts` 是留给 **09** 的唯一后端装配点；09 也可以新增 `src/workbench/integration/` 放装配代码，并可改动公共层解决真实集成问题。
+- 在源码内请用相对路径引用契约，例如从 `ui/*` 用 `../../contracts/index.js`，从 `host/*` 用 `../contracts/index.js`。不要把 `dsh-ntfhjs/client` 当普通 Node 模块 import：它是给 DSH 浏览器加载器的包装产物。
+- `tests/workbench/01` 的公共测试验证底座；02–08 的新测试请用上表前缀，`npm run test:workbench` 会一起跑。
+
+## 3. 唯一数据门面 `WorkbenchApi`
+
+定义在 `src/workbench/contracts/api.ts`，导出从 `src/workbench/contracts/index.ts`（包导出 `dsh-ntfhjs/workbench`）。
+
+```ts
+interface WorkbenchApi {
+  readonly mode: 'live' | 'mock'
+
+  listProjects(): Promise<ProjectRecord[]>
+  createProject(input: CreateProjectInput): Promise<ProjectRecord>
+  getProject(projectId: string): Promise<ProjectRecord>
+
+  getProgress(projectId: string): Promise<ProgressView>
+  getPrompt(projectId: string, stageId: StageId): Promise<PromptView>
+  reportStage(input: ReportStageInput): Promise<ProgressView>
+
+  getSummary(projectId: string): Promise<SummaryView>
+
+  getRoomSheetStates(
+    projectId: string,
+    roomIds: string[],
+    summaryFingerprint: string,
+  ): Promise<RoomSheetState[]>
+  startRoomSheets(input: StartRoomSheetsInput): Promise<SheetJobRef>
+  getRoomSheetJob(jobId: string): Promise<SheetJob>
+
+  exportRoomSheets(input: ExportRoomSheetsInput): Promise<ExportResult>
+  openFile(input: OpenFileInput): Promise<OpenFileResult>
+}
+```
+
+`src/workbench/contracts/types.ts` 是全部字段的可执行定义。下面这些是每个落地者必须记住的语义：
+
+- **固定阶段 ID 与顺序**：`project_prep` 工程准备 → `drawing_basics` 图纸基础 → `room_selection` 房间框选 → `envelope_params` 围护参数 → `envelope_compliance` 围护合规 → `internal_gains` 室内热源 → `room_loads` 房间负荷 → `summary_books` 简略表与计算书。阶段状态固定为 `not_started | in_progress | waiting_user | completed | blocked`。`ProgressView.currentStageId` 是第一个未完成阶段（空为 `null`），`updatedAt` 是整体进度时间。
+- 未登记过的 `StageProgress` 允许 `source: null`、`updatedAt: null`、空 `note`/`artifacts`；已有值时来源只能是 `agent | user`。`verified` 为真的产物只能由宿主在核实真实文件后写入；浏览器提交的用户确认必须把 `verified` 当作未核实（`false`）。
+- **门面的变更能力**：`createProject` 绑定目录；`reportStage` 更新阶段；`startRoomSheets` 发起任务；`exportRoomSheets` 导出。其余都是读取。项目名字/目录冲突、未知 id 等用稳定错误码拒绝，不静默成功。
+- `listProjects()` 只返回原始 `ProjectRecord[]`（`id` 是宿主生成的不透明串，`directory` 是绝对路径）。它**不**带阶段摘要；06 需要阶段时对每个项目调用 `getProgress`。
+- `getProgress` 是 03 的真实数据；`getPrompt` 返回该阶段给用户/Agent 的阶段说明，`isCurrent` 对应进度当前阶段。提示词所有权属于 03，01 的模拟器里只是联调用语料。
+- 简略表：`SummaryView = {status:'missing',reason?} | {status:'invalid',reason,source?} | {status:'ready',table}`。`SummaryTable.columns/rows/totals/fingerprint/source` 全部必填；`totals` 只在源表给出时非 `null`，**前端不得自行求和冒充源表合计**。`SummaryCell = string | number | null`，`null` 是空/未给出，**与数值 0 不同**。`fingerprint` 是宿主维护的不透明串，源表内容改变必须变。
+- 计算书：`getRoomSheetStates(projectId, roomIds, summaryFingerprint)` 返回的数组与去重后的 `roomIds` 一一对应；状态 `current | needs_generation | stale | unavailable`，可选 `filePath`/`reason`。`startRoomSheets` 使用当前有效的 `summaryFingerprint`，否则应报 `SUMMARY_CHANGED` 等稳定错误。任务状态 `running | completed | completed_with_errors | failed`，每个 item 为 `queued | running | succeeded | failed`（成功带 `filePath`，失败带 `message`）。轮询 `getRoomSheetJob`。
+- `exportRoomSheets` 必须明确传 `destinationDirectory`（**契约补充**，00 的导出签名没有目标目录字段）；省略 `roomIds` 导出任务所有成功房间，给出时只导出其中成功房间。不可覆盖同名文件，冲突报 `EXPORT_CONFLICT`；`result.files` 只列本次真实写出的文件。导出成功/生成成功的新文件要通过宿主登记才能由 `openFile` 打开（见第 5 节）。
+- `getProject`（按 id 读单项目记录）与 `openFile` 是 01 加的辅助能力，不改变 00 的其他语义。
+- 所有异步失败都 `reject` 为 `WorkbenchError`（具 `code`、`message`、可选 `details`）。不要用返回 `null` 表示失败，不要把错误吞掉。`WorkbenchError` 的构造签名：`new WorkbenchError(code, message?, details?, options?)`。
+
+## 4. 错误形态
+
+`src/workbench/contracts/errors.ts`：
+
+```ts
+new WorkbenchError(code: WorkbenchErrorCode, message?: string, details?: JsonValue, options?: ErrorOptions)
+// wire: { code, message, details? }
+```
+
+固定 16 个错误码（默认中文文案也在源文件）：
+
+`INVALID_INPUT`、`DIRECTORY_ALREADY_BOUND`、`PROJECT_NOT_FOUND`、`PROJECT_NAME_CONFLICT`、`SUMMARY_MISSING`、`SUMMARY_INVALID`、`SUMMARY_CHANGED`、`SHEET_GENERATION_FAILED`、`SHEET_GENERATOR_UNAVAILABLE`、`JOB_NOT_FOUND`、`EXPORT_CONFLICT`、`FILE_NOT_REGISTERED`、`FILE_OPEN_UNAVAILABLE`、`BACKEND_UNAVAILABLE`、`STORAGE_CORRUPT`、`INTERNAL_ERROR`。
+
+- 业务失败保留稳定 `code`；`details` 放可诊断的数据（如缺失列名、冲突文件名），不要靠解析中文 `message` 判断类型。
+- Host 桥只把带上述稳定 code 的 `WorkbenchError` 原样交给浏览器；未知异常统一 `INTERNAL_ERROR` + 固定文案，**不返回堆栈或宿主路径**。
+- 浏览器传输把无网络、超时（默认 30s）、非 JSON、格式不正常的响应映射为 `BACKEND_UNAVAILABLE`；**绝不会回退到 mock**。响应中的合法业务错误还原为 `WorkbenchError`。`errorFromWire`/`toWireError`/`isWorkbenchError` 是同构工具。
+
+## 5. Host 注册、RPC 与本地文件打开
+
+### 5.1 安装位置
+
+`index.js` 原有导出 `apply(ctx)` 在注册完 8 个技能和 `ntfhjs_status` 后，用 `ctx.inject(['webServer'], webCtx => ...)` 声明服务依赖。**Cordis 根插件 Context 不能直接读取未声明注入的服务**（直接 `ctx.webServer` 会抛 `cannot get property "webServer" without inject`）；真实宿主已按此方式验证。注入就绪后动态 `import('./dist/workbench/esm/host/index.js')`，调用 `installWorkbenchHost(ctx, { webServer: webCtx.webServer, getDesktopFiles: () => webCtx.get('desktopFiles') })`。注册簿仍以原插件 `ctx` 为键，所以 09 在根插件里用同一个 `getInstalledWorkbenchHost(ctx)` 能取回安装实例。没有 `webServer` 的宿主不会加载路由，原有功能不受影响。**未改原有技能/工具实现。**
+
+`src/workbench/host/index.ts` 导出（包入口 `dsh-ntfhjs/workbench/host`）：
+
+```ts
+installWorkbenchHost(ctx, options?): WorkbenchHostInstallation
+getInstalledWorkbenchHost(ctx): WorkbenchHostInstallation | null
+interface InstallWorkbenchHostOptions {
+  backend?: WorkbenchDataBackend | null
+  onError?: (error: unknown) => void
+  webServer?: HostWebServerLike
+  getDesktopFiles?: () => DesktopFilesLike | undefined
+}
+interface WorkbenchHostInstallation {
+  readonly rpcPath: string
+  readonly registry: WorkbenchFileRegistry
+  registerFile(input: { projectId: string; path: string; label?: string }): () => void
+  setBackend(backend: WorkbenchDataBackend | null): void
+  getBackend(): WorkbenchDataBackend | null
+  dispose(): void
+}
+```
+
+- `options.webServer` 是插件入口经 `ctx.inject(['webServer'], ...)` 解析后传入的真实服务；`options.getDesktopFiles` 在请求到来时按次从注入作用域读取官方桌面能力。测试/自定义装配也可以直接给自定义 `ctx.webServer`；缺少两者时 `installWorkbenchHost` 抛出可诊断错误。直接读取根 Context 上未注入的服务不会被当作正常能力探测。
+- `registerFile` 返回注销函数；它是**可信宿主模块**（04/05/09）用的 API，浏览器没有任何登记/写删的 RPC。登记只在进程内存，刷新/重装后要重新登记。同一 ctx 重复安装返回同一个实例；插件入口在注入生命周期结束时调用 `dispose()`，同时 `ctx.on('dispose')` 也会清理路由。
+- `options.backend` 存在就用它（可为 `null`）；未传则调用 `integrateWorkbenchBackend(ctx)`。`getInstalledWorkbenchHost(ctx)` 在安装期间即可用，所以 09 可在 `integrate` 里取安装实例登记文件。
+- `WorkbenchFileRegistry` 的 `register` 只接受非空 `projectId`、绝对路径、真实存在的普通文件；按工程隔离，Windows 下大小写归一。`openWith(desktopFiles, input)` 再校验归属与存在后调用官方桌面文件能力。
+- **官方打开机制（已核对现场 DSH 安装源码）**：`@deepseek-ai/dsh-api-workspace-files` 的 `DesktopFiles` 是宿主服务 `desktopFiles`，暴露 `canOpen(): boolean` 与 `open({ path, action?, application? }, AbortSignal)`，返回 `{opened: boolean}`。插件入口经注入作用域用 `webCtx.get('desktopFiles')` 按次取得它并交给 `installWorkbenchHost` 的 `getDesktopFiles` 选项；`WorkbenchFileRegistry.openWith` 只调用 `desktopFiles.open({ path }, AbortSignal.timeout(30_000))`，不自行 spawn，也不接受任意路径。`openFile` 由桥直接处理，不经业务 backend：未登记→`FILE_NOT_REGISTERED`；宿主没有能力/不能打开/超时/`opened:false`→`FILE_OPEN_UNAVAILABLE`。只读打开，不提供任意写删。
+
+### 5.2 RPC 传输（01 已实现）
+
+- 精确路由：`POST /__ntfhjs/workbench/rpc`（`WORKBENCH_RPC_PATH`）。只处理 POST；不支持的方法/形状错误给 `INVALID_INPUT`。
+- 请求：`{ "method": "<WorkbenchApi 方法名>", "params": [ ...按位置参数 ] }`。响应用 HTTP 200 包一层 `{ok:true,value} | {ok:false,error:{code,message,details?}}`；畸形的 HTTP 请求用 400/500 + 同样 JSON 错误信封。
+- 请求体上限 256 KiB；`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。路由**不传 `auth`**，沿用宿主 WebServer 默认的 `required`（同源浏览器会话已认证）；不新开 CORS，也不做另一套 token。
+- 可远程调用的方法白名单是 `WORKBENCH_API_METHODS` 的 12 个（不含只读属性 `mode`，也不含登记能力）。桥逐个校验参数个数与基本形状。`reportStage` 的 RPC **强制 `source === 'user'`**，否则 `INVALID_INPUT`（界面不能伪造 Agent 来源）；03 的 Agent 结果在宿主内直接调同一业务层并写 `source:'agent'`。
+- 没装 backend 时除 `openFile` 外全部 `BACKEND_UNAVAILABLE`；装好后以 `backend[method](...params)`（this 绑定 backend）调用。方法抛出的已知 `WorkbenchError` 原样传回；未知异常 `INTERNAL_ERROR`，日志只走宿主 logger/测试钩子，不回传页面。
+- 浏览器入口 `src/workbench/client/transport.ts`：`createWorkbenchClient(options?)` 返回 `mode:'live'` 的完整 `WorkbenchApi`，默认同源 `fetch`、`credentials:'same-origin'`、JSON、30s 超时。`options.fetch` 仅供测试替换。
+
+## 6. 02–09 怎么接
+
+1. **02–05** 各自实现自己的业务（项目存储/进度指引/简略表/生成与导出），在宿主侧暴露普通服务对象或纯函数。最终由 09 合成一个实现了 `WorkbenchDataBackend = Omit<WorkbenchApi,'mode'|'openFile'>` 的对象：可以一个适配器把方法名对应到各服务，读取时不要伪造未实现的字段。
+2. **09** 在 `src/workbench/host/integration.ts` 的 `integrateWorkbenchBackend(ctx)` 返回这个组合对象（或先返回 `null`，之后 `getInstalledWorkbenchHost(ctx)?.setBackend(...)`；这里的 `ctx` 必须是根入口传给 `installWorkbenchHost` 的同一个原插件 `ctx`）。**不要把 `createMockWorkbenchApi()` 接到这里。** 需要用官方能力打开文件时，在产物真实生成/核实后调用 `getInstalledWorkbenchHost(ctx)?.registerFile({projectId,path})`，保存返回的注销函数。
+3. **06–08** 的 React 组件只通过 props 接收 `api: WorkbenchApi`，不直接 `fetch`、不访问 `window` 私有存储、不 `require` Node。生产默认 `WorkbenchPage` 使用 `createWorkbenchClient()`；组件预览/单测才显式传 `createMockWorkbenchApi(...)`。`WorkbenchPage` 当前已提供 `api?: WorkbenchApi` props 和原生容器样式，09 把 06/07/08 的 `index.ts` 输出挂进页面并保留根 `data-workbench-shell="ntfhjs.workbench"`。`api.mode === 'mock'` 时界面必须显示 `MOCK_API_NOTICE` 语义的「模拟数据（非真实工程）」标识。
+4. 页面/客户端修改后必须重建浏览器单文件包：`dist/workbench/client.js`。Host/契约/模拟器的 TS 编译产物在 `dist/workbench/esm/`。不要手工只改 dist 不改 src。
+
+## 7. 模拟适配器与夹具（01 已实现，仅供联调）
+
+入口：`src/workbench/mock/index.ts`（包导出 `dsh-ntfhjs/workbench/mock`）。`createMockWorkbenchApi(options?)` 接受 `{ scenario?: 'populated' | 'empty', jobOutcome?: 'all_success' | 'partial_failure' | 'failed' | 'running' }`（默认 populated/all_success）。每个实例克隆自己的内存状态，**不访问网络/文件系统、不引入 Host/React**。
+
+- `api.mode === 'mock'`；`api.notice === MOCK_API_NOTICE`（`模拟数据（非真实工程）：以下内容仅用于界面联调，不会读取或写入本机文件。`）；`MOCK_ROOT = String.raw\`C:\ntfhjs-workbench-MOCK\``。显示的路径只作示例，`openFile` 永远拒绝 `FILE_OPEN_UNAVAILABLE`。
+- 内置项目：`mock-project-ready`（进度含已完成/进行中/等待用户/阻塞；简略表 ready，四间房与合计）、`mock-project-missing`（简略表 missing）、`mock-project-invalid`（invalid 及原因）。`scenario:'empty'` 时列表为空，其余能力仍可新建内存项目。数据与名称带「（模拟）」。
+- `mockRooms` 四行：大厅面积 128.5、冷负荷 18.6、热负荷 12.4、备注空；会议室 1 有值且热负荷为空、备注文本；办公室 1 冷负荷为空、备注「待复核（模拟）」；设备间面积 16 且冷热负荷为 0（与空值不同）。合计：面积 215.1、冷负荷 25.95、热负荷 `null`、备注 `null`；`fingerprint='mock-fp-ready-v1'`。列 key 为 `area / coolingLoad / heatingLoad / remark`。
+- 计算书状态：大厅 `current`，会议室 1 `needs_generation`，办公室 1 `stale`（有旧文件与原因），设备间 `unavailable`（无生成器）。预置 job：`mock-job-all-success`（completed 全部成功）、`mock-job-partial-failure`（completed_with_errors，会议室失败、其余成功）、`mock-job-failed`（failed）、`mock-job-running`（第一间 running 其余 queued）。`startRoomSheets` 会按 `jobOutcome` 造新内存任务；`exportRoomSheets` 也只在内存里给结果，不写磁盘。模拟 prompt 明确标「模拟指引」不代表正式计算要求。
+- 模拟实现与生产隔离：`createWorkbenchClient`、`host/` 均不 import mock；只有测试或组件预览显式调用。类型测试确认生产客户端返回 `mode:'live'`。`tests/workbench/mock.test.mjs` 覆盖关键状态与字段。
+
+## 8. 怎么构建、测试、加载
+
+构建/测试从插件仓库根运行（Node 24 已在本机验证；仅需 devDependencies 四个包）：
+
+```powershell
+node scripts/build-workbench.mjs                    # 先清 dist/workbench 再 tsc + 打包 client
+node node_modules/typescript/bin/tsc -p tsconfig.workbench.json --noEmit
+node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tests/workbench/host.test.mjs tests/workbench/transport.test.mjs tests/workbench/client-bundle.test.mjs
+# 或包脚本：npm run build:workbench / typecheck:workbench / test:workbench / check:workbench
+```
+
+- 产物：`dist/workbench/client.js`（浏览器入口，包装为 `window.__ModuleLoader__.load({ id:'dsh-ntfhjs', factory(require){...} })`，JSX 已编译，React 由宿主提供）与 `dist/workbench/esm/`（Node 可 import 的契约/mock/host/client 编译 JS + `.d.ts`）。`dist/workbench` 必须在最终 npm 包内，`package.json#files` 和 `.npmignore` 已纳入；不要运行会清掉它的无关脚本。
+- `package.json#dsh.client` 声明 `platform:'web'`、`immediately:true`、依赖 `@deepseek-ai/dsh-client-ui-layout` 与 `@deepseek-ai/dsh-client-ui-sidebar`；`dsh.bundle.patch` 指向原 `cordis.patch.yml`，沿用插件名/加载路径。
+- 单元测试包括：契约/错误归一；mock 全场景；真实 HTTP server 上挂 Host 桥（路由、认证默认、错误边界、登记隔离/打开失败、来源限制）；浏览器传输（自定义 fetch）；用假 `window.__ModuleLoader__` + mock React 对 `dist/workbench/client.js` 做加载冒烟并核对两次 slots 注册。这些不等同于「人已在 GUI 看见页面」。真实插件加载检查见本文件末尾的验证记录。
+- **预览**：本仓库没有额外 Vite/Storybook 开发服务器，也不允许另起服务器冒充本 GUI。组件预览可用显式 mock props 做 bundler/组件测试，或在隔离的 DSH_HOME/profile 中装本 worktree 后打开工作台。正式页面入口是 DSH 现有 Web GUI。
+
+## 9. 与 00 的差异 / 补充（均为可执行落地，不改业务语义）
+
+1. 类型名采用 `SummaryColumn/SummaryRow/SummaryCell/SummaryTable`、`ExportedSheetFile` 等，字段对应 00；`StageProgress.source/updatedAt` 允许 `null`。
+2. `exportRoomSheets` 入参明确为 `{jobId, roomIds?, destinationDirectory}`，结果为 `{jobId,directory,files}`；因为 00 没写目标目录，01 把缺口补成必填（实现方仍须遵守不覆盖/只报真实写出文件）。
+3. 增加 `getProject` 与 `openFile` 辅助方法；`ProjectRecord[]` 不带派生阶段字段。
+4. 错误用 `WorkbenchError.code` 的 16 个固定字面量；未知异常用 `INTERNAL_ERROR`，不泄漏细节。
+5. 新窗口刷新后窗口内登记簿为空是刻意的安全默认；不是持久化文件注册表。需要跨刷新打开时由 04/05 在下次读取时重新登记仍有效的产物。
+6. 01 的业务 backend 为 `null` 属预期未装配状态；09 负责接好，不属遗留 bug。页面目前没有完整业务功能，属 01 边界。
+
+## 10. 真实加载验证记录（01 交付时填写）
+
+见本文件末尾「验证记录」。不要把构建冒烟说成看过真实页面；若临时 profile 成功加载，会在这里记录实际 URL/截图/测试路径。
+
+### 验证记录（2026-12-27，任务 01）
+
+- **环境与隔离**：在本 worktree 下临时建立隔离的 `DSH_HOME`，将本 worktree 用本地 `link:` 装到临时 profile 的 `bundles`，以该 `DSH_HOME` 启动 DSH Web。未改动用户真实 profile/会话；该临时目录在交付前移除。
+- **插件真实加载**：隔离 home 下同步出 8 个原有技能目录（`cad-batch-edit`、`extract-ac-rooms`、`load-book-format`、`load-calc-envelope`、`load-input-tables`、`load-std-library`、`read-cad-drawing`、`room-load-detail`）。真实 DSH Web 左侧栏出现「负荷计算工作台」入口，点击后服务端下发的 `dist/workbench/client.js` 成功加载 React 页面。
+- **页面结果**：`data-workbench-shell="ntfhjs.workbench"` 存在；卡片标题「基础底座 · 占位页」，状态徽标「界面已加载 · 业务后端待接入」，提示「工作台后端服务尚未接入或暂时不可用。」；三个后续模块卡片和底部边界说明正常显示。临时页面 `http://127.0.0.1:55868/`（启动时的一次性 token 不保留在记录里）。详见 [`verification-workbench.png`](./verification-workbench.png)。
+- **通路的实际结果**：页面同源 `POST /__ntfhjs/workbench/rpc`（`{"method":"listProjects","params":[]}`）在真实 DSH WebServer 上得到 HTTP 400 + JSON `{ok:false,error:{code:"BACKEND_UNAVAILABLE",message:"工作台后端服务尚未接入或暂时不可用。"}}`。这是 01 尚未装配 backend 时的预期业务应答，不是 405/404 或 SPA 回退。同源用未登记的 `C:\Windows\win.ini` 探测 `openFile` 得到 HTTP 400 + `FILE_NOT_REGISTERED`（登记簿先拒绝，没有调用桌面打开）；不带浏览器凭据直接 POST 同一路由得到 HTTP 401 `unauthorized`，确认没有放开匿名访问。
+- **真实验证中发现并修复**：首次实际加载时 `apply(ctx)` 直接探测 `ctx.webServer` 被 Cordis 的注入规则挡下，路由未挂载，浏览器得到 HTTP 405。改为官方 `ctx.inject(['webServer'], ...)` 注入后重建重启，路由与页面均通过上述验证。此问题用仅看单测/构建无法发现，因此本记录只把修复后的真实加载作为有效结论。
+- **构建与测试**：`node scripts/build-workbench.mjs` 输出 `dist/workbench/esm` 30 个文件与 17.8 KiB 的 `client.js`；`tsc -p tsconfig.workbench.json --noEmit` 通过；`node --test tests/workbench/*.test.mjs` 共 23 项全部通过。新增的注入装配测试用会拒绝直读服务的假 Context 验证 `options.webServer`/`getDesktopFiles` 路径，以及已登记文件经真实 HTTP 调用官方打开能力。
+- **未在真实页面验证的部分**：01 没有业务 backend，因此真实 GUI 里不会产生工程或登记产物；真正的 Windows 原生文件打开只由单元测试中的假 `DesktopFiles` 断言调用参数，未在隔离验证中启动本机关联应用。09 接入真实 backend 后应再用真实产物补一次端到端验收。

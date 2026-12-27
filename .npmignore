@@ -5,7 +5,7 @@ __pycache__/
 *.pyo
 **/*.pyc
 .tmp/
-dist/
+# dist 由 package.json 的 files 白名单只放行 dist/workbench，其它构建产物仍不发布。
 _install/
 .pytest_cache/
 **/.DS_Store

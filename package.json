@@ -1,16 +1,47 @@
-﻿{
+{
   "name": "dsh-ntfhjs",
   "version": "2.0.0",
   "type": "module",
   "description": "暖通负荷计算：从 CAD 图纸框选空调房间、按围护类型染色、按 GB50736 算围护与室内热源逐时负荷，出房间明细表与工程计算书。",
+  "scripts": {
+    "build:workbench": "node scripts/build-workbench.mjs",
+    "typecheck:workbench": "tsc -p tsconfig.workbench.json --noEmit",
+    "test:workbench": "node --test tests/workbench/*.test.mjs",
+    "check:workbench": "npm run build:workbench && npm run typecheck:workbench && npm run test:workbench"
+  },
   "exports": {
     ".": "./index.js",
+    "./client": {
+      "types": "./dist/workbench/esm/client/index.d.ts",
+      "default": "./dist/workbench/client.js"
+    },
+    "./workbench": {
+      "types": "./dist/workbench/esm/contracts/index.d.ts",
+      "default": "./dist/workbench/esm/contracts/index.js"
+    },
+    "./workbench/host": {
+      "types": "./dist/workbench/esm/host/index.d.ts",
+      "default": "./dist/workbench/esm/host/index.js"
+    },
+    "./workbench/mock": {
+      "types": "./dist/workbench/esm/mock/index.d.ts",
+      "default": "./dist/workbench/esm/mock/index.js"
+    },
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
     }
   },
   "files": [
@@ -18,13 +49,25 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs/DETAIL.md",
+    "docs/workbench/AGENT_CONTRACT.md",
+    "docs/workbench/verification-workbench.png",
     "icon.svg",
     "README.md",
     "src/ntfhjs/skills",
+    "src/workbench",
+    "dist/workbench",
+    "scripts/build-workbench.mjs",
+    "tsconfig.workbench.json",
     "LICENSE"
   ],
   "engines": {
     "dsh": ">=0.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.9.0"
   },
   "keywords": [
     "dsh-plugin",

@@ -1,0 +1,210 @@
+/**
+ * 工作台共享类型（任务包 00《共享接口约定》的可执行版本）。
+ *
+ * 本文件只描述边界数据，不包含任何业务计算、读写实现或界面状态。
+ * 02–08 只能通过这里导出的类型以及 WorkbenchApi 交互。
+ */
+
+export type JsonPrimitive = string | number | boolean | null
+export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
+
+/** ISO-8601 时间字符串。 */
+export type IsoDateTime = string
+
+export const WORKBENCH_STAGE_IDS = [
+  'project_prep',
+  'drawing_basics',
+  'room_selection',
+  'envelope_params',
+  'envelope_compliance',
+  'internal_gains',
+  'room_loads',
+  'summary_books',
+] as const
+
+export type StageId = (typeof WORKBENCH_STAGE_IDS)[number]
+
+export const WORKBENCH_STAGE_STATUSES = [
+  'not_started',
+  'in_progress',
+  'waiting_user',
+  'completed',
+  'blocked',
+] as const
+
+export type StageStatus = (typeof WORKBENCH_STAGE_STATUSES)[number]
+
+/** 区分 Agent 已核实的产物与用户手工确认。 */
+export type StageSource = 'agent' | 'user'
+
+/** 产物引用。verified 只能由宿主在核实文件真实存在后写入。 */
+export interface ArtifactRef {
+  path: string
+  label?: string
+  verified: boolean
+}
+
+export interface ProjectRecord {
+  /** 宿主生成的稳定、不透明标识。 */
+  id: string
+  name: string
+  /** 已绑定的绝对目录。 */
+  directory: string
+  createdAt: IsoDateTime
+  updatedAt: IsoDateTime
+}
+
+export interface CreateProjectInput {
+  name: string
+  /** 绝对路径；目录可以尚不存在，由宿主创建，但不能覆盖既有工程内容。 */
+  directory: string
+}
+
+export interface StageProgress {
+  id: StageId
+  status: StageStatus
+  note: string
+  artifacts: ArtifactRef[]
+  /** 尚未登记过的阶段可为 null；已有值时只能是 agent 或 user。 */
+  source: StageSource | null
+  /** 尚未登记过的阶段可为 null。 */
+  updatedAt: IsoDateTime | null
+}
+
+export interface ProgressView {
+  projectId: string
+  stages: StageProgress[]
+  /** 中央进度视图高亮的当前阶段；全部完成时为 null。 */
+  currentStageId: StageId | null
+  updatedAt: IsoDateTime
+}
+
+export interface PromptView {
+  stageId: StageId
+  title: string
+  text: string
+  isCurrent: boolean
+}
+
+export interface ReportStageInput {
+  projectId: string
+  stageId: StageId
+  status: StageStatus
+  note?: string
+  artifacts?: ArtifactRef[]
+  source: StageSource
+}
+
+export interface SummarySource {
+  /** 宿主上次读取的真实简略表文件。 */
+  file: string
+  modifiedAt: IsoDateTime
+}
+
+export type SummaryColumnKind = 'text' | 'number' | 'integer'
+
+export interface SummaryColumn {
+  key: string
+  label: string
+  unit?: string
+  precision?: number
+  kind: SummaryColumnKind
+  totals?: boolean
+}
+
+/** null 表示源表为空或未给出；绝不能等同于数值 0。 */
+export type SummaryCell = string | number | null
+
+export interface SummaryRow {
+  roomId: string
+  label: string
+  values: Record<string, SummaryCell>
+}
+
+export interface SummaryTable {
+  columns: SummaryColumn[]
+  rows: SummaryRow[]
+  /** 源表给出合计行时为键值表；源表没有合计行时必须为 null，前端不得自行求和冒充。 */
+  totals: Record<string, SummaryCell> | null
+  /** 宿主维护的不透明指纹；简略表内容变化时必须改变。 */
+  fingerprint: string
+  source: SummarySource
+}
+
+export type SummaryView =
+  | { status: 'missing'; reason?: string }
+  | { status: 'invalid'; reason: string; source?: SummarySource }
+  | { status: 'ready'; table: SummaryTable }
+
+export type RoomSheetStateValue = 'current' | 'needs_generation' | 'stale' | 'unavailable'
+
+export interface RoomSheetState {
+  roomId: string
+  state: RoomSheetStateValue
+  filePath?: string
+  reason?: string
+}
+
+export interface StartRoomSheetsInput {
+  projectId: string
+  roomIds: string[]
+  summaryFingerprint: string
+}
+
+export interface SheetJobRef {
+  jobId: string
+}
+
+export type SheetJobStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed'
+export type SheetJobItemStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+export interface SheetJobItem {
+  roomId: string
+  roomLabel: string
+  status: SheetJobItemStatus
+  filePath?: string
+  message?: string
+}
+
+export interface SheetJob {
+  jobId: string
+  projectId: string
+  summaryFingerprint: string
+  status: SheetJobStatus
+  items: SheetJobItem[]
+  startedAt: IsoDateTime
+  finishedAt?: IsoDateTime
+}
+
+export interface ExportRoomSheetsInput {
+  jobId: string
+  /** 省略时导出该任务所有已成功的房间；给出时只导出其中的成功房间。 */
+  roomIds?: string[]
+  /** 用户选定的导出目录；必须是绝对路径。不得覆盖已有同名文件。 */
+  destinationDirectory: string
+}
+
+export interface ExportedSheetFile {
+  roomId: string
+  roomLabel: string
+  filePath: string
+}
+
+export interface ExportResult {
+  jobId: string
+  directory: string
+  /** 只列出本次真实写出的文件，不列失败或跳过的房间。 */
+  files: ExportedSheetFile[]
+}
+
+export interface OpenFileInput {
+  /** 文件登记时所属的工程；防止拿 A 工程登记的路径去 B 工程打开。 */
+  projectId: string
+  /** 宿主登记过的绝对文件路径。 */
+  path: string
+}
+
+export interface OpenFileResult {
+  opened: true
+  path: string
+}

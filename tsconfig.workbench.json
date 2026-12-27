@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": false,
+    "declaration": true,
+    "sourceMap": false,
+    "rootDir": "src/workbench",
+    "outDir": "dist/workbench/esm",
+    "types": ["node"]
+  },
+  "include": ["src/workbench/**/*.ts", "src/workbench/**/*.tsx"]
+}

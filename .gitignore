@@ -1,6 +1,8 @@
 # 依赖与构建产物
 node_modules/
-dist/
+# 只把构建好的工作台底座（含浏览器入口）随仓库交付；其它 dist 产物不提交。
+dist/*
+!dist/workbench/
 _install/
 .ntfhjs-installed.json
 .pytest_cache/

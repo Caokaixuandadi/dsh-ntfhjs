@@ -835,6 +835,35 @@ export function apply(ctx, config = {}) {
     return report
   }
 
+  // 图形工作台是可选能力：只在宿主提供 webServer 时挂载，失败只记日志，不影响技能同步与 ntfhjs_status。
+  // Cordis 根插件 Context 上不能直接读取未声明的服务：必须用 ctx.inject 声明依赖。
+  // 注册簿仍以原 ctx 为键，09 的 getInstalledWorkbenchHost(ctx) 才能取回同一安装。
+  Promise.resolve()
+    .then(() => {
+      if (!ctx || typeof ctx.inject !== 'function') return
+      ctx.inject(['webServer'], (webCtx) => {
+        const webServer = webCtx.webServer
+        Promise.resolve()
+          .then(async () => {
+            const { installWorkbenchHost } = await import('./dist/workbench/esm/host/index.js')
+            const installation = installWorkbenchHost(ctx, {
+              webServer,
+              getDesktopFiles: () => {
+                try {
+                  return webCtx.get('desktopFiles')
+                } catch {
+                  return undefined
+                }
+              },
+            })
+            webCtx.on('dispose', () => installation.dispose())
+            logger.info('[ntfhjs] 工作台底座已挂载 → /__ntfhjs/workbench/rpc')
+          })
+          .catch((err) => logger.warn('[ntfhjs] 工作台底座未挂载：%s', err?.stack ?? err))
+      })
+    })
+    .catch((err) => logger.warn('[ntfhjs] 工作台底座未挂载：%s', err?.stack ?? err))
+
   Promise.resolve().then(run).catch((err) => logger.warn('[ntfhjs] 初始化失败：%s', err?.stack ?? err))
 }
 
