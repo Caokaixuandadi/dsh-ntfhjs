@@ -20,7 +20,8 @@ whenToUse: "用户让你算某个房间/建筑的空调负荷、围护结构负�
 ## 参数从哪来（发给用户填之前先看 `load-input-tables` 技能）
 
 - **围护结构参数录入表**：面积 / 幕墙各朝向长度 / 内墙1·内墙2 长度 / 内窗内门面积 **由程序从图纸预填**，用户只核对并补 K_g·SC·WWR·K_i·层高·窗高·门高·室内外温湿度·邻室温度。
-- **发放时机**：这张表必须在「房间框选 + 围护染色」完成后才能发——上面的量都来自那两步。材料参数（K/SC/层高）可在开工时先问一轮。
+- **发放时机（硬规矩）**：这张表**只能在第 3 步围护识别做完、三类墙长定稿之后发**——面积/朝向/幕墙长度都来自框选 + 染色，框选完就发等于发一张空表。材料参数（K/SC/层高）可在开工时先问一轮。
+- **版本**：现行 `围护结构参数录入表_v6.xlsx`（`{TPL}\`）；v4 是附加项只有 8 项的旧档，`fill_enclosure.py` 按 v6 列写，别拿 v4 填。
 - 详见 `load-input-tables`：四份表的角色、两次发放时机、预填规则、回收后 5 条校验。
 
 ## 公式分流
@@ -187,13 +188,15 @@ $py = "{PY}"
 | 0 图纸接入 | 读 DWG 矢量文字 + 渲染（`read-cad-drawing`） | 实体/图层统计 |
 | 1 城市类型 | 查 `城市气象库.json`，引用附书内页+PDF 页 | 与附录 A 逐格对照 |
 | 2 房间框选 | 栅格封洞 → 连通域 → 文字命名 → 矩形化回写（`extract-ac-rooms`） | 面积↔外接尺寸自洽 |
-| 3 围护识别 | 每 600 mm 切段判类：外墙 / 内墙1 / 内墙2，三色（`extract-ac-rooms`） | 三类长度 ≈ 周长 |
+| 3 围护识别 | 每 600 mm 切段判类：外墙 / 内墙1 / 内墙2，三色（`extract-ac-rooms`）；**这一步做完才把《围护结构参数录入表 v6》发给用户** | 三类长度 ≈ 周长 |
 | 4 门窗标注 | 在原图画门窗线 → 落到对应边 → 出每间房围护结构表（`load-input-tables`） | 门窗线总数 = 表内总数 |
 | 5 围护负荷 + 合规 | 冷负荷系数法（夏）+ α 法（冬）；`check_compliance.py` 判甲/乙类 | 手算单点复核 + 合规 exit 0 |
 | 6 参数表 | 预填规范值 + 逐项页码 + 无规范红字 + 劳动强度下拉（`load-input-tables`） | 表末来源齐全 |
 | 7 室内热源 | 人体分算 / 照明三式 / 设备三类；24 h → C_LQ=1 | 热源占比 15~35 % |
-| 8 房间明细 | v6 模板逐间填 + 复核（`room-load-detail`） | verify_detail 异常 0 |
+| 8 房间明细 | v7 模板逐间填 + 复核（`room-load-detail`） | verify_detail 异常 0 |
 | 9 计算书 | 鸿业格式（`load-book-format`） | 全楼峰值 = 逐时合成峰值 |
+
+> 「框选定稿后交回干净 DWG」（换层 / 删旧编号 / 重编号 / 标面积）用 `cad-batch-edit`，它横插在第 2 步之后，不单独占编号。
 
 **四个口径**
 1. 逐时表映射：表内有 → 同省代表城市 → 表 H.0.3 注的适用城市 + 表 H.0.1-3 修正值。
@@ -208,27 +211,12 @@ $py = "{PY}"
 
 ## 导出到天正负荷计算（`.ldb` 直写）
 
-算完不必手抄进天正：`tools/ldb_import.py` 直接把房间写进 T20 暖通的负荷计算工程。
+`.ldb` 的读写已拆成独立技能 **`edit-tianzheng-ldb`**：
 
-```bash
-python tools/ldb_import.py --rooms rooms.json --out 新建工程.ldb
-python tools/ldb_import.py --room "1001,12.5,24,55" --room "1002,33.3,26,45" --out out.ldb
-```
+- 源码：`E:\yingyong\dsh-work\edit-tianzheng-ldb\`
+- 安装：`C:\Users\<user>\.dsh\skills\edit-tianzheng-ldb\`（以本机用户目录为准）
 
-- `rooms.json` 每项至少 `name/area/cold_temp/cold_rh`；可选 `height/heat_temp/heat_rel_wet/length/width`。层高写 `Room Parm\Height`（数值如 `4.80`；写 `取楼层高度` 则跟随楼层设置）。
-- 模板随插件走（`assets/tianzheng_load_template.ldb`，3 间），按房间数自动克隆/删除；写盘后回读校验，不一致直接非零退出。
-- **面积以 `Room Parm\Area` 字符串为准**（不是 Length×Width 推算，也不是工程级参数）；面板“相对湿度”取 `RetWet`。
-- 写的是工程文件，不碰图纸；实测同一份文件可反复打开、再另存。
-- 负荷（Well）可用 `tools/ldb_loads.py` 追加；样本 `assets/tianzheng_load_sample.ldb` 已含 16 类：外墙/屋面/地面/外窗/外门/内墙/楼板/内窗/内门/新风/渗透/人体/照明/设备/食物/化学反应。字段对应见 `tools/WELL_FIELDS.md`，结构化字段表见 `assets/well_schema.json`。
-  ```bash
-  python tools/ldb_loads.py --in a.ldb --out b.ldb --room 1 --wells-json wells.json
-  # wells.json: [{"style":11,"set":{"人数":"190","劳动状态":"轻劳动"}}, ...]
-  ```
-  注意：人体劳动状态必须写界面枚举全称（静坐/极轻劳动/轻劳动/中等劳动/重劳动）；设备总功率单位是 kW（`功率输入方式=总功率(kW)`）；照明是 W；渗透 style=10（换气次数 Parm4、房间容积 Parm3）。
-
-验收口径（必须做，别只看回读）：用天正打开生成的 `.ldb` → 左侧工程结构展开到 `1层` → 逐间点开，核对面积/层高/设计温度/相对湿度与输入一致，展开结果表核对各负荷数值，且工程能正常另存。
-
-当前边界：凸窗、天窗两类 Well 尚未从样本逆向；围护各朝向面积/窗面积需另取数据，样本只提供 K 与构造字段。化学反应字段尚未逐项核对。
+`load-calc-envelope` 不再携带 `ldb_import.py`、`ldb_loads.py`、`ldb_struct.py`、模板或 Well 字段副本，避免两份代码漂移。需要把计算结果写入 T20 暖通负荷计算工程时，先加载独立技能 `edit-tianzheng-ldb`，按其 `SKILL.md` 和 `tools/` 执行；本技能继续负责围护与室内热源的负荷计算、规范查表和合规校验。
 
 ## 附录 H 的 t_wlq / t_wlm：按需读表，不预烘焙
 

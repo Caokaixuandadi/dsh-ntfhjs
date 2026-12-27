@@ -1,11 +1,11 @@
-﻿# 把插件依赖（国标 / 模板 / _data）打包成一个发布用 zip。
+# 把插件依赖（国标 / 模板 / _data）打包成一个发布用 zip。
 # 用法：powershell -ExecutionPolicy Bypass -File .\scripts\build-data-zip.ps1
 # 产出：<仓库>\dist\ntfhjs-deps-<版本>.zip（约 280 MB，上传到 GitHub Release，不要提交进仓库）
 [CmdletBinding()]
 param(
     [string]$DataRoot = (Join-Path $env:USERPROFILE '.dsh\ntfhjs'),
-    [string]$OutDir = '',
-    [string]$Version = '2.0.0',
+    [string]$OutDir = (Join-Path $PSScriptRoot '..\dist'),
+    [string]$Version = '1.6.0',
     [string]$ZipName = ''
 )
 
@@ -27,7 +27,7 @@ foreach ($d in $needDirs) {
     if ($n -eq 0) { throw "目录是空的：$p（空目录打进去没用，用户解压后还是缺文件）" }
 }
 
-# 只认最新版模板：热源表 v17、计算书 v3、围护 v6、房间明细 v7（明细模板技能 assets 里另有一份）
+# 只认最新版模板：围护 v6、热源表 v17、计算书 v3、明细 v7（明细与技能 assets 同源，两处都放）
 $required = @(
     '国标\GB50736',
     '国标\GB50189',
