@@ -6,7 +6,9 @@ import {
   compareSummaryValues,
   describeJobItemStatus,
   describeJobStatus,
+  describeSheetReview,
   describeSheetState,
+  describeWarningSource,
   errorMessageOf,
   filterSummaryRows,
   formatSummaryCell,
@@ -14,7 +16,10 @@ import {
   isAbsoluteDirectoryPath,
   isNumericColumn,
   isTerminalJobStatus,
+  pendingReviewItemCount,
   resultsCss,
+  SHEET_REVIEW_CAUTION,
+  sheetReviewOf,
   sortSummaryRows,
 } from '../../dist/workbench/esm/ui/results/index.js'
 
@@ -195,4 +200,104 @@ test('08 样式包含固定表头、右对齐数值与复选框焦点样式（�
   assert.match(resultsCss, /:is\(button, input\):focus-visible\s*\{[^}]*outline:/s)
   assert.match(resultsCss, /\.ntfhjs-table th\.ntfhjs-num, \.ntfhjs-table td\.ntfhjs-num\s*\{[^}]*text-align:\s*right/s)
   assert.match(resultsCss, /overflow:\s*auto/)
+})
+
+test('08 口径警告徽标：current 无警告仍绿色可复用，有待核对项则逐级显示黄色与数量', () => {
+  const warnings = Array.from({ length: 8 }, (_, index) => ({
+    code: `input.assumption.${index + 1}`,
+    source: index === 7 ? 'record' : 'input',
+    message: `第 ${index + 1} 条待确认的输入假设`,
+  }))
+
+  // 兼容旧语义：没有口径字段、或明确无警告，仍是绿色可复用。
+  assert.deepEqual(describeSheetState({ roomId: 'r', state: 'current' }), {
+    label: '已有计算书，可复用',
+    tone: 'success',
+    detail: undefined,
+  })
+  assert.deepEqual(
+    describeSheetState({ roomId: 'r', state: 'current', warnings: [], needsReview: false }),
+    { label: '已有计算书，可复用', tone: 'success', detail: undefined },
+  )
+
+  // current + 8 条警告：黄色待核对，数量与“确认前不要直接使用”都要出现，不能被绿色复用掩盖。
+  const stateBadge = describeSheetState({ roomId: 'r', state: 'current', warnings, needsReview: true })
+  assert.equal(stateBadge.tone, 'warning')
+  assert.equal(stateBadge.label, '已生成，待核对（8 项）')
+  assert.equal(stateBadge.detail, SHEET_REVIEW_CAUTION)
+  assert.match(stateBadge.detail, /确认前不要直接使用/)
+  assert.equal(stateBadge.label.includes('可复用'), false)
+  // 只带 warnings、遗漏 needsReview 的旧后端仍按待核对处理（warnings 非空本身即待核对）。
+  assert.deepEqual(describeSheetState({ roomId: 'r', state: 'current', warnings }), stateBadge)
+  // 只有 needsReview=true 也不能退回绿色；没有逐条 warning 时数量为 0，仍需核对。
+  const flagOnly = describeSheetState({ roomId: 'r', state: 'current', needsReview: true })
+  assert.equal(flagOnly.tone, 'warning')
+  assert.match(flagOnly.label, /待核对/)
+  // 非 current 状态不受口径字段影响，原有语气与文案不变。
+  assert.equal(describeSheetState({ roomId: 'r', state: 'stale', warnings }).tone, 'warning')
+  assert.equal(describeSheetState({ roomId: 'r', state: 'stale', warnings }).label, '已过期，需重新生成')
+  assert.equal(describeSheetState({ roomId: 'r', state: 'needs_generation', warnings }).label, '待生成')
+
+  // 成功任务项：有警告必须是黄色待核对，不能只显示绿色“成功”。
+  const itemBadge = describeJobItemStatus('succeeded', { warnings, needsReview: true })
+  assert.equal(itemBadge.tone, 'warning')
+  assert.equal(itemBadge.label, '待核对（8 项）')
+  assert.equal(itemBadge.detail, SHEET_REVIEW_CAUTION)
+  assert.deepEqual(describeJobItemStatus('succeeded', { warnings: [], needsReview: false }), {
+    label: '成功',
+    tone: 'success',
+  })
+  assert.deepEqual(describeJobItemStatus('succeeded'), { label: '成功', tone: 'success' })
+  assert.deepEqual(describeJobItemStatus('failed', { warnings, needsReview: true }), { label: '失败', tone: 'danger' })
+
+  const pendingItem = { roomId: 'r1', roomLabel: '大堂', status: 'succeeded', filePath: 'D:\\a.xlsx', warnings, needsReview: true }
+  const cleanItem = { roomId: 'r2', roomLabel: '办公', status: 'succeeded', filePath: 'D:\\b.xlsx', warnings: [], needsReview: false }
+  const runningItem = { roomId: 'r3', roomLabel: '会议', status: 'running' }
+  const failedItem = { roomId: 'r4', roomLabel: '设备', status: 'failed', message: 'x' }
+  assert.equal(pendingReviewItemCount([pendingItem, cleanItem, runningItem, failedItem]), 1)
+  assert.equal(pendingReviewItemCount(null), 0)
+  assert.equal(pendingReviewItemCount(undefined), 0)
+
+  // 整个任务 completed 但含待核对项：不得显示“全部成功”。
+  const jobBadge = describeJobStatus('completed', [pendingItem, cleanItem])
+  assert.equal(jobBadge.tone, 'warning')
+  assert.equal(jobBadge.label, '生成完成，1 间待核对')
+  assert.equal(jobBadge.detail, SHEET_REVIEW_CAUTION)
+  assert.equal(jobBadge.label.includes('全部成功'), false)
+  assert.deepEqual(describeJobStatus('completed', [cleanItem]), { label: '全部成功', tone: 'success' })
+  assert.deepEqual(describeJobStatus('completed'), { label: '全部成功', tone: 'success' })
+  // 部分失败/失败保持原有语气和文案，不被待核对改写。
+  assert.deepEqual(describeJobStatus('completed_with_errors', [pendingItem, failedItem]), {
+    label: '部分失败',
+    tone: 'warning',
+  })
+  assert.deepEqual(describeJobStatus('failed', [failedItem]), { label: '生成失败', tone: 'danger' })
+
+  // 导出文件逐个看口径：有警告的文件不得是绿色“无保留通过”。
+  const fileBadge = describeSheetReview({ roomId: 'r1', roomLabel: '大堂', filePath: 'D:\\a.xlsx', warnings, needsReview: true })
+  assert.equal(fileBadge.tone, 'warning')
+  assert.equal(fileBadge.label, '待核对（8 项）')
+  assert.equal(fileBadge.detail, SHEET_REVIEW_CAUTION)
+  assert.deepEqual(describeSheetReview({ warnings: [], needsReview: false }), { label: '无待核对警告', tone: 'success' })
+  const unreported = describeSheetReview({ roomId: 'r2', roomLabel: '办公', filePath: 'D:\\b.xlsx' })
+  assert.equal(unreported.tone, 'neutral')
+  assert.equal(unreported.label, '未返回口径评估')
+
+  // 解析摘要：warnings 非空或 needsReview=true 都待核对；仅显式无警告的两字段齐全才算无保留。
+  assert.equal(sheetReviewOf({ warnings }).needsReview, true)
+  assert.equal(sheetReviewOf({ needsReview: true }).needsReview, true)
+  assert.equal(sheetReviewOf({ warnings: [], needsReview: false }).needsReview, false)
+  assert.equal(sheetReviewOf(undefined).needsReview, false)
+  assert.equal(sheetReviewOf({ warnings }).warningCount, 8)
+  // 返回副本，调用方修改不反写状态对象。
+  const source = { warnings, needsReview: true }
+  const parsed = sheetReviewOf(source)
+  parsed.warnings[0].message = '被调用方改写'
+  assert.equal(source.warnings[0].message, '第 1 条待确认的输入假设')
+
+  // 来源中文含义保留：输入口径、生成器、旧记录未评估。
+  assert.equal(describeWarningSource('input'), '输入口径')
+  assert.equal(describeWarningSource('generator'), '生成器')
+  assert.equal(describeWarningSource('record'), '旧记录未评估')
+  assert.match(describeWarningSource('something-else'), /来源未知/)
 })

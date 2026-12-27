@@ -137,6 +137,55 @@ export function isAbsoluteDirectoryPath(value) {
         return true;
     return false;
 }
+/** 待核对时的统一提示：这是输入假设需要确认，不是公式或任务失败。 */
+export const SHEET_REVIEW_CAUTION = '输入假设仍需设计人确认，确认前不要直接使用。';
+/**
+ * 从 current 状态 / 任务项 / 导出文件（或记录）读取口径评估。
+ * 只有既没有警告、needsReview 也不为 true 时才算无保留通过；不提供“忽略警告”入口。
+ */
+export function sheetReviewOf(review) {
+    // 返回调用方自己的副本：界面/测试改写返回值中的警告不能反向污染 current 状态或任务结果。
+    const warnings = Array.isArray(review?.warnings) ? review.warnings.map((warning) => ({ ...warning })) : [];
+    return {
+        warnings,
+        needsReview: review?.needsReview === true || warnings.length > 0,
+        warningCount: warnings.length,
+    };
+}
+/** 成功产出的任务项中仍待核对的数量（按房间项计数，不按警告条数计）。 */
+export function pendingReviewItemCount(items) {
+    let count = 0;
+    for (const item of items ?? []) {
+        if (item.status === 'succeeded' && sheetReviewOf(item).needsReview)
+            count += 1;
+    }
+    return count;
+}
+/** 警告来源的中文含义；与 05 `RoomSheetWarning['source']` 一一对应。 */
+export function describeWarningSource(source) {
+    switch (source) {
+        case 'input':
+            return '输入口径';
+        case 'generator':
+            return '生成器';
+        case 'record':
+            return '旧记录未评估';
+        default:
+            return `来源未知（${source}）`;
+    }
+}
+/**
+ * 用于导出文件等“单个产物”的口径徽标。
+ * 只有后端明确给出 needsReview=false 或 warnings 数组（空）时才显示绿；两字段都缺失时如实标为未返回。
+ */
+export function describeSheetReview(review) {
+    const summary = sheetReviewOf(review);
+    if (summary.needsReview) {
+        return { label: `待核对（${summary.warningCount} 项）`, tone: 'warning', detail: SHEET_REVIEW_CAUTION };
+    }
+    const reported = Array.isArray(review?.warnings) || typeof review?.needsReview === 'boolean';
+    return reported ? { label: '无待核对警告', tone: 'success' } : { label: '未返回口径评估', tone: 'neutral' };
+}
 export function describeSheetState(state) {
     if (!state)
         return { label: '状态未返回', tone: 'neutral' };
@@ -148,8 +197,17 @@ export function describeSheetState(state) {
         unavailable: 'danger',
     };
     switch (state.state) {
-        case 'current':
+        case 'current': {
+            const review = sheetReviewOf(state);
+            if (review.needsReview) {
+                return {
+                    label: `已生成，待核对（${review.warningCount} 项）`,
+                    tone: 'warning',
+                    detail: SHEET_REVIEW_CAUTION,
+                };
+            }
             return { label: '已有计算书，可复用', tone: 'success', detail };
+        }
         case 'needs_generation':
             return { label: '待生成', tone: 'info', detail };
         case 'stale':
@@ -164,27 +222,46 @@ export function describeSheetState(state) {
             };
     }
 }
-export function describeJobItemStatus(status) {
+export function describeJobItemStatus(status, review) {
     switch (status) {
         case 'queued':
             return { label: '等待中', tone: 'neutral' };
         case 'running':
             return { label: '生成中…', tone: 'info' };
-        case 'succeeded':
+        case 'succeeded': {
+            const summary = sheetReviewOf(review);
+            if (summary.needsReview) {
+                return {
+                    label: `待核对（${summary.warningCount} 项）`,
+                    tone: 'warning',
+                    detail: SHEET_REVIEW_CAUTION,
+                };
+            }
             return { label: '成功', tone: 'success' };
+        }
         case 'failed':
             return { label: '失败', tone: 'danger' };
         default:
             return { label: '状态未知', tone: 'neutral' };
     }
 }
-export function describeJobStatus(status) {
+export function describeJobStatus(status, items) {
     switch (status) {
         case 'running':
             return { label: '正在生成…', tone: 'info' };
-        case 'completed':
+        case 'completed': {
+            const pendingRooms = pendingReviewItemCount(items);
+            if (pendingRooms > 0) {
+                return {
+                    label: `生成完成，${pendingRooms} 间待核对`,
+                    tone: 'warning',
+                    detail: SHEET_REVIEW_CAUTION,
+                };
+            }
             return { label: '全部成功', tone: 'success' };
+        }
         case 'completed_with_errors':
+            // 部分失败保持原有语义；待核对项在工作台明细与导出提示中另行如实显示。
             return { label: '部分失败', tone: 'warning' };
         case 'failed':
             return { label: '生成失败', tone: 'danger' };

@@ -14,6 +14,7 @@ import {
   flush,
   jobItem,
   mountResults,
+  roomSheetRow,
   summaryCell,
   summaryRow,
   summaryRowIds,
@@ -65,6 +66,73 @@ function job(overrides = {}) {
 const HALL_SHEET = 'D:\\测试工程\\交回\\门厅-计算书.xlsx'
 const OFFICE_SHEET = 'D:\\测试工程\\交回\\办公室-计算书.xlsx'
 const MEETING_SHEET = 'D:\\测试工程\\交回\\会议室-计算书.xlsx'
+
+/** UI 测试用的 8 条口径警告：输入口径、生成器、旧记录未评估三种来源都有。 */
+const UI_WARNINGS = [
+  {
+    code: 'input.use_hours.missing',
+    source: 'input',
+    message: '门厅未提供全年使用时段，按默认工作时段 8:00–18:00 估算；请确认实际使用时间。',
+    evidence: 'rooms[0].useHours 缺省',
+  },
+  {
+    code: 'input.cooling_setpoint.assumed',
+    source: 'input',
+    message: '夏季室内设计温度未单独给出，按 26 ℃ 取值；请确认是否与设计说明一致。',
+  },
+  {
+    code: 'generator.fresh_enthalpy.recomputed',
+    source: 'generator',
+    message: '新风焓值由生成器按逐时参数重算，未采用简略表中的旧焓值。',
+    evidence: 'fill: h_w 用 JSON 给的 89 重算为 90',
+  },
+  {
+    code: 'input.light_power.assumed',
+    source: 'input',
+    message: '照明功率密度按 9 W/m² 估算，未读取照明平面图核对。',
+  },
+  {
+    code: 'input.equipment_power.assumed',
+    source: 'input',
+    message: '设备散热量缺少清单，按 15 W/m² 估算；请确认设备实际功率。',
+  },
+  {
+    code: 'generator.infiltration.assumed',
+    source: 'generator',
+    message: '外窗渗风按 0.5 次/h 估算，需结合气密性等级确认。',
+  },
+  {
+    code: 'input.total_people.assumed',
+    source: 'input',
+    message: '大厅总人数按面积指标估算，请确认实际使用人数。',
+  },
+  {
+    code: 'record.legacy_unassessed',
+    source: 'record',
+    message: '旧记录缺少完整的历史口径评估，已保留“未评估”提示；请重新生成并复核。',
+    evidence: '旧记录没有 warnings 历史评估字段',
+  },
+]
+
+/** 门厅=current+8 条警告，办公室=current 且明确无警告；其余两间保持原夹具。 */
+function warnedStates() {
+  return customStates().map((state) => {
+    if (state.roomId === hall) return { ...state, state: 'current', filePath: HALL_SHEET, warnings: UI_WARNINGS, needsReview: true }
+    if (state.roomId === office) {
+      return {
+        roomId: office,
+        state: 'current',
+        filePath: OFFICE_SHEET,
+        warnings: [],
+        needsReview: false,
+        fingerprint: state.fingerprint,
+      }
+    }
+    return state
+  })
+}
+
+const toneBadge = (scope, tone) => scope.querySelector(`[data-tone="${tone}"]`)
 
 test('08 出书全流程：勾选→提交（启动中锁定）→轮询运行中→完成→静默刷新状态→导出→打开导出文件', async (t) => {
   const api = makeApi()
@@ -744,4 +812,314 @@ test('08 生成被 SUMMARY_CHANGED 拒绝：显示并保留说明，重读新表
   assert.equal(byTestId(container, 'summary-changed-notice'), null, '下一次生成开始后说明才清除')
   assert.match(jobRegion(container).textContent, /任务 job-v2-1/)
   assert.match(jobRegion(container).textContent, /生成任务已完成：全部 1 间房间的计算书已成功生成。/)
+})
+
+test('08 口径警告如实显示：current、成功任务项、整任务汇总与导出文件逐条展示警告且不再纯绿全部成功', async (t) => {
+  const api = makeApi({ states: warnedStates() })
+  const startCalls = []
+  api.startRoomSheets = async (input) => {
+    startCalls.push(input)
+    return { jobId: 'job-warn' }
+  }
+  const warnedJob = job({
+    jobId: 'job-warn',
+    status: 'completed',
+    finishedAt: '2026-12-27T02:06:00.000Z',
+    items: [
+      { roomId: hall, roomLabel: '门厅', status: 'succeeded', filePath: HALL_SHEET, warnings: UI_WARNINGS, needsReview: true },
+      { roomId: office, roomLabel: '办公室', status: 'succeeded', filePath: OFFICE_SHEET, warnings: [], needsReview: false },
+    ],
+  })
+  api.getRoomSheetJob = async () => warnedJob
+  api.exportRoomSheets = async (input) => ({
+    ...input,
+    directory: input.destinationDirectory,
+    files: [
+      {
+        roomId: hall,
+        roomLabel: '门厅',
+        filePath: 'D:\\交回\\门厅-计算书.xlsx',
+        warnings: UI_WARNINGS,
+        needsReview: true,
+      },
+      {
+        roomId: office,
+        roomLabel: '办公室',
+        filePath: 'D:\\交回\\办公室-计算书.xlsx',
+        warnings: [],
+        needsReview: false,
+      },
+    ],
+  })
+
+  const { container } = await mountReady(t, api)
+  const hallRow = () => roomSheetRow(container, hall)
+  const officeRow = () => roomSheetRow(container, office)
+
+  // —— 房间状态：门厅是黄色待核对（8 项），办公室才是绿色可复用 ——
+  const hallStateBadge = toneBadge(hallRow(), 'warning')
+  assert.ok(hallStateBadge, '门厅状态徽标应为 warning 级别')
+  assert.equal(hallStateBadge.textContent.trim(), '已生成，待核对（8 项）')
+  assert.equal(toneBadge(hallRow(), 'success'), null, '带警告的 current 不得再显示绿色徽标')
+  assert.equal(hallRow().getAttribute('data-needs-review'), 'true')
+  assert.equal(hallRow().textContent.includes('已有计算书，可复用'), false)
+  assert.ok(hallRow().textContent.includes('确认前不要直接使用'))
+  assert.ok(hallStateBadge.getAttribute('title').includes('确认前不要直接使用'))
+  assert.ok(hallRow().querySelector('button[aria-label="打开「门厅」的当前计算书"]'), '待核对文件仍可打开')
+  assert.equal(allByTestId(hallRow(), 'sheet-review-notice').length, 1)
+  assert.equal(allByTestId(hallRow(), 'sheet-review-notice')[0].getAttribute('data-warning-count'), '8')
+  const hallWarnings = allByTestId(hallRow(), 'sheet-review-warning')
+  assert.equal(hallWarnings.length, 8)
+  assert.deepEqual(
+    hallWarnings.map((item) => item.querySelectorAll('span')[1].textContent),
+    UI_WARNINGS.map((warning) => warning.message),
+    '每条警告的 message 都要直接展示在房间状态旁',
+  )
+  assert.deepEqual(
+    [...new Set(hallWarnings.map((item) => item.getAttribute('data-warning-source')))].sort(),
+    ['generator', 'input', 'record'],
+  )
+  assert.ok(hallRow().textContent.includes('输入口径'))
+  assert.ok(hallRow().textContent.includes('生成器'))
+  assert.ok(hallRow().textContent.includes('旧记录未评估'))
+  const firstDetails = hallRow().querySelector('details')
+  assert.ok(firstDetails, 'evidence / 技术 code 可展开查看')
+  assert.ok(firstDetails.textContent.includes('input.use_hours.missing'))
+  assert.ok(firstDetails.textContent.includes('rooms[0].useHours 缺省'))
+
+  // 无警告的 current 继续绿色可复用，且没有警告明细。
+  assert.equal(toneBadge(officeRow(), 'success')?.textContent.trim(), '已有计算书，可复用')
+  assert.equal(toneBadge(officeRow(), 'warning'), null)
+  assert.equal(allByTestId(officeRow(), 'sheet-review-notice').length, 0)
+
+  // 重新生成入口清晰可见：单间按钮 + 勾选待核对房间后的批量按钮。
+  assert.ok(
+    hallRow().querySelector('button[aria-label="重新生成并复核「门厅」的计算书"]'),
+    '待核对房间旁必须有重新生成并复核入口',
+  )
+  const batchButton = () => buttonByText(container, '重新生成并复核所选待核对房间')
+  assert.equal(batchButton().disabled, true)
+  assert.ok(batchButton().textContent.includes('（0 间）'))
+  await click(checkbox(container, hall), '勾选待核对的门厅')
+  assert.equal(batchButton().disabled, false)
+  assert.ok(batchButton().textContent.includes('（1 间）'))
+  await click(checkbox(container, office), '勾选无警告的办公室')
+  assert.ok(batchButton().textContent.includes('（1 间）'), '批量按钮只统计已勾选的待核对房间')
+
+  // 普通生成照旧不传 regenerate；任务项/汇总/导出必须如实显示待核对。
+  await click(buttonByText(container, '生成所选房间计算书（2 间）'), '生成按钮')
+  assert.equal(startCalls.length, 1)
+  assert.deepEqual(startCalls[0], {
+    projectId: 'mock-project-ready',
+    roomIds: [hall, office],
+    summaryFingerprint: 'custom-fp-v1',
+  })
+  await waitFor(() => jobRegion(container)?.textContent.includes('生成完成，1 间待核对'), '任务汇总显示待核对')
+  const region = jobRegion(container)
+  assert.equal(region.textContent.includes('全部成功'), false, '含待核对项的 completed 任务不得显示全部成功')
+  const jobSummaryBadge = toneBadge(region, 'warning')
+  assert.ok(jobSummaryBadge, '任务汇总徽标应为 warning 级别')
+  assert.equal(jobSummaryBadge.textContent.trim(), '生成完成，1 间待核对')
+  assert.ok(region.textContent.includes('其中 1 间待核对'))
+  assert.ok(region.textContent.includes('确认前不要直接使用'))
+  assert.ok(region.textContent.includes('成功 1 · 生成中 0 · 等待 0 · 失败 0 · 待核对 1'))
+
+  const hallItem = jobItem(container, hall)
+  const officeItem = jobItem(container, office)
+  assert.equal(hallItem.getAttribute('data-status'), 'succeeded')
+  assert.equal(hallItem.getAttribute('data-needs-review'), 'true')
+  assert.equal(toneBadge(hallItem, 'success'), null, '成功任务项有警告时不得只显示绿色成功')
+  assert.equal(toneBadge(hallItem, 'warning')?.textContent.trim(), '待核对（8 项）')
+  assert.equal(allByTestId(hallItem, 'sheet-review-warning').length, 8)
+  assert.ok(hallItem.textContent.includes(UI_WARNINGS[7].message))
+  const hallItemWarnings = allByTestId(hallItem, 'sheet-review-warning')
+  assert.equal(hallItemWarnings.length, 8)
+  for (const [index, warning] of UI_WARNINGS.entries()) {
+    assert.ok(hallItemWarnings[index].textContent.includes(warning.message), `第 ${index + 1} 条警告应逐条展示 message`)
+    assert.ok(hallItemWarnings[index].querySelector('details').textContent.includes(warning.code), '每条警告可展开查看技术 code')
+  }
+  assert.ok(hallItemWarnings[7].querySelector('details').textContent.includes('record.legacy_unassessed'))
+  assert.ok(hallItem.querySelector('button[aria-label="打开「门厅」新生成的计算书"]'), '待核对的新计算书仍可打开')
+
+  assert.equal(officeItem.getAttribute('data-needs-review'), 'false')
+  assert.equal(toneBadge(officeItem, 'success')?.textContent.trim(), '成功')
+  assert.equal(allByTestId(officeItem, 'sheet-review-warning').length, 0)
+
+  // —— 导出区：先提示含待核对文件，导出后逐文件展示 warnings/needsReview ——
+  await waitFor(() => destInput(container) && !destInput(container).disabled, '出现导出表单')
+  assert.ok(container.textContent.includes('本次成功 2 间可导出（其中 1 间待核对）'))
+  assert.ok(container.textContent.includes('本次任务有 1 间计算书待核对'))
+  const exportButton = () => buttonByText(container, '导出 2 间计算书（含 1 间待核对）')
+  assert.ok(exportButton(), '含待核对文件的导出按钮不得写成“导出成功计算书”')
+  await typeInto(destInput(container), 'D:\\交回')
+  await click(exportButton(), '导出按钮')
+  await waitFor(() => byTestId(container, 'export-result'), '显示导出结果')
+
+  const exportResult = byTestId(container, 'export-result')
+  assert.ok(exportResult.textContent.includes('导出完成：本次实际写出 2 个文件，其中 1 个文件待核对（共 8 项警告）。'))
+  assert.ok(exportResult.textContent.includes('确认前不要直接使用'))
+  assert.ok(exportResult.textContent.includes('导出不会清除这些警告'))
+  const exportFileRows = allByTestId(container, 'export-file')
+  assert.deepEqual(exportFileRows.map((row) => row.getAttribute('data-room-id')), [hall, office])
+  const exportedHall = exportFileRows[0]
+  assert.equal(exportedHall.getAttribute('data-needs-review'), 'true')
+  assert.equal(toneBadge(exportedHall, 'warning')?.textContent.trim(), '待核对（8 项）')
+  assert.equal(allByTestId(exportedHall, 'sheet-review-warning').length, 8)
+  assert.deepEqual(
+    allByTestId(exportedHall, 'sheet-review-warning').map((item) => item.querySelectorAll('span')[1].textContent),
+    UI_WARNINGS.map((warning) => warning.message),
+  )
+  assert.ok(exportedHall.textContent.includes('旧记录未评估'))
+  assert.ok(exportedHall.textContent.includes('record.legacy_unassessed'))
+  assert.equal(toneBadge(exportFileRows[1], 'success')?.textContent.trim(), '无待核对警告')
+  assert.equal(exportFileRows[1].getAttribute('data-needs-review'), 'false')
+  assert.equal(allByTestId(exportFileRows[1], 'sheet-review-warning').length, 0)
+})
+
+test('08 重新生成并复核：单间与批量按钮传 regenerate:true，新结果仍警告保持黄色，仅无警告返回后转绿', async (t) => {
+  const api = makeApi()
+  let currentStates = warnedStates()
+  let stateCalls = 0
+  api.getRoomSheetStates = async (_projectId, _roomIds, fingerprint) => {
+    stateCalls += 1
+    return currentStates.map((state) => ({ ...state, fingerprint }))
+  }
+  const startCalls = []
+  api.startRoomSheets = async (input) => {
+    startCalls.push(input)
+    if (!input.regenerate) return { jobId: 'job-plain' }
+    return { jobId: startCalls.length === 1 ? 'job-regen-warn' : 'job-regen-clean' }
+  }
+  const CLEAN_SHEET = 'D:\\测试工程\\交回\\门厅-复核后计算书.xlsx'
+  let cleanApplied = false
+  api.getRoomSheetJob = async (jobId) => {
+    if (jobId === 'job-regen-warn') {
+      return job({
+        jobId,
+        status: 'completed',
+        finishedAt: '2026-12-27T02:07:00.000Z',
+        items: [
+          {
+            roomId: hall,
+            roomLabel: '门厅',
+            status: 'succeeded',
+            filePath: HALL_SHEET,
+            warnings: UI_WARNINGS,
+            needsReview: true,
+          },
+        ],
+      })
+    }
+    if (jobId === 'job-regen-clean') {
+      if (!cleanApplied) {
+        cleanApplied = true
+        currentStates = currentStates.map((state) =>
+          state.roomId === hall
+            ? {
+                roomId: hall,
+                state: 'current',
+                filePath: CLEAN_SHEET,
+                warnings: [],
+                needsReview: false,
+                fingerprint: state.fingerprint,
+              }
+            : state,
+        )
+      }
+      return job({
+        jobId,
+        status: 'completed',
+        finishedAt: '2026-12-27T02:08:00.000Z',
+        items: [
+          {
+            roomId: hall,
+            roomLabel: '门厅',
+            status: 'succeeded',
+            filePath: CLEAN_SHEET,
+            warnings: [],
+            needsReview: false,
+          },
+        ],
+      })
+    }
+    throw new Error(`未预期的任务编号：${jobId}`)
+  }
+
+  const { container } = await mountReady(t, api)
+  assert.equal(stateCalls, 1)
+  const hallRow = () => roomSheetRow(container, hall)
+  assert.equal(toneBadge(hallRow(), 'warning')?.textContent.trim(), '已生成，待核对（8 项）')
+
+  // —— 单间：点击待核对房间旁的「重新生成并复核」→ API 必须收到 regenerate:true ——
+  const singleButton = () => hallRow().querySelector('button[aria-label="重新生成并复核「门厅」的计算书"]')
+  assert.ok(singleButton(), '待核对房间旁应有单间重新生成按钮')
+  await click(singleButton(), '单间重新生成并复核')
+  await waitFor(() => startCalls.length === 1, '单间重新生成请求已发出')
+  assert.deepEqual(startCalls[0], {
+    projectId: 'mock-project-ready',
+    roomIds: [hall],
+    summaryFingerprint: 'custom-fp-v1',
+    regenerate: true,
+  })
+  assert.equal(Object.prototype.hasOwnProperty.call(startCalls[0], 'regenerate'), true)
+
+  // 新结果仍含 8 条警告：轮询刷新后必须继续保持黄色待核对，不能因“点了重新生成”而转绿。
+  await waitFor(
+    () =>
+      stateCalls === 2 &&
+      jobRegion(container)?.textContent.includes('生成完成，1 间待核对') &&
+      !checkbox(container, hall).disabled,
+    '强制重生成仍警告的终态与状态刷新',
+  )
+  const warnedRegion = jobRegion(container).textContent
+  assert.equal(warnedRegion.includes('全部成功'), false)
+  assert.equal(warnedRegion.includes('生成任务已完成：全部 1 间房间的计算书已成功生成。'), false)
+  assert.ok(warnedRegion.includes('其中 1 间待核对'))
+  assert.ok(warnedRegion.includes('重新生成并复核'))
+  assert.equal(toneBadge(jobItem(container, hall), 'warning')?.textContent.trim(), '待核对（8 项）')
+  assert.equal(allByTestId(jobItem(container, hall), 'sheet-review-warning').length, 8)
+  assert.equal(toneBadge(hallRow(), 'warning')?.textContent.trim(), '已生成，待核对（8 项）')
+  assert.equal(toneBadge(hallRow(), 'success'), null)
+  assert.equal(allByTestId(hallRow(), 'sheet-review-warning').length, 8)
+  assert.ok(hallRow().textContent.includes('确认前不要直接使用'))
+  assert.ok(hallRow().querySelector('button[aria-label="重新生成并复核「门厅」的计算书"]'), '仍可继续重新生成并复核')
+  assert.ok(buttonByText(container, '导出 1 间计算书（含 1 间待核对）'), '仍警告时导出按钮继续提示待核对')
+
+  // —— 批量：勾选待核对门厅 → 批量按钮同样传 regenerate:true；本次新结果无警告才转绿 ——
+  await click(checkbox(container, hall), '勾选待核对的门厅')
+  const batchButton = buttonByText(container, '重新生成并复核所选待核对房间（1 间）')
+  assert.equal(batchButton.disabled, false)
+  await click(batchButton, '批量重新生成并复核')
+  await waitFor(() => startCalls.length === 2, '批量重新生成请求已发出')
+  assert.deepEqual(startCalls[1], {
+    projectId: 'mock-project-ready',
+    roomIds: [hall],
+    summaryFingerprint: 'custom-fp-v1',
+    regenerate: true,
+  })
+  await waitFor(
+    () =>
+      stateCalls === 3 &&
+      jobRegion(container)?.textContent.includes('全部成功') &&
+      !checkbox(container, hall).disabled,
+    '新结果无警告后的绿色终态与状态刷新',
+  )
+
+  const cleanRegion = jobRegion(container).textContent
+  assert.ok(cleanRegion.includes('生成任务已完成：全部 1 间房间的计算书已成功生成。'))
+  assert.ok(cleanRegion.includes('成功 1 · 生成中 0 · 等待 0 · 失败 0'))
+  assert.equal(cleanRegion.includes('待核对'), false)
+  assert.equal(toneBadge(jobRegion(container), 'success')?.textContent.trim(), '全部成功')
+  assert.equal(toneBadge(jobItem(container, hall), 'success')?.textContent.trim(), '成功')
+  assert.equal(allByTestId(jobItem(container, hall), 'sheet-review-warning').length, 0)
+  assert.equal(toneBadge(hallRow(), 'success')?.textContent.trim(), '已有计算书，可复用')
+  assert.equal(toneBadge(hallRow(), 'warning'), null)
+  assert.equal(hallRow().getAttribute('data-needs-review'), 'false')
+  assert.equal(allByTestId(hallRow(), 'sheet-review-notice').length, 0)
+  assert.equal(allByTestId(hallRow(), 'sheet-review-warning').length, 0)
+  assert.ok(hallRow().textContent.includes(CLEAN_SHEET), '刷新后展示新记录的文件路径')
+  assert.equal(hallRow().querySelector('button[aria-label="重新生成并复核「门厅」的计算书"]'), null, '转绿后不再显示待核对重生成按钮')
+  assert.ok(buttonByText(container, '导出 1 间成功计算书'), '无警告后才恢复“成功计算书”导出文案')
+  assert.ok(container.textContent.includes('本次成功 1 间可导出'))
+  assert.equal(container.textContent.includes('本次成功 1 间可导出（其中 1 间待核对）'), false)
 })

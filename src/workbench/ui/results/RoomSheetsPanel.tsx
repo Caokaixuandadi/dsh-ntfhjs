@@ -10,7 +10,10 @@ import {
   describeSheetState,
   errorMessageOf,
   formatTimestamp,
+  pendingReviewItemCount,
+  sheetReviewOf,
 } from './format.js'
+import { SheetReviewNotice } from './SheetReviewNotice.js'
 import { EmptyHint, ErrorDetails, Notice, SectionTitle, ToneBadge, mutedText } from './shared.js'
 import { tokens } from './theme.js'
 import type { JobState, JobUiStatus, OpenFeedback, SheetStatesPhase } from './types.js'
@@ -30,6 +33,8 @@ export interface RoomSheetsPanelProps {
   onRefreshStates: (quiet?: boolean) => void
   onSetSelection: (roomIds: string[]) => void
   onGenerate: () => void
+  /** 以 regenerate=true 强制重新生成并校验指定房间的计算书（当前结果是否转绿取决于本次真实结果）。 */
+  onRegenerate: (roomIds: string[]) => void
   onRetryPoll: () => void
   onFeedback: (feedback: OpenFeedback | null) => void
 }
@@ -39,7 +44,7 @@ function jobStatusBadge(job: JobState): { label: string; tone: 'neutral' | 'info
   if (status === 'starting') return { label: '正在启动生成任务…', tone: 'info' }
   if (status === 'start_failed') return { label: '生成任务启动失败', tone: 'danger', detail: job.error?.message }
   if (status === 'poll_error') return { label: '任务状态查询失败', tone: 'danger', detail: job.error?.message }
-  return describeJobStatus(status)
+  return describeJobStatus(status, job.job?.items)
 }
 
 /**
@@ -83,6 +88,15 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
 
   const selectedRows = table.rows.filter((row) => selection.has(row.roomId) && selectableSet.has(row.roomId))
   const selectionLocked = generating || states.phase !== 'ready' || mismatched
+  /** 已生成但仍待核对、且允许重新生成的房间（不可用房间保持不可选）。 */
+  const pendingReviewIds = table.rows
+    .filter((row) => {
+      if (!selectableSet.has(row.roomId)) return false
+      const state = stateOf(row.roomId)
+      return state !== undefined && state.state === 'current' && sheetReviewOf(state).needsReview
+    })
+    .map((row) => row.roomId)
+  const selectedPendingIds = selectedRows.filter((row) => pendingReviewIds.includes(row.roomId)).map((row) => row.roomId)
 
   const handleOpen = async (path: string, label: string) => {
     if (openingPath) return
@@ -116,6 +130,7 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
     failed: items.filter((item) => item.status === 'failed').length,
   }
   const hasSucceededItems = items.some((item) => item.status === 'succeeded')
+  const pendingReviewRooms = pendingReviewItemCount(items)
   const terminal = job !== null && (job.status === 'completed' || job.status === 'completed_with_errors' || job.status === 'failed')
 
   return (
@@ -160,7 +175,7 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
         </SectionTitle>
 
         <p style={mutedText()}>
-          请在上方简略表中勾选需要出书的房间（表头复选框只全选/取消当前筛选结果，单行复选框逐间切换），再生成所选房间的计算书。标记为「已有计算书，可复用」的房间可直接打开或复用；「待生成」「已过期」的房间需要生成；「不可用」的房间不能勾选。
+          请在上方简略表中勾选需要出书的房间（表头复选框只全选/取消当前筛选结果，单行复选框逐间切换），再生成所选房间的计算书。标记为「已有计算书，可复用」的房间可直接打开或复用；「待生成」「已过期」的房间需要生成；「不可用」的房间不能勾选。显示「已生成，待核对」的房间仍可打开，但输入假设需设计人确认，确认前不要直接使用；可点该房间旁的「重新生成并复核」按当前输入重新生成并校验。
         </p>
 
         {props.hiddenSelectedCount && props.hiddenSelectedCount > 0 ? (
@@ -212,11 +227,14 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                   const isUnavailable = state?.state === 'unavailable'
                   const hasRecord = state !== undefined
                   const openable = hasRecord && state.filePath && (state.state === 'current' || state.state === 'stale')
+                  const review = sheetReviewOf(state)
+                  const pendingReview = state?.state === 'current' && review.needsReview
                   return (
                     <div
                       key={row.roomId}
                       data-testid="room-sheet-row"
                       data-room-id={row.roomId}
+                      data-needs-review={pendingReview ? 'true' : 'false'}
                       style={{
                         display: 'flex',
                         alignItems: 'flex-start',
@@ -253,6 +271,18 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                               {openingPath === state.filePath ? '打开中…' : state.state === 'stale' ? '打开现有计算书（已过期）' : '打开当前计算书'}
                             </button>
                           ) : null}
+                          {pendingReview ? (
+                            <button
+                              type="button"
+                              className="ntfhjs-btn"
+                              onClick={() => props.onRegenerate([row.roomId])}
+                              disabled={generating || selectionLocked}
+                              aria-label={`重新生成并复核「${row.label}」的计算书`}
+                              title="跳过复用，按当前输入真实重新生成并校验；只有新结果无警告才会转为可复用"
+                            >
+                              重新生成并复核
+                            </button>
+                          ) : null}
                         </div>
                         {state?.reason ? (
                           <span style={{ fontSize: 12, color: tokens.labelSecondary, overflowWrap: 'anywhere' }}>{state.reason}</span>
@@ -260,6 +290,7 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                         {state?.filePath ? (
                           <span style={{ fontSize: 12, color: tokens.labelTertiary, overflowWrap: 'anywhere' }}>{state.filePath}</span>
                         ) : null}
+                        {review.needsReview ? <SheetReviewNotice review={state} heading="本房间待核对" /> : null}
                       </div>
                     </div>
                   )
@@ -280,6 +311,22 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                 只对已勾选的房间发起生成；不会改动未勾选的房间。
               </span>
             </div>
+            {pendingReviewIds.length > 0 ? (
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <button
+                  type="button"
+                  className="ntfhjs-btn"
+                  onClick={() => props.onRegenerate(selectedPendingIds)}
+                  disabled={generating || selectionLocked || selectedPendingIds.length === 0}
+                  title="强制重新生成并复核所选待核对房间；新结果仍有警告则继续保持待核对"
+                >
+                  重新生成并复核所选待核对房间（{selectedPendingIds.length} 间）
+                </button>
+                <span style={{ fontSize: 12, color: tokens.labelSecondary }}>
+                  仅对已勾选的待核对房间生效（共 {pendingReviewIds.length} 间待核对）；会真实重新调用生成与校验，不复用旧文件。
+                </span>
+              </div>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -342,12 +389,19 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                 <span>开始于 {formatTimestamp(job.job.startedAt)}</span>
                 {job.job.finishedAt ? <span>结束于 {formatTimestamp(job.job.finishedAt)}</span> : null}
                 <span>
-                  成功 {itemCounts.succeeded} · 生成中 {itemCounts.running} · 等待 {itemCounts.queued} · 失败 {itemCounts.failed}
+                  成功 {itemCounts.succeeded - pendingReviewRooms} · 生成中 {itemCounts.running} · 等待 {itemCounts.queued} · 失败 {itemCounts.failed}
+                  {pendingReviewRooms > 0 ? ` · 待核对 ${pendingReviewRooms}` : ''}
                 </span>
               </div>
 
               {terminal && job.status === 'completed' ? (
-                <Notice tone="info">生成任务已完成：全部 {itemCounts.succeeded} 间房间的计算书已成功生成。</Notice>
+                pendingReviewRooms > 0 ? (
+                  <Notice tone="warning">
+                    生成任务已完成：{itemCounts.succeeded} 间房间的计算书已生成，其中 {pendingReviewRooms} 间待核对。输入假设仍需设计人确认，确认前不要直接使用；请查看下方每条警告，或点「重新生成并复核」。
+                  </Notice>
+                ) : (
+                  <Notice tone="info">生成任务已完成：全部 {itemCounts.succeeded} 间房间的计算书已成功生成。</Notice>
+                )
               ) : null}
               {terminal && job.status === 'completed_with_errors' ? (
                 <Notice tone="warning">
@@ -371,7 +425,9 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                   }}
                 >
                   {items.map((item, index) => {
-                    const badge = describeJobItemStatus(item.status)
+                    const badge = describeJobItemStatus(item.status, item)
+                    const itemReview = sheetReviewOf(item)
+                    const itemPendingReview = item.status === 'succeeded' && itemReview.needsReview
                     const itemOpenable = item.status === 'succeeded' && Boolean(item.filePath)
                     return (
                       <div
@@ -379,6 +435,7 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                         data-testid="sheet-job-item"
                         data-room-id={item.roomId}
                         data-status={item.status}
+                        data-needs-review={itemPendingReview ? 'true' : 'false'}
                         style={{
                           display: 'flex',
                           alignItems: 'flex-start',
@@ -405,6 +462,7 @@ export function RoomSheetsPanel(props: RoomSheetsPanelProps) {
                           {item.filePath ? (
                             <span style={{ fontSize: 12, color: tokens.labelTertiary, overflowWrap: 'anywhere' }}>{item.filePath}</span>
                           ) : null}
+                          {itemPendingReview ? <SheetReviewNotice review={item} heading="本房间待核对" /> : null}
                         </div>
                         {itemOpenable && item.filePath ? (
                           <button

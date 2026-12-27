@@ -4852,6 +4852,42 @@ function isAbsoluteDirectoryPath(value) {
   if (trimmed.startsWith("/")) return true;
   return false;
 }
+var SHEET_REVIEW_CAUTION = "输入假设仍需设计人确认，确认前不要直接使用。";
+function sheetReviewOf(review) {
+  const warnings = Array.isArray(review?.warnings) ? review.warnings.map((warning) => ({ ...warning })) : [];
+  return {
+    warnings,
+    needsReview: review?.needsReview === true || warnings.length > 0,
+    warningCount: warnings.length
+  };
+}
+function pendingReviewItemCount(items) {
+  let count = 0;
+  for (const item of items ?? []) {
+    if (item.status === "succeeded" && sheetReviewOf(item).needsReview) count += 1;
+  }
+  return count;
+}
+function describeWarningSource(source) {
+  switch (source) {
+    case "input":
+      return "输入口径";
+    case "generator":
+      return "生成器";
+    case "record":
+      return "旧记录未评估";
+    default:
+      return `来源未知（${source}）`;
+  }
+}
+function describeSheetReview(review) {
+  const summary = sheetReviewOf(review);
+  if (summary.needsReview) {
+    return { label: `待核对（${summary.warningCount} 项）`, tone: "warning", detail: SHEET_REVIEW_CAUTION };
+  }
+  const reported = Array.isArray(review?.warnings) || typeof review?.needsReview === "boolean";
+  return reported ? { label: "无待核对警告", tone: "success" } : { label: "未返回口径评估", tone: "neutral" };
+}
 function describeSheetState(state) {
   if (!state) return { label: "状态未返回", tone: "neutral" };
   const detail = state.reason && state.reason.trim() ? state.reason : void 0;
@@ -4862,8 +4898,17 @@ function describeSheetState(state) {
     unavailable: "danger"
   };
   switch (state.state) {
-    case "current":
+    case "current": {
+      const review = sheetReviewOf(state);
+      if (review.needsReview) {
+        return {
+          label: `已生成，待核对（${review.warningCount} 项）`,
+          tone: "warning",
+          detail: SHEET_REVIEW_CAUTION
+        };
+      }
       return { label: "已有计算书，可复用", tone: "success", detail };
+    }
     case "needs_generation":
       return { label: "待生成", tone: "info", detail };
     case "stale":
@@ -4878,26 +4923,44 @@ function describeSheetState(state) {
       };
   }
 }
-function describeJobItemStatus(status) {
+function describeJobItemStatus(status, review) {
   switch (status) {
     case "queued":
       return { label: "等待中", tone: "neutral" };
     case "running":
       return { label: "生成中…", tone: "info" };
-    case "succeeded":
+    case "succeeded": {
+      const summary = sheetReviewOf(review);
+      if (summary.needsReview) {
+        return {
+          label: `待核对（${summary.warningCount} 项）`,
+          tone: "warning",
+          detail: SHEET_REVIEW_CAUTION
+        };
+      }
       return { label: "成功", tone: "success" };
+    }
     case "failed":
       return { label: "失败", tone: "danger" };
     default:
       return { label: "状态未知", tone: "neutral" };
   }
 }
-function describeJobStatus(status) {
+function describeJobStatus(status, items) {
   switch (status) {
     case "running":
       return { label: "正在生成…", tone: "info" };
-    case "completed":
+    case "completed": {
+      const pendingRooms = pendingReviewItemCount(items);
+      if (pendingRooms > 0) {
+        return {
+          label: `生成完成，${pendingRooms} 间待核对`,
+          tone: "warning",
+          detail: SHEET_REVIEW_CAUTION
+        };
+      }
       return { label: "全部成功", tone: "success" };
+    }
     case "completed_with_errors":
       return { label: "部分失败", tone: "warning" };
     case "failed":
@@ -5086,6 +5149,7 @@ function ToneBadge({ display, title }) {
     "span",
     {
       title: title ?? display.detail,
+      "data-tone": display.tone,
       style: {
         display: "inline-block",
         padding: "1px 9px",
@@ -5191,9 +5255,90 @@ function EmptyHint({ children }) {
   );
 }
 
+// src/workbench/ui/results/SheetReviewNotice.tsx
+var import_jsx_runtime7 = require("react/jsx-runtime");
+function SheetReviewNotice({
+  review,
+  heading
+}) {
+  const summary = sheetReviewOf(review);
+  if (!summary.needsReview) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+    "div",
+    {
+      "data-testid": "sheet-review-notice",
+      "data-needs-review": "true",
+      "data-warning-count": summary.warningCount,
+      style: {
+        border: "1px solid color-mix(in srgb, #d18a28 45%, transparent)",
+        background: toneSurface.warning,
+        borderRadius: 8,
+        padding: "8px 10px",
+        fontSize: 13,
+        lineHeight: 1.6,
+        color: tokens.labelPrimary,
+        overflowWrap: "anywhere"
+      },
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { fontWeight: 650, color: toneColor.warning }, children: [
+          heading ?? `待核对（${summary.warningCount} 项）`,
+          "：",
+          SHEET_REVIEW_CAUTION
+        ] }),
+        summary.warnings.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { style: { margin: "4px 0 0" }, children: "本次结果被标记为待核对，但没有返回逐条警告内容；请重新生成并复核。" }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          "ul",
+          {
+            "data-testid": "sheet-review-warning-list",
+            style: { margin: "4px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 },
+            children: summary.warnings.map((warning, index) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+              "li",
+              {
+                "data-testid": "sheet-review-warning",
+                "data-warning-code": warning.code,
+                "data-warning-source": warning.source,
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                    "span",
+                    {
+                      style: {
+                        display: "inline-block",
+                        padding: "0 6px",
+                        marginRight: 4,
+                        borderRadius: 999,
+                        fontSize: 12,
+                        color: toneColor.warning,
+                        border: "1px solid color-mix(in srgb, #d18a28 35%, transparent)",
+                        background: "transparent"
+                      },
+                      children: describeWarningSource(warning.source)
+                    }
+                  ),
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: warning.message }),
+                  " ",
+                  /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("details", { style: { display: "inline-block" }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("summary", { style: { cursor: "pointer", color: tokens.brand, display: "inline" }, children: "依据 / 技术代码" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { marginTop: 2, fontSize: 12, color: tokens.labelSecondary }, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("code", { children: warning.code }),
+                      warning.evidence ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+                        "：",
+                        warning.evidence
+                      ] }) : null
+                    ] })
+                  ] })
+                ]
+              },
+              `${warning.code}-${index}`
+            ))
+          }
+        )
+      ]
+    }
+  );
+}
+
 // src/workbench/ui/results/SummaryTable.tsx
 var import_react5 = require("react");
-var import_jsx_runtime7 = require("react/jsx-runtime");
+var import_jsx_runtime8 = require("react/jsx-runtime");
 var DEFAULT_PAGE_SIZE = 50;
 function cellText(value, column) {
   return formatSummaryCell(value, column);
@@ -5251,8 +5396,8 @@ function SummaryTable({
   const headerDisabled = selectionDisabled || !selection || selectableVisibleIds.length === 0;
   const headerLabel = !selection ? "" : selectableVisibleIds.length === 0 ? "当前筛选结果中没有可生成计算书的房间" : headerChecked ? `取消全选当前筛选结果中的 ${selectableVisibleIds.length} 间可生成房间` : `全选当前筛选结果中的 ${selectableVisibleIds.length} 间可生成房间`;
   const columnCount = columns.length + (selection ? 1 : 0);
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
       "div",
       {
         style: {
@@ -5263,9 +5408,9 @@ function SummaryTable({
           fontSize: 13
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { style: { display: "flex", alignItems: "center", gap: 6, flex: "1 1 260px", minWidth: 0 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))", whiteSpace: "nowrap" }, children: "筛选" }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { style: { display: "flex", alignItems: "center", gap: 6, flex: "1 1 260px", minWidth: 0 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))", whiteSpace: "nowrap" }, children: "筛选" }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
               "input",
               {
                 className: "ntfhjs-input",
@@ -5278,7 +5423,7 @@ function SummaryTable({
               }
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
             "span",
             {
               "aria-live": "polite",
@@ -5293,7 +5438,7 @@ function SummaryTable({
               ]
             }
           ),
-          hasFilter || sort ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          hasFilter || sort ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             "button",
             {
               type: "button",
@@ -5308,7 +5453,7 @@ function SummaryTable({
         ]
       }
     ),
-    selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { style: mutedText({ margin: 0, fontSize: 12 }), "data-testid": "selection-hint", children: [
+    selection ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { style: mutedText({ margin: 0, fontSize: 12 }), "data-testid": "selection-hint", children: [
       "表头复选框只作用于当前筛选结果（",
       visibleRows.length,
       " 间，其中 ",
@@ -5317,11 +5462,11 @@ function SummaryTable({
       selectedVisibleCount,
       " 间。"
     ] }) : null,
-    table.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(EmptyHint, { children: "简略表已就绪，但源表中没有任何房间行。" }) : visibleRows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(EmptyHint, { children: [
+    table.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(EmptyHint, { children: "简略表已就绪，但源表中没有任何房间行。" }) : visibleRows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(EmptyHint, { children: [
       "没有符合「",
       query.trim(),
       "」的房间。",
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -5331,8 +5476,8 @@ function SummaryTable({
           children: "清除筛选"
         }
       )
-    ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "ntfhjs-table-wrap", tabIndex: 0, role: "region", "aria-label": "简略表（可滚动）", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("table", { className: "ntfhjs-table", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("caption", { style: { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }, children: [
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: "ntfhjs-table-wrap", tabIndex: 0, role: "region", "aria-label": "简略表（可滚动）", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("table", { className: "ntfhjs-table", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("caption", { style: { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }, children: [
         "空调负荷计算简略表：",
         table.rows.length,
         " 个房间，",
@@ -5340,8 +5485,8 @@ function SummaryTable({
         " 个数据列",
         table.totals ? "，含源表提供的合计行" : "，源表未提供合计行"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { children: [
-        selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "col", className: "ntfhjs-check-cell", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("tr", { children: [
+        selection ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { scope: "col", className: "ntfhjs-check-cell", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "input",
           {
             type: "checkbox",
@@ -5359,11 +5504,11 @@ function SummaryTable({
             }
           }
         ) }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "col", children: "房间" }),
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { scope: "col", children: "房间" }),
         columns.map((column) => {
           const active = sort?.key === column.key;
           const ariaSort = active ? sort?.direction === "asc" ? "ascending" : "descending" : "none";
-          return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "col", className: isNumericColumn(column) ? "ntfhjs-num" : void 0, "aria-sort": ariaSort, children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { scope: "col", className: isNumericColumn(column) ? "ntfhjs-num" : void 0, "aria-sort": ariaSort, children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
             "button",
             {
               type: "button",
@@ -5373,25 +5518,25 @@ function SummaryTable({
               title: `按「${column.label}」排序`,
               "aria-label": `按「${columnAccessibleName(column)}」排序${active ? `，当前${sort?.direction === "asc" ? "升序" : "降序"}` : ""}`,
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
                   column.label,
-                  column.unit ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: { fontWeight: 400, opacity: 0.85 }, children: [
+                  column.unit ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: { fontWeight: 400, opacity: 0.85 }, children: [
                     "（",
                     column.unit,
                     "）"
                   ] }) : null
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "ntfhjs-sort-icon", "aria-hidden": "true", children: active ? sort?.direction === "asc" ? "▲" : "▼" : "↕" })
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: "ntfhjs-sort-icon", "aria-hidden": "true", children: active ? sort?.direction === "asc" ? "▲" : "▼" : "↕" })
               ]
             }
           ) }, column.key);
         })
       ] }) }),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("tbody", { children: pageRows.map((row, index) => {
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("tbody", { children: pageRows.map((row, index) => {
         const rowSelectable = selection ? selection.canSelect(row.roomId) : false;
         const rowChecked = Boolean(selection && selection.selectedIds.has(row.roomId) && rowSelectable);
-        return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { "data-testid": "summary-row", "data-room-id": row.roomId, children: [
-          selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { className: "ntfhjs-check-cell", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("tr", { "data-testid": "summary-row", "data-room-id": row.roomId, children: [
+          selection ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("td", { className: "ntfhjs-check-cell", children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             "input",
             {
               type: "checkbox",
@@ -5402,12 +5547,12 @@ function SummaryTable({
               onChange: () => selection.onToggle(row.roomId)
             }
           ) }) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "row", style: { fontWeight: 500, color: "var(--dsw-alias-label-primary, CanvasText)" }, children: row.label }),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { scope: "row", style: { fontWeight: 500, color: "var(--dsw-alias-label-primary, CanvasText)" }, children: row.label }),
           columns.map((column) => {
             const value = row.values[column.key];
             const text = cellText(value, column);
             const isNull = value === null || value === void 0;
-            return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
               "td",
               {
                 className: `${isNumericColumn(column) ? "ntfhjs-num" : ""}${isNull ? " ntfhjs-null" : ""}`.trim() || void 0,
@@ -5421,13 +5566,13 @@ function SummaryTable({
           })
         ] }, row.roomId);
       }) }),
-      table.totals ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("tfoot", { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { "data-testid": "summary-totals", children: [
-        selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { className: "ntfhjs-check-cell", "aria-hidden": "true" }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "row", children: "合计" }),
+      table.totals ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("tfoot", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("tr", { "data-testid": "summary-totals", children: [
+        selection ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("td", { className: "ntfhjs-check-cell", "aria-hidden": "true" }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("th", { scope: "row", children: "合计" }),
         columns.map((column) => {
           const value = table.totals ? table.totals[column.key] : void 0;
           const isNull = value === null || value === void 0;
-          return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
             "td",
             {
               className: `${isNumericColumn(column) ? "ntfhjs-num" : ""}${isNull ? " ntfhjs-null" : ""}`.trim() || void 0,
@@ -5440,8 +5585,8 @@ function SummaryTable({
         })
       ] }) }) : null
     ] }) }),
-    visibleRows.length > safePageSize ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+    visibleRows.length > safePageSize ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -5451,7 +5596,7 @@ function SummaryTable({
           children: "上一页"
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))" }, children: [
         "第 ",
         currentPage + 1,
         " / ",
@@ -5464,7 +5609,7 @@ function SummaryTable({
         visibleRows.length,
         " 行"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
         "button",
         {
           type: "button",
@@ -5475,7 +5620,7 @@ function SummaryTable({
         }
       )
     ] }) : null,
-    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { style: mutedText({ overflowWrap: "anywhere" }), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("p", { style: mutedText({ overflowWrap: "anywhere" }), children: [
       "简略表来源：",
       table.source.file,
       " · 更新于 ",
@@ -5488,13 +5633,13 @@ var SummaryTable_default = SummaryTable;
 
 // src/workbench/ui/results/RoomSheetsPanel.tsx
 var import_react6 = require("react");
-var import_jsx_runtime8 = require("react/jsx-runtime");
+var import_jsx_runtime9 = require("react/jsx-runtime");
 function jobStatusBadge(job) {
   const status = job.status;
   if (status === "starting") return { label: "正在启动生成任务…", tone: "info" };
   if (status === "start_failed") return { label: "生成任务启动失败", tone: "danger", detail: job.error?.message };
   if (status === "poll_error") return { label: "任务状态查询失败", tone: "danger", detail: job.error?.message };
-  return describeJobStatus(status);
+  return describeJobStatus(status, job.job?.items);
 }
 function RoomSheetsPanel(props) {
   const { api, projectId, table, states, selection, generating, job } = props;
@@ -5521,6 +5666,12 @@ function RoomSheetsPanel(props) {
   const selectableSet = (0, import_react6.useMemo)(() => new Set(selectableIds), [selectableIds]);
   const selectedRows = table.rows.filter((row) => selection.has(row.roomId) && selectableSet.has(row.roomId));
   const selectionLocked = generating || states.phase !== "ready" || mismatched;
+  const pendingReviewIds = table.rows.filter((row) => {
+    if (!selectableSet.has(row.roomId)) return false;
+    const state = stateOf(row.roomId);
+    return state !== void 0 && state.state === "current" && sheetReviewOf(state).needsReview;
+  }).map((row) => row.roomId);
+  const selectedPendingIds = selectedRows.filter((row) => pendingReviewIds.includes(row.roomId)).map((row) => row.roomId);
   const handleOpen = async (path, label) => {
     if (openingPath) return;
     const tableAtStart = table;
@@ -5552,24 +5703,25 @@ function RoomSheetsPanel(props) {
     failed: items.filter((item) => item.status === "failed").length
   };
   const hasSucceededItems = items.some((item) => item.status === "succeeded");
+  const pendingReviewRooms = pendingReviewItemCount(items);
   const terminal = job !== null && (job.status === "completed" || job.status === "completed_with_errors" || job.status === "failed");
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
       "div",
       {
         className: "ntfhjs-card",
         style: { borderWidth: 1, borderRadius: 10, borderStyle: "solid", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
             SectionTitle,
             {
-              right: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: { color: tokens.labelSecondary }, children: [
+              right: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { color: tokens.labelSecondary }, children: [
                   "已选 ",
                   selectedRows.length,
                   " 间"
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
                   "button",
                   {
                     type: "button",
@@ -5584,7 +5736,7 @@ function RoomSheetsPanel(props) {
                     ]
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                   "button",
                   {
                     type: "button",
@@ -5594,7 +5746,7 @@ function RoomSheetsPanel(props) {
                     children: "清空已选"
                   }
                 ),
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                   "button",
                   {
                     type: "button",
@@ -5608,22 +5760,22 @@ function RoomSheetsPanel(props) {
               children: "房间计算书"
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "请在上方简略表中勾选需要出书的房间（表头复选框只全选/取消当前筛选结果，单行复选框逐间切换），再生成所选房间的计算书。标记为「已有计算书，可复用」的房间可直接打开或复用；「待生成」「已过期」的房间需要生成；「不可用」的房间不能勾选。" }),
-          props.hiddenSelectedCount && props.hiddenSelectedCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "info", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), children: "请在上方简略表中勾选需要出书的房间（表头复选框只全选/取消当前筛选结果，单行复选框逐间切换），再生成所选房间的计算书。标记为「已有计算书，可复用」的房间可直接打开或复用；「待生成」「已过期」的房间需要生成；「不可用」的房间不能勾选。显示「已生成，待核对」的房间仍可打开，但输入假设需设计人确认，确认前不要直接使用；可点该房间旁的「重新生成并复核」按当前输入重新生成并校验。" }),
+          props.hiddenSelectedCount && props.hiddenSelectedCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "info", children: [
             "当前筛选隐藏了 ",
             props.hiddenSelectedCount,
             " 间已选房间；已选仍保留（共已选 ",
             selectedRows.length,
             " 间），不会因筛选而悄悄丢弃。可用「清空已选」移除，或清除筛选后查看。"
           ] }) : null,
-          states.phase === "loading" || states.phase === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), role: "status", children: "正在读取各房间的计算书现状…" }) : null,
-          states.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ErrorDetails, { error: states.error, what: "读取房间计算书状态失败" }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => props.onRefreshStates(false), children: "重试读取状态" }) })
+          states.phase === "loading" || states.phase === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), role: "status", children: "正在读取各房间的计算书现状…" }) : null,
+          states.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(ErrorDetails, { error: states.error, what: "读取房间计算书状态失败" }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => props.onRefreshStates(false), children: "重试读取状态" }) })
           ] }) : null,
-          mismatched ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Notice, { tone: "warning", children: "房间计算书状态对应的简略表版本与当前简略表不一致，已暂停勾选与生成。请点击「刷新状态」重新读取。" }) : null,
-          statesReady && !mismatched ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
-            table.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(EmptyHint, { children: "当前简略表没有任何房间，暂无可出书的房间。" }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+          mismatched ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Notice, { tone: "warning", children: "房间计算书状态对应的简略表版本与当前简略表不一致，已暂停勾选与生成。请点击「刷新状态」重新读取。" }) : null,
+          statesReady && !mismatched ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+            table.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(EmptyHint, { children: "当前简略表没有任何房间，暂无可出书的房间。" }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
               "div",
               {
                 role: "group",
@@ -5641,11 +5793,14 @@ function RoomSheetsPanel(props) {
                   const isUnavailable = state?.state === "unavailable";
                   const hasRecord = state !== void 0;
                   const openable = hasRecord && state.filePath && (state.state === "current" || state.state === "stale");
-                  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                  const review = sheetReviewOf(state);
+                  const pendingReview = state?.state === "current" && review.needsReview;
+                  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
                     "div",
                     {
                       "data-testid": "room-sheet-row",
                       "data-room-id": row.roomId,
+                      "data-needs-review": pendingReview ? "true" : "false",
                       style: {
                         display: "flex",
                         alignItems: "flex-start",
@@ -5656,7 +5811,7 @@ function RoomSheetsPanel(props) {
                         opacity: isUnavailable ? 0.78 : 1
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                           "span",
                           {
                             "aria-hidden": "true",
@@ -5670,11 +5825,11 @@ function RoomSheetsPanel(props) {
                             }
                           }
                         ),
-                        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }, children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }, children: [
-                            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontWeight: 500, color: tokens.labelPrimary }, children: row.label }),
-                            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ToneBadge, { display: badge }),
-                            openable && state?.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }, children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }, children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontWeight: 500, color: tokens.labelPrimary }, children: row.label }),
+                            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(ToneBadge, { display: badge }),
+                            openable && state?.filePath ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                               "button",
                               {
                                 type: "button",
@@ -5684,10 +5839,23 @@ function RoomSheetsPanel(props) {
                                 "aria-label": `打开「${row.label}」${state.state === "stale" ? "的现有（已过期）" : "的当前"}计算书`,
                                 children: openingPath === state.filePath ? "打开中…" : state.state === "stale" ? "打开现有计算书（已过期）" : "打开当前计算书"
                               }
+                            ) : null,
+                            pendingReview ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                              "button",
+                              {
+                                type: "button",
+                                className: "ntfhjs-btn",
+                                onClick: () => props.onRegenerate([row.roomId]),
+                                disabled: generating || selectionLocked,
+                                "aria-label": `重新生成并复核「${row.label}」的计算书`,
+                                title: "跳过复用，按当前输入真实重新生成并校验；只有新结果无警告才会转为可复用",
+                                children: "重新生成并复核"
+                              }
                             ) : null
                           ] }),
-                          state?.reason ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelSecondary, overflowWrap: "anywhere" }, children: state.reason }) : null,
-                          state?.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelTertiary, overflowWrap: "anywhere" }, children: state.filePath }) : null
+                          state?.reason ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontSize: 12, color: tokens.labelSecondary, overflowWrap: "anywhere" }, children: state.reason }) : null,
+                          state?.filePath ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontSize: 12, color: tokens.labelTertiary, overflowWrap: "anywhere" }, children: state.filePath }) : null,
+                          review.needsReview ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(SheetReviewNotice, { review: state, heading: "本房间待核对" }) : null
                         ] })
                       ]
                     },
@@ -5696,8 +5864,8 @@ function RoomSheetsPanel(props) {
                 })
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                 "button",
                 {
                   type: "button",
@@ -5707,13 +5875,35 @@ function RoomSheetsPanel(props) {
                   children: generating ? "正在生成所选房间的计算书…" : `生成所选房间计算书（${selectedRows.length} 间）`
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelSecondary }, children: "只对已勾选的房间发起生成；不会改动未勾选的房间。" })
-            ] })
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontSize: 12, color: tokens.labelSecondary }, children: "只对已勾选的房间发起生成；不会改动未勾选的房间。" })
+            ] }),
+            pendingReviewIds.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ntfhjs-btn",
+                  onClick: () => props.onRegenerate(selectedPendingIds),
+                  disabled: generating || selectionLocked || selectedPendingIds.length === 0,
+                  title: "强制重新生成并复核所选待核对房间；新结果仍有警告则继续保持待核对",
+                  children: [
+                    "重新生成并复核所选待核对房间（",
+                    selectedPendingIds.length,
+                    " 间）"
+                  ]
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { fontSize: 12, color: tokens.labelSecondary }, children: [
+                "仅对已勾选的待核对房间生效（共 ",
+                pendingReviewIds.length,
+                " 间待核对）；会真实重新调用生成与校验，不复用旧文件。"
+              ] })
+            ] }) : null
           ] }) : null
         ]
       }
     ),
-    job && jobStatus ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+    job && jobStatus ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
       "div",
       {
         className: "ntfhjs-card",
@@ -5721,12 +5911,12 @@ function RoomSheetsPanel(props) {
         "aria-label": "房间计算书生成任务",
         style: { borderWidth: 1, borderRadius: 10, borderStyle: "solid", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
             SectionTitle,
             {
-              right: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ToneBadge, { display: jobStatus }),
-                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 12 }, children: [
+              right: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(ToneBadge, { display: jobStatus }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 12 }, children: [
                   "任务 ",
                   job.jobId || "（等待分配）"
                 ] })
@@ -5734,65 +5924,72 @@ function RoomSheetsPanel(props) {
               children: "生成任务"
             }
           ),
-          job.status === "starting" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), role: "status", children: "正在提交生成请求，等待宿主返回任务编号…勾选已暂时锁定。" }) : null,
-          job.status === "start_failed" && job.error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "danger", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("strong", { children: "无法启动生成任务" }),
+          job.status === "starting" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), role: "status", children: "正在提交生成请求，等待宿主返回任务编号…勾选已暂时锁定。" }) : null,
+          job.status === "start_failed" && job.error ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "无法启动生成任务" }),
               job.error.code ? `（${job.error.code}）` : "",
               "：",
               job.error.message
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText({ margin: 0 }), children: "本次没有创建可查询的生成任务。请根据上面的原因处理后，再点击「生成所选房间计算书」重试；当前勾选保持不变。" })
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), children: "本次没有创建可查询的生成任务。请根据上面的原因处理后，再点击「生成所选房间计算书」重试；当前勾选保持不变。" })
           ] }) : null,
-          job.status === "poll_error" && job.error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "warning", children: [
+          job.status === "poll_error" && job.error ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "warning", children: [
               "查询任务状态失败：",
               job.error.code ? `（${job.error.code}）` : "",
               job.error.message,
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("br", {}),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {}),
               "已保留当前显示的上一次任务状态；任务可能仍在后台运行，结果尚未确认。请重试查询。"
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => props.onRetryPoll(), children: "重试查询任务状态" }) })
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => props.onRetryPoll(), children: "重试查询任务状态" }) })
           ] }) : null,
-          job.job ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { fontSize: 13, color: tokens.labelSecondary, display: "flex", flexWrap: "wrap", gap: "2px 16px" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+          job.job ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { fontSize: 13, color: tokens.labelSecondary, display: "flex", flexWrap: "wrap", gap: "2px 16px" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
                 "开始于 ",
                 formatTimestamp(job.job.startedAt)
               ] }),
-              job.job.finishedAt ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+              job.job.finishedAt ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
                 "结束于 ",
                 formatTimestamp(job.job.finishedAt)
               ] }) : null,
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { children: [
                 "成功 ",
-                itemCounts.succeeded,
+                itemCounts.succeeded - pendingReviewRooms,
                 " · 生成中 ",
                 itemCounts.running,
                 " · 等待 ",
                 itemCounts.queued,
                 " · 失败 ",
-                itemCounts.failed
+                itemCounts.failed,
+                pendingReviewRooms > 0 ? ` · 待核对 ${pendingReviewRooms}` : ""
               ] })
             ] }),
-            terminal && job.status === "completed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "info", children: [
+            terminal && job.status === "completed" ? pendingReviewRooms > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "warning", children: [
+              "生成任务已完成：",
+              itemCounts.succeeded,
+              " 间房间的计算书已生成，其中 ",
+              pendingReviewRooms,
+              " 间待核对。输入假设仍需设计人确认，确认前不要直接使用；请查看下方每条警告，或点「重新生成并复核」。"
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "info", children: [
               "生成任务已完成：全部 ",
               itemCounts.succeeded,
               " 间房间的计算书已成功生成。"
             ] }) : null,
-            terminal && job.status === "completed_with_errors" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "warning", children: [
+            terminal && job.status === "completed_with_errors" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "warning", children: [
               "生成任务已结束，但有 ",
               itemCounts.failed,
               " 间房间失败（成功 ",
               itemCounts.succeeded,
               " 间）。失败原因见下方明细；可重新生成失败房间，或仅导出成功的房间。"
             ] }) : null,
-            terminal && job.status === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "danger", children: [
+            terminal && job.status === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
               "生成任务失败：",
               itemCounts.failed,
               " 间房间均未成功。失败原因见下方明细，请处理后重试。"
             ] }) : null,
-            items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "任务详情中没有返回房间条目。" }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), children: "任务详情中没有返回房间条目。" }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
               "div",
               {
                 style: {
@@ -5801,14 +5998,17 @@ function RoomSheetsPanel(props) {
                   overflow: "hidden"
                 },
                 children: items.map((item, index) => {
-                  const badge = describeJobItemStatus(item.status);
+                  const badge = describeJobItemStatus(item.status, item);
+                  const itemReview = sheetReviewOf(item);
+                  const itemPendingReview = item.status === "succeeded" && itemReview.needsReview;
                   const itemOpenable = item.status === "succeeded" && Boolean(item.filePath);
-                  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
                     "div",
                     {
                       "data-testid": "sheet-job-item",
                       "data-room-id": item.roomId,
                       "data-status": item.status,
+                      "data-needs-review": itemPendingReview ? "true" : "false",
                       style: {
                         display: "flex",
                         alignItems: "flex-start",
@@ -5820,13 +6020,14 @@ function RoomSheetsPanel(props) {
                         flexWrap: "wrap"
                       },
                       children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontWeight: 500, minWidth: 80, flex: "1 1 120px", color: tokens.labelPrimary }, children: item.roomLabel || item.roomId }),
-                        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ToneBadge, { display: badge }),
-                        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, flex: "2 1 220px", minWidth: 0 }, children: [
-                          item.status === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { color: "var(--dsw-alias-label-primary, CanvasText)", overflowWrap: "anywhere" }, children: item.message && item.message.trim() ? `失败原因：${item.message}` : "失败原因：后端未提供原因。" }) : item.message && item.message.trim() ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { color: tokens.labelSecondary, overflowWrap: "anywhere" }, children: item.message }) : null,
-                          item.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelTertiary, overflowWrap: "anywhere" }, children: item.filePath }) : null
+                        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontWeight: 500, minWidth: 80, flex: "1 1 120px", color: tokens.labelPrimary }, children: item.roomLabel || item.roomId }),
+                        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(ToneBadge, { display: badge }),
+                        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, flex: "2 1 220px", minWidth: 0 }, children: [
+                          item.status === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { color: "var(--dsw-alias-label-primary, CanvasText)", overflowWrap: "anywhere" }, children: item.message && item.message.trim() ? `失败原因：${item.message}` : "失败原因：后端未提供原因。" }) : item.message && item.message.trim() ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { color: tokens.labelSecondary, overflowWrap: "anywhere" }, children: item.message }) : null,
+                          item.filePath ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontSize: 12, color: tokens.labelTertiary, overflowWrap: "anywhere" }, children: item.filePath }) : null,
+                          itemPendingReview ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(SheetReviewNotice, { review: item, heading: "本房间待核对" }) : null
                         ] }),
-                        itemOpenable && item.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                        itemOpenable && item.filePath ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                           "button",
                           {
                             type: "button",
@@ -5844,8 +6045,8 @@ function RoomSheetsPanel(props) {
                 })
               }
             ),
-            terminal && hasSucceededItems ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "任务已结束，可在下方「导出房间计算书」把本次成功生成的计算书导出到您指定的目录。" }) : null
-          ] }) : job.status === "starting" || job.status === "start_failed" ? null : job.status === "running" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), role: "status", children: "任务已提交，正在读取任务详情…" }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "暂未取得任务详情。" })
+            terminal && hasSucceededItems ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), children: "任务已结束，可在下方「导出房间计算书」把本次成功生成的计算书导出到您指定的目录。" }) : null
+          ] }) : job.status === "starting" || job.status === "start_failed" ? null : job.status === "running" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), role: "status", children: "任务已提交，正在读取任务详情…" }) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText(), children: "暂未取得任务详情。" })
         ]
       }
     ) : null
@@ -5854,7 +6055,7 @@ function RoomSheetsPanel(props) {
 var RoomSheetsPanel_default = RoomSheetsPanel;
 
 // src/workbench/ui/results/ResultsPanel.tsx
-var import_jsx_runtime9 = require("react/jsx-runtime");
+var import_jsx_runtime10 = require("react/jsx-runtime");
 var DEFAULT_POLL_INTERVAL_MS = 1500;
 function isJobBusy(job) {
   return job !== null && (job.status === "starting" || job.status === "running" || job.status === "poll_error");
@@ -6110,14 +6311,15 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
       return next;
     });
   }, []);
-  const generate = (0, import_react7.useCallback)(async () => {
+  const generate = (0, import_react7.useCallback)(async (regenerate = false, explicitIds) => {
     const table = tableRef.current;
     if (!table || isJobBusy(jobRef.current)) return;
     if (states.phase !== "ready" || states.fingerprint !== table.fingerprint) return;
     const ids = [];
     const seen = /* @__PURE__ */ new Set();
+    const wanted = explicitIds ?? selection;
     for (const row of table.rows) {
-      if (!selection.has(row.roomId) || seen.has(row.roomId)) continue;
+      if (!wanted.has(row.roomId) || seen.has(row.roomId)) continue;
       seen.add(row.roomId);
       const state = states.byRoom.get(row.roomId);
       if (state && state.state !== "unavailable") ids.push(row.roomId);
@@ -6135,7 +6337,12 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     jobProjectRef.current = projectId;
     updateJob(() => ({ jobId: "", status: "starting", job: null, error: null, summaryFingerprint: fingerprint }));
     try {
-      const ref = await api.startRoomSheets({ projectId, roomIds: ids, summaryFingerprint: fingerprint });
+      const ref = await api.startRoomSheets({
+        projectId,
+        roomIds: ids,
+        summaryFingerprint: fingerprint,
+        ...regenerate ? { regenerate: true } : {}
+      });
       if (!isLive.current || seq !== jobSeq.current || tableRef.current !== table || projectIdRef.current !== projectId) return;
       const returnedJobId = ref && typeof ref.jobId === "string" ? ref.jobId.trim() : "";
       if (!returnedJobId) {
@@ -6241,6 +6448,9 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     () => exportableJob ? exportableJob.items.filter((item) => item.status === "succeeded").length : 0,
     [exportableJob]
   );
+  const exportPendingReviewCount = exportableJob ? pendingReviewItemCount(exportableJob.items) : 0;
+  const exportResultPendingCount = exportPhase.phase === "done" ? exportPhase.result.files.filter((file) => sheetReviewOf(file).needsReview).length : 0;
+  const exportResultWarningCount = exportPhase.phase === "done" ? exportPhase.result.files.reduce((total, file) => total + sheetReviewOf(file).warningCount, 0) : 0;
   const destinationTrimmed = destination.trim();
   const destinationFilled = destinationTrimmed.length > 0;
   const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed);
@@ -6315,7 +6525,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
   };
   const generating = isJobBusy(job);
   const mock = api.mode === "mock";
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
     "section",
     {
       className: "ntfhjs-results",
@@ -6330,10 +6540,10 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
         minWidth: 0
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("style", { children: resultsCss }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { style: { margin: 0, fontSize: 17, fontWeight: 650, color: tokens.labelPrimary }, children: "结果与出书" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("style", { children: resultsCss }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h2", { style: { margin: 0, fontSize: 17, fontWeight: 650, color: tokens.labelPrimary }, children: "结果与出书" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             "button",
             {
               type: "button",
@@ -6344,23 +6554,23 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
             }
           )
         ] }),
-        mock ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "warning", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "模拟数据（非真实工程）" }),
+        mock ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: "warning", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: "模拟数据（非真实工程）" }),
           "：当前界面连接的是模拟工作台，「简略表」「房间计算书」「生成任务」与导出内容全部是示例数据，不代表真实工程，也不会读写您的真实文件。"
         ] }) : null,
-        summaryChangedNotice ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { "data-testid": "summary-changed-notice", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Notice, { tone: "warning", children: summaryChangedNotice }) }) : null,
-        summary.phase === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: cardStyle(), children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), role: "status", children: "正在读取简略表…" }) }) : null,
-        summary.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "读取简略表失败" }),
+        summaryChangedNotice ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { "data-testid": "summary-changed-notice", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Notice, { tone: "warning", children: summaryChangedNotice }) }) : null,
+        summary.phase === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { style: cardStyle(), children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { style: mutedText({ margin: 0 }), role: "status", children: "正在读取简略表…" }) }) : null,
+        summary.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: cardStyle(), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: "danger", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: "读取简略表失败" }),
             summary.error.code ? `（${summary.error.code}）` : "",
             "：",
             summary.error.message
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重试读取简略表" }) })
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重试读取简略表" }) })
         ] }) : null,
-        summary.phase === "missing" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+        summary.phase === "missing" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: cardStyle(), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
             "div",
             {
               style: {
@@ -6373,39 +6583,39 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                 textAlign: "center"
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { style: { color: tokens.labelPrimary, fontSize: 14 }, children: "尚未找到该工程的简略表" }),
-                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {}),
-                summary.reason ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { style: { color: tokens.labelPrimary, fontSize: 14 }, children: "尚未找到该工程的简略表" }),
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("br", {}),
+                summary.reason ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
                   "后端说明：",
                   summary.reason,
-                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {})
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("br", {})
                 ] }) : null,
                 "请先在「简略表」步骤完成并保存简略表，然后点击下方按钮重新检查。"
               ]
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重新检查简略表" }) })
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重新检查简略表" }) })
         ] }) : null,
-        summary.phase === "invalid" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "简略表内容无法使用" }),
+        summary.phase === "invalid" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: cardStyle(), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: "danger", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: "简略表内容无法使用" }),
             "：",
             summary.reason
           ] }),
-          summary.source ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("p", { style: mutedText({ margin: 0, overflowWrap: "anywhere" }), children: [
+          summary.source ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("p", { style: mutedText({ margin: 0, overflowWrap: "anywhere" }), children: [
             "源表：",
             summary.source.file,
             " · 最后修改 ",
             formatTimestamp(summary.source.modifiedAt)
           ] }) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), children: "请修正或重新生成简略表后再刷新；在此之前不会把无法识别的内容显示成表格，也不能据此出书。" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重新检查简略表" }) })
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { style: mutedText({ margin: 0 }), children: "请修正或重新生成简略表后再刷新；在此之前不会把无法识别的内容显示成表格，也不能据此出书。" }),
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重新检查简略表" }) })
         ] }) : null,
-        readyTable ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "简略表" }),
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: [
+        readyTable ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(import_jsx_runtime10.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: cardStyle(), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "简略表" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: [
                 "共 ",
                 readyTable.rows.length,
                 " 个房间 · ",
@@ -6414,7 +6624,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                 formatTimestamp(readyTable.source.modifiedAt)
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
               SummaryTable_default,
               {
                 table: readyTable,
@@ -6434,7 +6644,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
               readyTable.fingerprint
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             RoomSheetsPanel_default,
             {
               api,
@@ -6448,25 +6658,32 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
               onRefreshStates: refreshStates,
               onSetSelection: setSelectedRooms,
               onGenerate: () => void generate(),
+              onRegenerate: (roomIds) => void generate(true, new Set(roomIds)),
               onRetryPoll: retryPoll,
               onFeedback: setFeedback
             }
           ),
-          feedback ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: feedback.tone === "success" ? "success" : "danger", children: [
+          feedback ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: feedback.tone === "success" ? "success" : "danger", children: [
             feedback.message,
             feedback.code && feedback.tone === "danger" ? `（${feedback.code}）` : ""
           ] }) : null,
-          exportableJob && exportSucceededCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "导出房间计算书" }),
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: [
+          exportableJob && exportSucceededCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: cardStyle(), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "导出房间计算书" }),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: [
                 "本次成功 ",
                 exportSucceededCount,
-                " 间可导出"
+                " 间可导出",
+                exportPendingReviewCount > 0 ? `（其中 ${exportPendingReviewCount} 间待核对）` : ""
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), children: "把本次任务成功生成的计算书导出到您指定的目录。只导出成功生成的计算书；失败或跳过的房间不会出现在结果清单里，已有同名文件不会被覆盖。" }),
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            exportPendingReviewCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: "warning", children: [
+              "本次任务有 ",
+              exportPendingReviewCount,
+              " 间计算书待核对（输入假设仍需设计人确认，确认前不要直接使用）。导出不会清除这些警告；下方导出清单会逐个文件列出。"
+            ] }) : null,
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { style: mutedText({ margin: 0 }), children: "把本次任务成功生成的计算书导出到您指定的目录。只导出成功生成的计算书；失败或跳过的房间不会出现在结果清单里，已有同名文件不会被覆盖。" }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
               "form",
               {
                 onSubmit: (event) => {
@@ -6475,9 +6692,9 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                 },
                 style: { display: "flex", flexDirection: "column", gap: 6 },
                 children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("label", { htmlFor: destinationId, style: { fontSize: 13, fontWeight: 550, color: tokens.labelPrimary }, children: "导出目录（绝对路径）" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }, children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("label", { htmlFor: destinationId, style: { fontSize: 13, fontWeight: 550, color: tokens.labelPrimary }, children: "导出目录（绝对路径）" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                       "input",
                       {
                         id: destinationId,
@@ -6497,17 +6714,17 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                         style: { flex: "1 1 320px" }
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                       "button",
                       {
                         type: "submit",
                         className: "ntfhjs-btn ntfhjs-btn-primary",
                         disabled: exporting || !destinationValid,
-                        children: exporting ? "正在导出…" : `导出 ${exportSucceededCount} 间成功计算书`
+                        children: exporting ? "正在导出…" : exportPendingReviewCount > 0 ? `导出 ${exportSucceededCount} 间计算书（含 ${exportPendingReviewCount} 间待核对）` : `导出 ${exportSucceededCount} 间成功计算书`
                       }
                     )
                   ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                  /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                     "p",
                     {
                       id: destinationHintId,
@@ -6522,55 +6739,61 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                 ]
               }
             ),
-            exportPhase.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "导出失败" }),
+            exportPhase.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: "danger", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("strong", { children: "导出失败" }),
                 exportPhase.error.code ? `（${exportPhase.error.code}）` : "",
                 "：",
                 exportPhase.error.message
               ] }),
-              exportPhase.destination ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "请检查「导出目录」是否按提示填写正确后重试。" }) : null
+              exportPhase.destination ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "请检查「导出目录」是否按提示填写正确后重试。" }) : null
             ] }) : null,
-            exportPhase.phase === "done" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, "data-testid": "export-result", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: exportPhase.result.files.length > 0 ? "success" : "warning", children: [
-                exportPhase.result.files.length > 0 ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。` : "导出请求已完成，但本次没有写出任何文件（文件清单为空）。",
-                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {}),
+            exportPhase.phase === "done" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, "data-testid": "export-result", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: exportPhase.result.files.length > 0 && exportResultPendingCount === 0 ? "success" : "warning", children: [
+                exportPhase.result.files.length > 0 ? exportResultPendingCount > 0 ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件，其中 ${exportResultPendingCount} 个文件待核对（共 ${exportResultWarningCount} 项警告）。输入假设仍需设计人确认，确认前不要直接使用；导出不会清除这些警告。` : `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。` : "导出请求已完成，但本次没有写出任何文件（文件清单为空）。",
+                /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("br", {}),
                 "导出目录：",
                 exportPhase.result.directory || "（后端未返回目录）"
               ] }),
-              exportPhase.result.files.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: { border: `1px solid ${tokens.softBorder}`, borderRadius: 8, overflow: "hidden" }, children: exportPhase.result.files.map((file, index) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
-                "div",
-                {
-                  "data-testid": "export-file",
-                  "data-room-id": file.roomId,
-                  style: {
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 10,
-                    padding: "7px 12px",
-                    borderTop: index === 0 ? "none" : `1px solid ${tokens.softBorder}`,
-                    fontSize: 13,
-                    flexWrap: "wrap"
+              exportPhase.result.files.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { style: { border: `1px solid ${tokens.softBorder}`, borderRadius: 8, overflow: "hidden" }, children: exportPhase.result.files.map((file, index) => {
+                const fileReview = sheetReviewOf(file);
+                return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                  "div",
+                  {
+                    "data-testid": "export-file",
+                    "data-room-id": file.roomId,
+                    "data-needs-review": fileReview.needsReview ? "true" : "false",
+                    style: {
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 10,
+                      padding: "7px 12px",
+                      borderTop: index === 0 ? "none" : `1px solid ${tokens.softBorder}`,
+                      fontSize: 13,
+                      flexWrap: "wrap"
+                    },
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }, children: file.roomLabel || file.roomId }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(ToneBadge, { display: describeSheetReview(file) }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere", color: tokens.labelSecondary, fontSize: 12 }, children: file.filePath }),
+                      /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                        "button",
+                        {
+                          type: "button",
+                          className: "ntfhjs-link",
+                          onClick: () => void handleOpenExported(file.filePath, file.roomLabel || file.roomId),
+                          disabled: openingExportedPath !== null,
+                          "aria-label": `打开导出的「${file.roomLabel || file.roomId}」计算书`,
+                          children: openingExportedPath === file.filePath ? "打开中…" : "打开"
+                        }
+                      ),
+                      fileReview.needsReview ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { style: { flex: "1 1 100%", minWidth: 0 }, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SheetReviewNotice, { review: file, heading: "本导出文件待核对" }) }) : null
+                    ]
                   },
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }, children: file.roomLabel || file.roomId }),
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere", color: tokens.labelSecondary, fontSize: 12 }, children: file.filePath }),
-                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-                      "button",
-                      {
-                        type: "button",
-                        className: "ntfhjs-link",
-                        onClick: () => void handleOpenExported(file.filePath, file.roomLabel || file.roomId),
-                        disabled: openingExportedPath !== null,
-                        "aria-label": `打开导出的「${file.roomLabel || file.roomId}」计算书`,
-                        children: openingExportedPath === file.filePath ? "打开中…" : "打开"
-                      }
-                    )
-                  ]
-                },
-                `${file.filePath}-${index}`
-              )) }) : null,
-              exportFeedback ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: exportFeedback.tone === "success" ? "success" : "danger", children: [
+                  `${file.filePath}-${index}`
+                );
+              }) }) : null,
+              exportFeedback ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(Notice, { tone: exportFeedback.tone === "success" ? "success" : "danger", children: [
                 exportFeedback.message,
                 exportFeedback.code && exportFeedback.tone === "danger" ? `（${exportFeedback.code}）` : ""
               ] }) : null
@@ -6583,7 +6806,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
 }
 
 // src/workbench/client/page.tsx
-var import_jsx_runtime10 = require("react/jsx-runtime");
+var import_jsx_runtime11 = require("react/jsx-runtime");
 var defaultApi = createWorkbenchClient();
 var labelPrimary = "var(--dsw-alias-label-primary, CanvasText)";
 var labelSecondary = "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))";
@@ -6616,7 +6839,7 @@ var shellCss = `
 }
 `;
 function WorkbenchIcon({ size = 20 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
     "svg",
     {
       width: size,
@@ -6629,16 +6852,16 @@ function WorkbenchIcon({ size = 20 }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("rect", { x: "3", y: "3", width: "18", height: "18", rx: "4" }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("path", { d: "M7.5 8h5.5M7.5 12h3M7.5 16h3" }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("path", { d: "m14.4 12.3 1.6 1.6 3-3.2" })
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("rect", { x: "3", y: "3", width: "18", height: "18", rx: "4" }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("path", { d: "M7.5 8h5.5M7.5 12h3M7.5 16h3" }),
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("path", { d: "m14.4 12.3 1.6 1.6 3-3.2" })
       ]
     }
   );
 }
 function WorkbenchPage({ api = defaultApi } = {}) {
   const [selectedProjectId, setSelectedProjectId] = (0, import_react8.useState)(null);
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
     "div",
     {
       "data-workbench-shell": "ntfhjs.workbench",
@@ -6652,8 +6875,8 @@ function WorkbenchPage({ api = defaultApi } = {}) {
         background: "radial-gradient(1100px 440px at 12% -12%, color-mix(in srgb, #3579f6 13%, transparent), transparent 62%), var(--dsw-alias-bg-base, transparent)"
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("style", { children: shellCss }),
-        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(ProjectLibrary, { api, onOpenProject: (projectId) => setSelectedProjectId(projectId) }) }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("style", { children: shellCss }),
+        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ProjectLibrary, { api, onOpenProject: (projectId) => setSelectedProjectId(projectId) }) }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
           "div",
           {
             "data-workbench-route": "project",
@@ -6669,7 +6892,7 @@ function WorkbenchPage({ api = defaultApi } = {}) {
               minWidth: 0
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
                 "header",
                 {
                   style: {
@@ -6681,7 +6904,7 @@ function WorkbenchPage({ api = defaultApi } = {}) {
                     minWidth: 0
                   },
                   children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
                       "button",
                       {
                         type: "button",
@@ -6690,12 +6913,12 @@ function WorkbenchPage({ api = defaultApi } = {}) {
                         onClick: () => setSelectedProjectId(null),
                         "aria-label": "返回项目库",
                         children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { "aria-hidden": "true", style: { fontSize: 15, lineHeight: 1 }, children: "←" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { "aria-hidden": "true", style: { fontSize: 15, lineHeight: 1 }, children: "←" }),
                           "返回项目库"
                         ]
                       }
                     ),
-                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
                       "div",
                       {
                         style: {
@@ -6709,11 +6932,11 @@ function WorkbenchPage({ api = defaultApi } = {}) {
                           lineHeight: 1.5
                         },
                         children: [
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { display: "inline-flex", color: "var(--dsw-alias-brand-primary, #2f76e8)" }, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(WorkbenchIcon, { size: 18 }) }),
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { color: labelPrimary, fontWeight: 600 }, children: "负荷计算工作台" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { "aria-hidden": "true", style: { color: labelTertiary }, children: "·" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { color: labelTertiary }, children: "当前工程" }),
-                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: { display: "inline-flex", color: "var(--dsw-alias-brand-primary, #2f76e8)" }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WorkbenchIcon, { size: 18 }) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: { color: labelPrimary, fontWeight: 600 }, children: "负荷计算工作台" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { "aria-hidden": "true", style: { color: labelTertiary }, children: "·" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { style: { color: labelTertiary }, children: "当前工程" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
                             "span",
                             {
                               "data-workbench-project-id": selectedProjectId,
@@ -6733,8 +6956,8 @@ function WorkbenchPage({ api = defaultApi } = {}) {
                   ]
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(WorkflowGuide, { api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`),
-              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(ResultsPanel, { api, projectId: selectedProjectId }, `results:${selectedProjectId}`)
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WorkflowGuide, { api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`),
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ResultsPanel, { api, projectId: selectedProjectId }, `results:${selectedProjectId}`)
             ]
           }
         )

@@ -9,6 +9,7 @@
  */
 export { ResultsPanel, default } from './ResultsPanel.js';
 export { RoomSheetsPanel } from './RoomSheetsPanel.js';
+export { SheetReviewNotice } from './SheetReviewNotice.js';
 export { SummaryTable } from './SummaryTable.js';
-export { NULL_PLACEHOLDER, columnAccessibleName, compareSummaryValues, describeJobItemStatus, describeJobStatus, describeSheetState, errorMessageOf, filterSummaryRows, formatSummaryCell, formatTimestamp, isAbsoluteDirectoryPath, isNumericColumn, isTerminalJobStatus, sortSummaryRows, } from './format.js';
+export { NULL_PLACEHOLDER, columnAccessibleName, compareSummaryValues, describeJobItemStatus, describeJobStatus, describeSheetReview, describeSheetState, describeWarningSource, errorMessageOf, filterSummaryRows, formatSummaryCell, formatTimestamp, isAbsoluteDirectoryPath, isNumericColumn, isTerminalJobStatus, pendingReviewItemCount, SHEET_REVIEW_CAUTION, sheetReviewOf, sortSummaryRows, } from './format.js';
 export { resultsCss, tokens, toneColor, toneSurface } from './theme.js';

@@ -3,7 +3,7 @@
 > 面向 02–09。先读本文件，再读任务包里的 `00_共享接口约定.md`。
 > 逻辑语义以 00 为准；**可编译的类型、方法名、错误码、路由和装配入口以本文件及 `src/workbench/contracts/` 为准**。这里的路径都相对插件仓库根目录。
 >
-> **最终交付状态（v2.1.0）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录；`dsh-ntfhjs@2.1.0` 已由 09 接通真实后端，不再是占位页/空 backend。最终真实 GUI 验收、修复、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
+> **当前交付状态（v2.1.1）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录。`dsh-ntfhjs@2.1.0` 已由 09 接通真实后端，不再是占位页/空 backend；但 v2.1.0 候选因 05 口径警告未贯通到公共契约/界面/导出、且缺少真实重新生成入口而被拒收，旧标签与旧包原样保留。当前修复候选 `dsh-ntfhjs@2.1.1` 的完整验收、修复证据、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
 
 ## 1. 这座底座现在是什么
 
@@ -72,7 +72,9 @@ interface WorkbenchApi {
 - `getProgress` 是 03 的真实数据；`getPrompt` 返回该阶段给用户/Agent 的阶段说明，`isCurrent` 对应进度当前阶段。提示词所有权属于 03，01 的模拟器里只是联调用语料。
 - 简略表：`SummaryView = {status:'missing',reason?} | {status:'invalid',reason,source?} | {status:'ready',table}`。`SummaryTable.columns/rows/totals/fingerprint/source` 全部必填；`totals` 只在源表给出时非 `null`，**前端不得自行求和冒充源表合计**。`SummaryCell = string | number | null`，`null` 是空/未给出，**与数值 0 不同**。`fingerprint` 是宿主维护的不透明串，源表内容改变必须变。
 - 计算书：`getRoomSheetStates(projectId, roomIds, summaryFingerprint)` 返回的数组与去重后的 `roomIds` 一一对应；状态 `current | needs_generation | stale | unavailable`，可选 `filePath`/`reason`。`startRoomSheets` 使用当前有效的 `summaryFingerprint`，否则应报 `SUMMARY_CHANGED` 等稳定错误。任务状态 `running | completed | completed_with_errors | failed`，每个 item 为 `queued | running | succeeded | failed`（成功带 `filePath`，失败带 `message`）。轮询 `getRoomSheetJob`。
-- `exportRoomSheets` 必须明确传 `destinationDirectory`（**契约补充**，00 的导出签名没有目标目录字段）；省略 `roomIds` 导出任务所有成功房间，给出时只导出其中成功房间。不可覆盖同名文件，冲突报 `EXPORT_CONFLICT`；`result.files` 只列本次真实写出的文件。导出成功/生成成功的新文件要通过宿主登记才能由 `openFile` 打开（见第 5 节）。
+- **口径警告（v2.1.1 契约补充）**：`RoomSheetWarning = { code, source: 'input' | 'generator' | 'record', message, evidence? }` 与 `RoomSheetReviewFields = { warnings?: RoomSheetWarning[]; needsReview?: boolean }` 只在 `src/workbench/contracts/types.ts` 定义并从那里再导出；`RoomSheetState`、`SheetJobItem`、`ExportedSheetFile` 都扩展它，05 的 `RoomSheetReviewInfo` 复用同一套类型。`needsReview: true` 表示输入假设仍需设计人确认，不是公式失败/任务失败；UI 与导出不得把待核对结果展示成绿色可复用或「全部成功」，只有本次新结果 `warnings: []` 且 `needsReview: false` 才转绿。警告只能如实透传，不得减少、忽略或永久消解。
+- **重新生成（v2.1.1 契约补充）**：`StartRoomSheetsInput.regenerate?: boolean`，默认 `false`（缺省保持原复用行为）；非布尔值返回 `INVALID_INPUT`。为 `true` 时即使 `current` 且文件存在也跳过复用捷径，仍走原有 fill/verify、串行队列、进度轮询与原子写入；新 `warnings`/`needsReview` 由新结果重新得出，生成/校验失败如实 `failed` 且保留旧记录与旧文件。界面单间与批量「重新生成并复核」入口都必须以 `regenerate: true` 调 `startRoomSheets`。
+- `exportRoomSheets` 必须明确传 `destinationDirectory`（**契约补充**，00 的导出签名没有目标目录字段）；省略 `roomIds` 导出任务所有成功房间，给出时只导出其中成功房间。不可覆盖同名文件，冲突报 `EXPORT_CONFLICT`；`result.files` 只列本次真实写出的文件，且每个文件携带可选 `warnings`/`needsReview`，导出结果清单须逐个文件展示其待核对状态与逐条警告（导出不改变警告）。导出成功/生成成功的新文件要通过宿主登记才能由 `openFile` 打开（见第 5 节）。
 - `getProject`（按 id 读单项目记录）与 `openFile` 是 01 加的辅助能力，不改变 00 的其他语义。
 - 所有异步失败都 `reject` 为 `WorkbenchError`（具 `code`、`message`、可选 `details`）。不要用返回 `null` 表示失败，不要把错误吞掉。`WorkbenchError` 的构造签名：`new WorkbenchError(code, message?, details?, options?)`。
 
@@ -204,3 +206,9 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 - 已在隔离 DSH Web 真实加载项目库/工程进度/结果页，经真实 Host 与磁盘完成新建、确认、读取真实汇总表、真实生成两间明细并导出；不是 mock 渲染结论。
 - 真正接线：`createIntegratedWorkbench` 共用同一 02 项目库、03 workflow、04 summary、05 sheets；根 `index.js` 传同一份配置给浏览器后端与 `ntfhjs_workbench_report_stage`。工作台数据根仍是插件 `dataDir`，其 `_data` 数据库路径由集成层补齐。
 - 本轮修了对话框第一阶段序号与默认数据库目录两个真实集成问题，全量自动回归 **181/181** 通过；真正 Windows 原生打开及真实模型会话触发 Agent 工具未在本轮隔离 GUI 中实跑，明确保留为未验证。详情、证据、限制与发布方式见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
+
+### v2.1.1 复核修复记录（2026-12-27，任务 09）
+
+- **拒收与更正**：v2.1.0 的 181/181 与真实生成记录保留为历史，但当时两间记录实际 `needsReview:true`、`warnings:8`；09 公共契约漏传这两个字段、UI/导出以纯绿「已有计算书，可复用」「全部成功」掩盖警告；且 current 结果总走复用、无 `regenerate` 入口。v2.1.0 候选因此被拒收，旧标签与旧包未移动/未覆盖。
+- **修复**：公共契约新增统一 `RoomSheetWarning` / `RoomSheetReviewFields`；`RoomSheetState`、`SheetJobItem`、`ExportedSheetFile` 扩展可选 `warnings` / `needsReview` 并由 host/RPC/client/mock 透传；05 `types.ts` 复用契约类型。UI 新增逐条 `SheetReviewNotice`、黄色待核对徽标、任务汇总「生成完成，N 间待核对」与导出逐文件警告；新增 `StartRoomSheetsInput.regenerate?: boolean`（默认 false，非布尔 `INVALID_INPUT`），true 时跳过复用真实 fill/verify，原子替换记录、失败保留旧记录，新结果仍警告保持待核对，无警告才转绿。界面有单间与批量「重新生成并复核」按钮并实际传 `regenerate:true`。
+- **验证**：既有 181 项全部通过，新增 9 项（05 服务 4、08 UI/格式化 3、host RPC 1、mock 1）→ **190/190 通过**；`tsc -p tsconfig.workbench.json --noEmit` 通过；`dist/workbench` 重建 ESM 128 文件、client.js 276.3 KiB。隔离 DSH_HOME（profile wb09，安装 2.1.1 tgz）真实页面：1F-01、2F-05 均黄色「已生成，待核对（8 项）」并逐条 8 条警告；真实批量重生成任务 `40017b5d-5bb5-41cc-b37c-2b15b398f5b4` 完成态「生成完成，2 间待核对」，两记录 createdAt / artifact 目录 / 哈希更新且 verify passed、43 检查、0 失败，但 warnings 仍 8、needsReview 仍 true；导出 2 文件汇总 16 项警告并逐文件「待核对（8 项）」。未验证项仍为真实 Windows 原生打开、真实模型会话触发 `ntfhjs_workbench_report_stage`、另一台干净机器安装；真实输入未改故真机未出现转绿，该转换由自动测试覆盖。新候选 `release\09-ntfhjs-2.1.1\`，tag `v2.1.1`，未发布远端/npm。

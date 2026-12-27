@@ -15,6 +15,8 @@ export interface RoomSheetsPanelProps {
     onRefreshStates: (quiet?: boolean) => void;
     onSetSelection: (roomIds: string[]) => void;
     onGenerate: () => void;
+    /** 以 regenerate=true 强制重新生成并校验指定房间的计算书（当前结果是否转绿取决于本次真实结果）。 */
+    onRegenerate: (roomIds: string[]) => void;
     onRetryPoll: () => void;
     onFeedback: (feedback: OpenFeedback | null) => void;
 }

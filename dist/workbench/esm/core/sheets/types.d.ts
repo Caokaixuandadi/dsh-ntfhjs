@@ -4,7 +4,18 @@
  * 本模块不依赖宿主、Electron 或 02/04 的具体实现；09 装配时只需要注入
  * `getProject`、`getSummary` 与可选的 `registerFile`，即可把四个 RPC 方法拼进后端。
  */
-import type { ExportResult, ExportRoomSheetsInput, ProjectRecord, RoomSheetState, SheetJob, SheetJobItem, SheetJobRef, StartRoomSheetsInput, SummaryView } from '../../contracts/types.js';
+import type { ExportResult, ExportRoomSheetsInput, ProjectRecord, RoomSheetReviewInfo, RoomSheetState, RoomSheetWarning, SheetJob, SheetJobItem, SheetJobRef, StartRoomSheetsInput, SummaryView } from '../../contracts/types.js';
+/**
+ * 口径告警（并非公式失败）：
+ *  - `input`：05 自己的前置检查根据房间 JSON 读懂的实际生效口径；
+ *  - `generator`：生成器（fill_room_detail.py）在 stdout 以 `!` 开头打印的告警，05 逐条分类保留；
+ *  - `record`：从旧版记录派生（旧版没有保存过口径评估，不能当作“无保留通过”）。
+ * verify_detail 通过只表示公式、表结构和内部一致性通过；是否存在未确认输入假设由 warnings 表达。
+ *
+ * 公共形状统一来源于 `contracts/types.ts`（`RoomSheetWarning` / `RoomSheetReviewInfo`），
+ * 05、mock 与 UI 共用同一份定义，不在此处另立一套。
+ */
+export type { RoomSheetReviewInfo, RoomSheetWarning };
 /** 供 `openFile` 使用的文件登记入参（与 01 的 WorkbenchFileRegistration 同形）。 */
 export interface RoomSheetFileRegistration {
     projectId: string;
@@ -51,27 +62,6 @@ export interface RoomSheetToolResult {
     aborted: boolean;
     /** spawn 自身失败（ENOENT/EACCES 等）的人类可读信息。 */
     error?: string;
-}
-/**
- * 口径告警（并非公式失败）：
- *  - `input`：05 自己的前置检查根据房间 JSON 读懂的实际生效口径；
- *  - `generator`：生成器（fill_room_detail.py）在 stdout 以 `!` 开头打印的告警，05 逐条分类保留；
- *  - `record`：从旧版记录派生（旧版没有保存过口径评估，不能当作“无保留通过”）。
- * verify_detail 通过只表示公式、表结构和内部一致性通过；是否存在未确认输入假设由 warnings 表达。
- */
-export interface RoomSheetWarning {
-    /** 稳定的机读码（点分命名空间，如 `input.use_hours.missing`）。 */
-    code: string;
-    source: 'input' | 'generator' | 'record';
-    /** 实际采用了什么值、对当前结果有什么影响、需要谁确认。 */
-    message: string;
-    /** 原始证据（输入字段位置或生成器告警原文）。 */
-    evidence?: string;
-}
-/** 口径评估结果。needsReview 为 true 当且仅当存在至少一条 warning（警告不计入公式失败）。 */
-export interface RoomSheetReviewInfo {
-    warnings: RoomSheetWarning[];
-    needsReview: boolean;
 }
 export type RoomSheetToolRunner = (invocation: RoomSheetToolInvocation) => Promise<RoomSheetToolResult>;
 export interface RoomSheetServiceDependencies {

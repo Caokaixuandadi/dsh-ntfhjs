@@ -1,4 +1,4 @@
-import type { ProgressView, ProjectRecord, PromptView, RoomSheetState, SheetJob, StageId, SummaryView } from '../contracts/types.js';
+import type { ProgressView, ProjectRecord, PromptView, RoomSheetState, RoomSheetWarning, SheetJob, StageId, SummaryView } from '../contracts/types.js';
 /**
  * 全部是联调用的虚构数据：目录以 -MOCK 结尾，名称和备注都带“模拟”。
  * 适配器不会访问这些路径，也不会读写任何真实工程文件。
@@ -28,6 +28,12 @@ export declare const MOCK_PROJECT_DIRECTORIES: {
     readonly invalid: string;
 };
 export declare const MOCK_SUMMARY_FINGERPRINT = "mock-fp-ready-v1";
+/**
+ * 带口径警告的既有记录夹具（8 条，含输入口径、生成器、旧记录未评估三种来源）。
+ * 只在 `createMockWorkbenchApi({ sheetReview: ... })` 开启口径评估场景时使用；
+ * 默认的 `clean` 场景保持旧夹具形状不变。
+ */
+export declare const MOCK_SHEET_REVIEW_WARNINGS: RoomSheetWarning[];
 export declare function mockPrompt(progressView: ProgressView, stageId: StageId): PromptView;
 export declare const mockStageIds: ("project_prep" | "drawing_basics" | "room_selection" | "envelope_params" | "envelope_compliance" | "internal_gains" | "room_loads" | "summary_books")[];
 export declare const mockReadyRoomIds: string[];

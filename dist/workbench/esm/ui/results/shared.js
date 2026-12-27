@@ -2,7 +2,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { tokens, toneColor, toneSurface } from './theme.js';
 /** 语义徽标：颜色之外始终带文字，不靠颜色单独传达状态。 */
 export function ToneBadge({ display, title }) {
-    return (_jsx("span", { title: title ?? display.detail, style: {
+    return (_jsx("span", { title: title ?? display.detail, "data-tone": display.tone, style: {
             display: 'inline-block',
             padding: '1px 9px',
             borderRadius: 999,

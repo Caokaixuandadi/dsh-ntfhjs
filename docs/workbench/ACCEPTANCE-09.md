@@ -1,21 +1,45 @@
 # 暖通空调负荷计算工作台 · 09 集成验收与发布记录
 
-> 版本：`dsh-ntfhjs@2.1.0`（发布候选，仅本地打包，**未发布到 npm / GitHub / 插件商店**）  
+> 当前候选：`dsh-ntfhjs@2.1.1`（本地修复候选，仅本地打包，**未发布到 npm / GitHub / 插件商店**）  
 > 验收日期：2026-12-27　环境：Windows、DeepSeek Harness 桌面端 Web GUI、随 DSH 的 Node.js 24  
-> 范围：把 02–08 的真实项目库、阶段指引、简略表、房间计算书与结果组件装进现有插件；不修改原技能的计算口径。
+> 范围：把 02–08 的真实项目库、阶段指引、简略表、房间计算书与结果组件装进现有插件；不修改技能的计算公式、05 的 `warnings` / `needsReview` 口径判断、模板或简略表源文件。
 
-## 1. 结论
+## 0. 版本状态与 v2.1.0 记录更正
 
-- **可以进入受控试用 / 发布候选阶段。** 真实 DSH Web 页面已连真实 Host 服务和磁盘，不用 mock；创建项目、刷新、手工确认、读取真实 Excel、调用真实 Python 生成器、导出均实跑成功。
-- **自动回归：181 / 181 通过，0 失败，0 跳过**（46.09 秒）；TypeScript 类型检查和 `dist/workbench` 重建通过。
-- 真实 GUI 实跑还发现了两个单测原本没抓到的问题，并已修正：第一阶段人工确认框把序号显示成 02；真实安装时工作台的数据库路径少了 `_data` 一层，导致「没有可用的计算书生成器」。修复后均在真实页面复测通过，并补了回归用例。
-- 已把 `pnpm pack` 产出的 tgz 作为 `file:` 依赖实际装入隔离 profile，并用该安装的 DSH 重启；左侧栏正常出现工作台，读到重启前仍存在的 3 个工程及 A 的 1/8 进度，不是仅解包查看文件。未在另一台干净机器或全新系统账户上复验。
-- **两项不冒充已验证**：① 本机 Windows 文件关联程序真正打开计算书（只验证了官方 `desktopFiles` 注册/调用链的单测和页面入口）；② 在隔离 DSH Web 里由真实模型会话触发 `ntfhjs_workbench_report_stage`（工具注册与来源/产物核验有自动测试；本轮真实 GUI 走的是用户手工确认路径）。这两项不阻断本地候选包，但正式对外发布前应补验。
-- 没有改动用户真实 `C:\Users\zhens\.dsh` 的技能、插件或数据库；真实验收使用隔离 `DSH_HOME`、独立端口与独立工程目录。未执行任何发布、推送远端或覆盖安装命令。
+- **v2.1.0 因两项阻断被拒收，不是可发布的通过候选。** 原 `v2.1.0` 标签、`release\09-ntfhjs-2.1.0\` 旧包和旧截图全部原样保留，没有移动/强推标签、没有覆盖旧包。
+- **更正：v2.1.0 生成后页面显示的「全部成功」「已有计算书，可复用」是错误的验收表述。** 原任务 `3c53f4f9-e0d5-4fdd-87ce-a959da7baec` 的两份记录实际都是 `needsReview: true`、`warnings.length === 8`（另有 verify 通过、43 项检查、0 项校验失败）。错误不在公式或生成器，而在 09：`RoomSheetState` / `SheetJobItem` / `ExportedSheetFile` 公共契约没有携带 05 已经算好的 `warnings` / `needsReview`，界面和导出只按成功状态画成绿色。[旧截图 09-14](./acceptance-09/09-14-room-sheets-generated.png) 现在只作为缺陷现场保留，不能作为“口径通过”的证据。
+- **更正：v2.1.0 没有真正的重新生成入口。** 对 `current` 且存在可读记录的房间，05 的 `produceItem` 总是走复用捷径，界面也没有跳过复用的操作。v2.1.1 已增加 `regenerate?: boolean`（默认 `false`，非布尔值 `INVALID_INPUT`）并贯通到界面按钮；只有 `regenerate: true` 才绕过复用、实际重新执行 fill + verify。
+- v2.1.1 修复后，带 8 条警告的真实房间仍显示黄色「已生成，待核对（8 项）」；重新生成后仍是 8 条警告、`needsReview: true`。**生成校验通过 ≠ 输入假设无需设计人确认**；没有“忽略全部警告”的假确认，也没有新增审批状态。
 
-## 2. 回归与真实环境
+## 1. 结论（v2.1.1）
 
-在集成 worktree 根执行（`node` 为随 DSH 的 v24.22.3，不在系统 PATH）：
+- **两项阻断关闭。** 05 的 `warnings` / `needsReview` 已从 05 的统一类型贯通到公共契约、host / RPC / client、mock、最终浏览器包、任务项、导出文件和真机页面；用户能看到每条警告的 message、来源（输入口径 / 生成器 / 旧记录未评估），并可展开依据与 `code` / `evidence`。
+- **真实重新生成可用。** 隔离 DSH_HOME 的 wb09 profile 已实装 2.1.1 tgz；真实页面中 1F-01、2F-05 两间待核对房间均以黄色「已生成，待核对（8 项）」出现。点「重新生成并复核所选待核对房间（2 间）」后，任务 `40017b5d-5bb5-41cc-b37c-2b15b398f5b4` 从 23:29:27 运行到 23:29:30，汇总为黄色「生成完成，2 间待核对」，两间任务项均为「待核对（8 项）」。两条记录与产物目录确实被新结果替换（见 §4）。
+- **自动回归：190 / 190 通过，0 失败，0 跳过，0 取消**（47.26 秒）；`tsc -p tsconfig.workbench.json --noEmit` 通过；`dist/workbench` 重建通过（ESM 128 个文件，浏览器 `client.js` 276.3 KiB = 282,964 字节）。隔离 profile 安装的 `client.js` SHA-256 与最终重建产物一致（`d22ca41800719755df145ea77684d9fd8a1717df6449149f4827cab3459d2a98`）。
+- **真实导出也逐个文件显示警告。** 对本次任务重新导出到独立目录后，页面显示「本次成功 2 间可导出（其中 2 间待核对）」「导出完成：本次实际写出 2 个文件，其中 2 个文件待核对（共 16 项警告）」，每个导出文件带黄色「待核对（8 项）」和逐条 message；导出文件 SHA-256 与新 artifacts 一致。
+- **仍未验证（不冒充通过）：** ① 本机 Windows 文件关联程序真正打开计算书（只验证官方 `desktopFiles` 注册/调用链单测与页面入口）；② 在隔离 DSH Web 里由真实模型会话触发 `ntfhjs_workbench_report_stage`；③ 另一台干净机器从 tgz 安装；④ 真实项目输入未改动，因此真机没有出现“无警告转绿”，该状态转换由服务层、格式化、UI 与 mock 自动测试覆盖（断言 API 参数与状态转换，不只是字符串存在）。
+- 验收只用隔离 `DSH_HOME=E:\dshgongzuo\creativework\_e2e09\dsh-home` 与独立工程目录；**没有改动用户真实 `C:\Users\zhens\.dsh` 的技能、插件、配置或数据**，也未发布/推送远端。
+
+## 2. 本轮修复内容（v2.1.1）
+
+### 2.1 公共契约与全链路字段
+
+- `src/workbench/contracts/types.ts` 定义并导出 `RoomSheetWarning`（`code`、`source: 'input' | 'generator' | 'record'`、`message`、可选 `evidence`）和 `RoomSheetReviewFields`（可选 `warnings: RoomSheetWarning[]`、`needsReview: boolean`）。`RoomSheetState`、`SheetJobItem`、`ExportedSheetFile` 都扩展这一套字段。
+- `src/workbench/core/sheets/types.ts` 改为从 `contracts` 导入并再导出同一套 `RoomSheetWarning` / `RoomSheetReviewInfo`，删除 05 内部重复定义；05 的 `evaluateRoom` / `generate` / `runJob` / `exportRoomSheets` 原样计算并传递，旧记录缺历史评估时 `record.legacy_unassessed` 等记录来源警告仍保留。
+- `StartRoomSheetsInput` 新增 `regenerate?: boolean`；`host/bridge.ts`、`client/transport.ts`、`mock` 都透传并校验非布尔值 → `INVALID_INPUT`。`getRoomSheetStates` / `startRoomSheets` / `getRoomSheetJob` 的 JSON 字段原样保留；`dist/workbench/esm/contracts/types.d.ts` 与最终 `client.js` 已重建确认。
+- 05 的 `produceItem` 仅在 `evaluation.kind === 'current' && !job.regenerate` 时复用；`regenerate: true` 跳过捷径，仍走原串行队列、进度轮询、staging 安全写入、文件登记与 verify，只有新计算书校验通过后 `writeRecordAtomic` 才替换记录。新 `warnings` / `needsReview` 由本次新结果重新得出；fill/verify 失败或超时时任务项如实 `failed`，旧记录与旧 artifact 保留。
+
+### 2.2 界面与导出
+
+- `format.ts`：`describeSheetState` 对 `current` 且无警告仍返回绿色「已有计算书，可复用」；`current` 且待核对（`needsReview === true` 或 `warnings.length > 0`）返回 warning 级「已生成，待核对（N 项）」并带「输入假设仍需设计人确认，确认前不要直接使用」。`describeJobItemStatus(item.status, item)` 对 succeeded + 待核对显示「待核对（N 项）」；`describeJobStatus(status, items)` 对 completed 且含待核对项显示「生成完成，N 间待核对」；`completed_with_errors` 仍「部分失败」、`failed` 仍「生成失败」。新增 `describeSheetReview` / `describeWarningSource` / `sheetReviewOf` / `pendingReviewItemCount`。
+- 新组件 `src/workbench/ui/results/SheetReviewNotice.tsx`（打包为 `SheetReviewNotice.js/.d.ts`）在房间状态、任务项、导出文件处逐条渲染警告 message，标出来源含义，并在 `<details>` 中提供技术 `code` 与 `evidence`；不是 hover 占位。绿色可复用/纯绿色「全部成功」只在没有待核对项时出现；没有忽略或审批按钮。
+- `RoomSheetsPanel.tsx`：带警告房间旁有单间「重新生成并复核」；顶部有「重新生成并复核所选待核对房间（N 间）」批处理入口（仅统计已选的待核对房间），两者都调用真实 API `startRoomSheets({ ..., regenerate: true })`。任务汇总、逐项计数与 warning 提示均按上述语义显示。
+- `ResultsPanel.tsx`：导出处显示本次可导出中的待核对数量与警告，导出结果逐个文件标「待核对（N 项）」并逐条展示 warnings/needsReview；导出不改写任务/文件的警告状态。`shared.tsx` 的 `ToneBadge` 输出 `data-tone`，供测试断言真实的黄色/绿色状态而非只查文案。
+- `mock/api.ts` 增加显式 `sheetReview: 'clean' | 'warn_persists' | 'warn_then_clean'` 夹具：有警告的已有记录、强制重生成仍警告、二次重生成无警告后转绿三种情形均可复现；`mock/fixtures.ts` 增加 8 条 `MOCK_SHEET_REVIEW_WARNINGS`（输入、生成器、旧记录三种来源齐全）。
+
+## 3. 回归、构建与测试名单
+
+在集成 worktree 根执行（`node` 为随 DSH 的 v24.22.3，不在系统 PATH；命令用 bundled node 运行脚本）：
 
 ```powershell
 node scripts/build-workbench.mjs
@@ -23,85 +47,56 @@ node node_modules/typescript/bin/tsc -p tsconfig.workbench.json --noEmit
 node --test tests/workbench/*.test.mjs
 ```
 
-结果：ESM 126 个文件、浏览器 `client.js` 264.4 KiB 生成成功；类型检查通过；测试 `tests 181 / pass 181 / fail 0 / cancelled 0 / skipped 0`。`tests/workbench/client-bundle.test.mjs` 直接加载最终浏览器包并验证只注册原生入口与 `main`；`tests/workbench/09-integration.test.mjs` 覆盖真实装配、来源边界、产物核验与数据目录。原有技能代码/注册流程没有改写；`ntfhjs_status`、bundle、locale、图标等仍随包。
+结果（日志存于 `E:\dshgongzuo\creativework\_e2e09\fix-final-build.log`、`fix-final-typecheck.log`、`fix-final-tests.log`）：build exit 0，ESM 128 文件、client.js 276.3 KiB；typecheck exit 0，无 `error TS`；tests 190 / pass 190 / fail 0 / cancelled 0 / skipped 0 / todo 0，耗时 47261.233 ms。既有 181 项全部保留通过，本轮新增 9 项（4 服务层 + 3 UI/格式化 + 1 宿主 RPC + 1 mock）：
 
-真实环境：临时 `DSH_HOME=...\_e2e09\dsh-home`，用本地 `link:` 把本 worktree 装到临时 profile，DSH Web 监听 `http://127.0.0.1:50226`。技能是真实技能副本，模板与业务库在隔离数据根下（国标/模板/`_data`）。真实页面为 Edge 普通窗口；**必须关闭该站点的自动翻译**（见 §5）。
+1. `重新生成参数校验与向后兼容：regenerate 缺省/false 时 current 仍复用，非布尔值返回 INVALID_INPUT`（05-room-sheets.test.mjs）——断言不额外调用 fill/verify，并断言非布尔值错误码。
+2. `强制重新生成会绕过 current 复用：实际调用 fill/verify、写入新记录并重新得出告警`（05-room-sheets.test.mjs）——8 条警告的 current 记录带 `regenerate:true` 后真实调用 fill/verify（调用次数、新文件、新侧车、记录哈希/产生时间变化），新结果有警告则仍 `needsReview:true`，无警告才 `false`；同时覆盖旧记录/原文件在失败时保留。
+3. `重新生成仍警告则保持待核对，只有新结果无警告时才转绿（状态/任务/导出一致）`（05-room-sheets.test.mjs）——跨 `getRoomSheetStates` / `getRoomSheetJob` / `exportRoomSheets` 验证状态一致。
+4. `重新生成失败如实失败且不损坏原记录：fill/verify 失败保留旧记录与原文件`（05-room-sheets.test.mjs）——分别注入 fill 失败、verify 校验失败等，断言任务项 failed、记录/旧文件仍可读。
+5. `08 口径警告徽标：current 无警告仍绿色可复用，有待核对项则逐级显示黄色与数量`（08-results-format.test.mjs）——断言 tone、label、详情、8 条 message、未知/记录来源、返回独立副本不被外部修改。
+6. `08 口径警告如实显示：current、成功任务项、整任务汇总与导出文件逐条展示警告且不再纯绿全部成功`（08-results-sheets.test.mjs）——真实 DOM 断言绿色/黄色 `data-tone`、badge 数量、8 条警告与来源/details，并断言整任务 completed 有 pending 时不再出现纯绿色「全部成功」。
+7. `08 重新生成并复核：单间与批量按钮传 regenerate:true，新结果仍警告保持黄色，仅无警告返回后转绿`（08-results-sheets.test.mjs）——获取 mock API 实际收到的参数，断言 `regenerate === true` 及 roomIds；第一次返回 8 条警告保持黄色，第二次返回 `warnings: [], needsReview: false` 才转绿并显示可复用。
+8. `宿主 RPC 透传 regenerate 与口径字段：真实 HTTP 保留 8 条警告，非布尔值返回 INVALID_INPUT`（host.test.mjs）——真实 HTTP RPC 验证 8 条警告逐字段、needsReview、regenerate 透传与拒绝非布尔值。
+9. `模拟口径夹具：已有带警告记录、强制重生成仍警告、修复后无警告三种情况`（mock.test.mjs）——验证 mock 自身三种状态与 API 返回的 warnings/needsReview。
 
-## 3. 验收矩阵（逐项结论与证据）
+## 4. v2.1.1 真机验收证据（隔离环境）
 
-| 验收项 | 自动化证据 | 真实环境实跑证据 | 结论 |
-|---|---|---|---|
-| 项目库空态、新建、校验、错误提示 | 02/06/09 集成测试；非法相对路径、空名称拒绝 | 初始空库 → 相对路径被拒并提示绝对路径 → 新建 A；见[空库](./acceptance-09/09-01-empty-library.png) | **通过** |
-| 多项目、独立目录、重启持久 | 02/06/09 多工程与持久化用例 | A 新目录；B 已有非空目录（原哨兵文件内容不变）；C 不存在深层目录自动创建。重启 DSH 后库中仍是 3 个工程，A 1/8、B/C 0/8；见[三项目](./acceptance-09/09-17-three-projects.png) | **通过** |
-| 阶段提示词读取与复制 | 03/07 提示词、阶段口径、复制降级用例 | 页面展示当前阶段全文；点击复制后提示「已复制到剪贴板」，剪贴板 1992 字符，含项目名和当前阶段；没有自动发送/修改工程文件；见[复制成功](./acceptance-09/09-04-copy-success.png) | **通过** |
-| 用户人工确认、阶段推进与证据展示 | 03 workflow 状态机、来源/备注/产物验证 | 勾选确认并填核对说明后：第 1 阶段完成（来源人工确认）→ 当前阶段第 2 阶段、进度 1/8；展开可见核对说明且产物为空、不把人工确认写成已验证；见[确认后](./acceptance-09/09-08-stage-evidence.png) | **通过** |
-| Agent 阶段回报工具 `ntfhjs_workbench_report_stage` | 03/09 宿主工具注册、`source:'agent'`、真实文件核验、恶意伪造字段拒绝、失败不虚报 | 本轮隔离 Web 未接模型凭据，未由真实模型会话触发；真实 GUI 只走人工确认 | **未验证（真实 Agent 会话）；注册与核验逻辑自动测试通过** |
-| 简略表缺失/就绪、真实 Excel 读取 | 04/08/09 缺表、空表、无效表、表格与排序筛选测试 | 无文件时给出的真实路径与提示、[缺失空态](./acceptance-09/09-09-result-summary-missing.png)；放入真实 `04_交付/负荷汇总.xlsx` 后点「刷新简略表」读到 27 间、8 列、源表更新时间及数据；[就绪表](./acceptance-09/09-12-rooms-ready.png) | **通过** |
-| 按房间生成计算书 | 05/08/09 生成任务状态、全成功/部分失败、过期、复用、并发/阻止重复等；真实数据目录发现用例 | 两间可生成房间（1F-01、2F-05）→ 真实任务 ID `3c53f4f9-e0d5-4fdd-87ce-a959da7baec` 全部成功；两个 xlsx、两份 verify.json、记录落盘，状态变「已有计算书，可复用」；[生成结果](./acceptance-09/09-14-room-sheets-generated.png) | **通过** |
-| 导出、同名不覆盖 | 05/08/09 导出到绝对目录、只报实际写出、冲突停止等 | 导出到 `_e2e09\exports\房间计算书` 实际写出 2 个文件，与 artifacts 哈希一致；重复导出明确失败并保留原文件；[导出成功](./acceptance-09/09-15-room-sheets-export-success.png) | **通过** |
-| 真实 Windows 原生 `openFile` 打开 | Host 登记后调用官方能力、未登记拒绝等自动测试 | 可见「打开当前计算书」入口；未实际启动关联程序核对内容 | **未验证（仅单测）** |
-| 离线 tgz 解包内容与隔离安装 | 校验 tgz 含 `index.js`、最终 `client.js`、完整 `dist/workbench/esm`、README/契约/验收与证据；解包后 Node 直接 import 根入口成功 | 在隔离 profile 用 bundled pnpm 把 tgz 作为 `file:` 依赖安装（版本 2.1.0、node_modules 为真实解包目录而非链接），重启 DSH 后仍见三项目与 A 1/8；见[打包安装后的库](./acceptance-09/09-18-packed-install-library.png) | **通过（隔离本机）；未在另一台干净机器复验** |
-| 原技能/工具不回归、失败不静默 | 原有契约/技能相关测试纳入 181 项总回归；真实开始栏入口加载 | 8 个技能与 `ntfhjs_status` 代码保留；页面业务失败显示错误而非退回 mock；未改用户真实 profile | **通过（自动回归与加载）；未做每种旧技能的独立真机回归** |
+环境：`DSH_HOME=E:\dshgongzuo\creativework\_e2e09\dsh-home`，profile `wb09`，由 bundled pnpm 离线安装 `release\09-ntfhjs-2.1.1\dsh-ntfhjs-2.1.1.tgz`；`node_modules\dsh-ntfhjs\package.json` 版本 2.1.1，安装后的 `client.js` 与最终重建产物 SHA-256 一致。DSH Web 监听 `http://127.0.0.1:50226`（本次运行的一次性 token 不写入本文）；真实工程 `09集成验收-真实项目`（`E:\dshgongzuo\creativework\_e2e09\projects\真实项目`），27 间简略表、其中 1F-01 / 2F-05 可生成。
 
-### 产品口径（验收时确认的实际行为）
+1. **加载即如实显示待核对。** 打开项目详情后，房间计算书区：1F-01 大堂徽标为黄色 **「已生成，待核对（8 项）」**，旁边有「打开当前计算书」「重新生成并复核」；下方「本房间待核对：输入假设仍需设计人确认，确认前不要直接使用。」后逐条列出 8 条警告（输入口径：未写 use_hours、旧逐时字段忽略、照明 n0=0.8 偏离推荐 0.35、未给净高、外墙未写 orient、北京冬季 twn 口径；生成器：新风焓重算 89.0→82.2、冷风渗透参数表留空提示），每条带「依据 / 技术代码」。2F-05 办公B 同样为黄色 **「已生成，待核对（8 项）」**，8 条警告逐条可见（其生成器提示为 2F-05 冷风渗透 1408 W → 参数表 D52(Q)/C59）。记录读回确认两间均为 `warnings: 8`、`needsReview: true`。见 [09-19 1F-01 房间待核对](./acceptance-09/09-19-room-sheets-review-warnings.png)、[09-20 2F-05 房间待核对](./acceptance-09/09-20-room-sheets-review-warnings-2f05.png)。原 09-14 的绿色「已有计算书，可复用」/「全部成功」是错误现场，见 §0。
+2. **真实重新生成并替换旧记录。** 勾选两间后点「重新生成并复核所选待核对房间（2 间）」，任务进入运行态（`成功 0 · 生成中 1 · 等待 1` → `待核对 1`），随后完成：任务 `40017b5d-5bb5-41cc-b37c-2b15b398f5b4`，2026-12-27 23:29:27 开始、23:29:30 结束；汇总徽标为黄色 **「生成完成，2 间待核对」**，计数「成功 0 · 生成中 0 · 等待 0 · 失败 0 · 待核对 2」，提示「生成任务已完成：2 间房间的计算书已生成，其中 2 间待核对。输入假设仍需设计人确认，确认前不要直接使用…」；两个任务项均为黄色 **「待核对（8 项）」**，各自逐条显示 8 条警告。见 [09-21 重新生成任务汇总与 1F-01 项](./acceptance-09/09-21-room-sheets-regenerated-warnings.png)、[09-22 2F-05 重生成任务项](./acceptance-09/09-22-room-sheets-regenerated-2f05.png)。
+   - 磁盘证据：两记录 `createdAt` 从 2026-12-27T14:38:01.460Z / 14:38:02.862Z 更新为 **T15:29:29.253Z / T15:29:30.817Z**（本地 23:29:29 / 23:29:30）；`artifactRelPath` 从 `f26f1ec0-bc11a8174364` / `f26f1ec0-160629de4d2c` 变为 **`f26f1ec0-c03b228627b3` / `f26f1ec0-18a84f45f4b3`**；对应 xlsx 与 verify.json 的写入时间均为 23:29:28 / 23:29:30。说明不是原样复用旧文件。
+   - 新记录仍 `warnings.length === 8`、`needsReview === true`；新 verify `passed: true`、`checks: 43`、`totalFails: 0`。xlsx SHA-256：1F-01 `c03b228627b316c82fb4dbc55a524defdc319fa2a9571bc17cf9fd1a47f21563`（46,772 字节）；2F-05 `18a84f45f4b302c18968ba4efafe5e03ebc5ca4b193fd0849475e6f73f7e0d03`（46,386 字节）；与旧 artifacts 的哈希（`bc11a817…` / `160629de…`）不同。输入没有改动，新结果仍警告，所以继续保持黄色，未用“点了重新生成”清洗警告。
+3. **真实导出逐个文件告警。** 本次导出到新目录 `E:\dshgongzuo\creativework\_e2e09\exports\房间计算书-待核对`（没有碰旧导出目录）。页面显示「本次成功 2 间可导出（其中 2 间待核对）」「导出完成：本次实际写出 2 个文件，其中 2 个文件待核对（共 16 项警告）。输入假设仍需设计人确认，确认前不要直接使用；导出不会清除这些警告。」随后每个导出文件单独显示黄色「待核对（8 项）」及逐条 message/来源/details（1F-01 大堂可见）；导出两个 xlsx 的 SHA-256 与新 artifacts 逐一一致。见 [09-23 导出口径告警汇总](./acceptance-09/09-23-room-sheets-export-warning-summary.png)、[09-24 导出文件逐个告警](./acceptance-09/09-24-room-sheets-export-file-warnings.png)。
 
-- 工作台是**阶段推进助手**：生成/复制提示词、记录用户或 Agent 如实回报；不会自动完成所有阶段，也不会自动发送提示词。
-- 结果区固定读取 `<工程目录>/04_交付/负荷汇总.xlsx`；表格式不合格或不存在的实际原因在页面显示。排序/筛选只影响显示，不改源文件。
-- 只有生成器能识别房间负荷参数 JSON，且模板/城市气象库/规范参数库、技能与 Python 齐全的房间才可生成；其余显示「不可用」和具体原因。此为按房计算书的真实边界，**不是**项目级「自动生成工程计算书」。两间样例生成的是《房间负荷计算明细》。
-- 生成器按摘要指纹判断可复用/待生成/已过期；成功返回真实文件路径后才允许打开/导出。修改房间参数但摘要文件未变时，点「刷新状态」重新核对即可（页面有独立按钮）。
+### 4.1 原 v2.1.0 其他验收项（未被本轮改动推翻）
 
-## 4. 真实验收链路记录
+项目库空态/新建/绝对路径校验/多项目独立持久（[空库](./acceptance-09/09-01-empty-library.png)、[三项目](./acceptance-09/09-17-three-projects.png)）、阶段提示词复制（[复制成功](./acceptance-09/09-04-copy-success.png)）、人工确认推进（[确认后](./acceptance-09/09-08-stage-evidence.png)）、简略表缺失/就绪与真实 Excel 读取（[缺失](./acceptance-09/09-09-result-summary-missing.png)、[就绪](./acceptance-09/09-12-rooms-ready.png)）、确认框序号修复（[缺陷](./acceptance-09/09-05-dialog-ordinal-defect.png)、[修复](./acceptance-09/09-06-dialog-ordinal-fixed.png)）、tgz 隔离安装后读到三项目（[安装后库](./acceptance-09/09-18-packed-install-library.png)）都是 v2.1.0 时的真机证据，本轮未重新逐项跑这些交互；本轮 190 项自动回归覆盖其逻辑。原 [09-15 导出成功](./acceptance-09/09-15-room-sheets-export-success.png) 是 v2.1.0 导出 UI 的历史截图，不再能单独证明警告展示；v2.1.1 的导出口径证据以 09-23/09-24 为准。
+仍有两项历史未验证项：真实模型会话触发 `ntfhjs_workbench_report_stage`、真实 Windows 原生 `openFile` 打开计算书；本轮同样没有把它们写成通过。
 
-1. **建库建项**：空库中打开新建对话框；相对路径被后端/前端校验拒绝（「项目目录必须是绝对路径」）；改绝对路径后成功。A：`prj_6d0749a3dcb1ba417da561c9`，`09集成验收-真实项目`，目录 `_e2e09\projects\真实项目`。刷新后工程仍在（[持久库](./acceptance-09/09-03-persisted-library.png)）。
-2. **复制与人工确认**：真实点击复制成功（剪贴板长度/内容核对）；人工确认第 1 阶段，备注「09集成验收：人工核对开工资料后确认」；阶段推进且页面与 `workflow.json` 一致。全部停机重启后读到 1/8 与当前第 2 阶段，证明状态不是内存假象。
-3. **简略表**：A 中分别放真实汇总表与房间参数表（来源为仓库测试夹具，放入后 SHA-256 与夹具一致，生成/导出后再核仍一致）：
-   - `04_交付/负荷汇总.xlsx`：27 间，8 列；读取结果中 1F-01 大堂面积 360.0、夏季峰值 24 931 W、冬季热负荷 15 806 W，2F-05 等其它行也可读。操作说明「27 间，其中 2 间可生成」，其它复选框禁用。
-   - `03_负荷/房间参数.json`：生成器识别 1F-01 与 2F-05；其余没有对应编号房间参数的房间如实标不可用。
-4. **生成/导出**：真实任务始于 22:37:59、止于 22:38:02，成功 2、生成中 0、等待 0、失败 0。界面真实产物位于 A 项目 `.ntfhjs-workbench\room-sheets\artifacts\room-...`（两个 xlsx、两个验证侧车、两条记录，且界面显示「全部成功」「已有计算书，可复用」）。导出文件与 artifacts SHA-256 逐一一致，重复导出不覆盖。
-5. **恢复与多项目**：停止测试服务并用同一隔离 home 重启；库仍显示 A 1/8 且当前阶段正确。通过 GUI 另建 B（`prj_519023ab818539102013670d`，已有非空目录）、C（`prj_597decdee10c0d23f61b280b`，不存在深层目录自动创建）；B 哨兵文件内容保留，C 目录创建成功，三者独立目录和进度互不覆盖。
+## 5. 发布内容、升级与回滚
 
-## 5. 本轮发现与处置
+### 5.1 v2.1.1 候选包
 
-### 5.1 已修代码缺陷
+- package.json 版本由 2.1.0 bump 到 2.1.1；修复后提交在 `fix/workbench-09-review-warnings` 分支，tag `v2.1.1` 指向该修复 commit；原 `v2.1.0` 标签未移动。
+- 新的离线候选目录：`E:\dshgongzuo\creativework\release\09-ntfhjs-2.1.1\`，内含 `dsh-ntfhjs-2.1.1.tgz`、重算的 `SHA256SUMS.txt` 与 `交接说明.md`。校验值以该目录的 `SHA256SUMS.txt` 为准（本文也随包分发，不能自引包文件哈希）。旧 `release\09-ntfhjs-2.1.0\` 原样保留作历史证据。
+- 包内容检查：解包冒烟目录 `_e2e09\pack-smoke-2.1.1` 中 `package.json` version 2.1.1；`dist/workbench/client.js` 含待核对 UI 文案与结构（含 `已生成，待核对`、`重新生成并复核` 等），`dist/workbench/esm/contracts/types.d.ts` 含 `regenerate?: boolean` 与 warnings/needsReview；完整 ESM 128 文件随包。
+- 安装：在 DSH 插件界面选包目录，或按 DSH 当前支持的本地 tarball 方式安装，重启 DSH；本机真实 profile 未被替换，验收只在隔离 profile `wb09` 实际安装重启并加载。**不是已覆盖升级，也不是已发布 npm。**
+- 回滚：保留旧包；停用/卸载 2.1.1 后恢复旧包与 profile 配置重启。v2.1.0 因上述告警展示与重生成阻断，不建议作为回退目标；如需回退，应同时接受其已知缺陷或只用于排查。工作台独立数据在 `<dataDir>\workbench`，项目产物在各自工程目录 `.ntfhjs-workbench` 与 `04_交付`；原技能代码/数据包没有格式迁移。
 
-| 缺陷 | 真实表现 | 根因/修复 | 回归 |
-|---|---|---|---|
-| 第一阶段确认框序号错 | 第 1 阶段的对话框写「02」；见[缺陷现场](./acceptance-09/09-05-dialog-ordinal-defect.png) | 07 `workflow-guide.tsx` 把对话框阶段下标再 `+1` 传给已负责 +1 的 `stageOrdinal`；改为只传当前显示下标 | 07 用例断言第 3 阶段对话框为 03、第 1 阶段为 01；重建后真实页显示 01，见[修复后](./acceptance-09/09-06-dialog-ordinal-fixed.png) |
-| 真实安装找不到生成器数据库 | 页面报缺少 `...ntfhjs\城市气象库.json`、`规范参数库.json`，全部房间不可用 | `integration.ts` 把「用户数据根」直接传给要求「数据库目录」的 05；现默认在其下补 `_data`（高级直接覆盖仍保留） | 09 新增真实装配 + 临时 `_data` 数据库发现用例；重启后真实页面两间变待生成并可出书 |
+### 5.2 已知边界
 
-### 5.2 环境注意事项
+- 项目级《工程计算书》的自动生成不在本次「结果与出书」范围；这里只调用真实房间负荷明细生成器并导出结果。完整工程计算书仍按 `load-book-format` 等原流程完成。
+- 不可生成的房间保留真实原因；无数据/无模板/无工具链时不会用示例值伪装成功，也不回退 mock。`needsReview: true` 表示输入假设仍需设计人确认（不是公式失败、不是任务失败），不会由 UI 自行消解；只有新结果 `warnings` 为空且 `needsReview: false` 才显示绿色可复用。
+- Edge 对该站点自动翻译会改写 React DOM 导致动态更新失败；应关闭站点自动翻译并刷新。
+- 本轮没有修改真实用户 profile 数据、没有删除旧记录、没有改公式或 05 口径规则、没有改技能/模板/简略表源文件。
 
-- **Edge 自动翻译会破坏 React 页面。** 验收机 Edge 曾把该站点自动翻译，文字 DOM 被替换后点击复制触发 `NotFoundError: Failed to execute 'insertBefore' on 'Node'`，主内容区空白；关闭「始终翻译」并刷新后同一复制按钮正常且可继续所有操作。这是浏览器改写 DOM 的兼容性问题，不是工作台回退 mock 或数据损坏；使用 DSH Web 工作台时请对站点关闭自动翻译。该注意也写入 README。
-- 项目库卡片当前阶段使用简称（如「工程准备」「图纸基础」），工程详情页使用完整阶段名（如「开工准备与资料确认」）；属 06/07 既有文案差异，不影响阶段 ID、进度或操作，列为非阻断小项。
+## 6. 证据索引
 
-## 6. 发布内容、升级与回滚
-
-### 6.1 本版变更
-
-- 左侧栏原生入口「负荷计算工作台」从占位页升级为真实项目库、工程详情/八阶段进度、提示词与复制、人工确认、结果与出书。
-- `index.js` 在原有技能注册后注入 `webServer` 安装真实 Host 路由，并注册 Agent 阶段上报工具；根插件构造同一业务层。`02–05` 只通过 `WorkbenchDataBackend` 聚合，真实客户端 `mode:'live'`，不回退 mock。
-- 后端成功落盘的源表、结果与导出仅上报真实路径；阶段产物由宿主核验；浏览器提交被强制视为 `source:'user'`、产物 `verified:false`。Agent 工具强制 `source:'agent'`，完成必须有真实核验产物；等待/阻塞需说明。
-- 文档：本验收记录、证据截图、README 使用说明、`docs/DETAIL.md` 版本说明、`AGENT_CONTRACT.md` 最终状态注记。
-
-### 6.2 安装包与使用
-
-- 发布候选离线包：在集成 worktree 执行 `pnpm pack` 产出 `dsh-ntfhjs-2.1.0.tgz`；交付目录为 `E:\dshgongzuo\creativework\release\09-ntfhjs-2.1.0\`（包本体、`SHA256SUMS.txt`、交接说明）。包内容清单以 `tar -tzf` 与包内 `package.json` 为准。实际隔离验证：pnpm 以 `file:` 依赖安装 tgz，安装后的 `node_modules/dsh-ntfhjs/package.json` 为 2.1.0，重启 DSH 后真实 GUI 读到三工程持久数据；截图 `09-18-packed-install-library.png`。
-- 安装：在备份现有 profile / 导入包后，通过 DSH 的插件安装选择包目录或按 DSH 当前支持的本地包方式安装，重启 DSH；左侧栏应出现「负荷计算工作台」。依赖数据仍放 `<dataDir>\ntfhjs\国标`、`模板`、`_data`，数据库是 `_data` 下的三个 JSON。
-- 本机真实 profile 没被替换，因此此处是**候选包交付与隔离安装验证**，不是已覆盖升级。不要把 `pnpm pack` 说成已发布 npm。
-- 回滚：保留旧包，卸载/停用 2.1.0 后恢复原包与 profile 配置重启。工作台独立数据在 `<dataDir>\workbench`，项目产物在各自工程目录 `.ntfhjs-workbench` 与 `04_交付` 导出结果；回滚插件版本前建议备份这些目录。原技能代码/数据包没有格式迁移。
-
-### 6.3 已知边界
-
-- 项目级《工程计算书》的自动生成不在本次「结果与出书」范围；这里只调用真实房间负荷明细生成器并导出成功结果。完整工程计算书仍按原 `load-book-format` 等技能与流程完成。
-- 不可生成的房间保留真实原因；无数据/无模板/无工具链时不会用示例值伪装成功，也不会回退到模拟数据。
-- 真实 Windows 原生文件打开与真实模型对话触发 Agent 工具这两项，如 §1 所述待补验；自动测试仅证明调用参数/注册与业务规则，不等同于桌面实开或模型会话实跑。
-
-## 7. 证据索引与复现入口
-
-- 本文件同目录 `acceptance-09/` 为从隔离真机屏幕保存的关键截图（01 空库、03 持久库、04 复制成功、05 缺陷、06 修复后、08 人工依据、09 简略表缺失、12 房间就绪、14 生成成功、15 导出成功、17 三项目、18 tgz 安装后三项目）。截图是实跑时窗口原图，不是设计稿。
-- 可复现测试：`tests/workbench/09-integration.test.mjs`（真实服务装配与数据库发现）、`tests/workbench/07-workflow-ui.test.mjs`（序号回归）、`tests/workbench/client-bundle.test.mjs`（最终浏览器入口）；历史模块测试保留。
-- 临时验收工程/导出/截图原始目录在集成工作目录的 `_e2e09`，仅用于本轮证据，不是发行内容；真实用户以后使用时其目录由用户在 GUI 中自行选择。
+- 本文件同目录 `acceptance-09/`：v2.1.0 历史截图（01、03、04、05、06、08、09、12、14、15、17、18）与 **v2.1.1 新截图 09-19（1F-01 待核对 8 项）、09-20（2F-05 待核对 8 项）、09-21（重新生成任务：生成完成，2 间待核对）、09-22（重生成任务项 2F-05 待核对 8 项）、09-23（导出汇总：2 文件待核对、共 16 项）、09-24（导出文件逐个警告）**。截图均从隔离真机窗口取得后转存 PNG；旧 09-14 只作缺陷证据。
+- 可复现测试：`tests/workbench/05-room-sheets.test.mjs`（复用/强制重生成/无警告转绿/失败保留旧记录）、`08-results-format.test.mjs`、`08-results-sheets.test.mjs`（逐条警告、job/export、点击实际 API 参数）、`host.test.mjs`（RPC 透传与校验）、`mock.test.mjs`（三种夹具）、`client-bundle.test.mjs`（最终浏览器入口逻辑）、`09-integration.test.mjs`（真实装配）。
+- 临时验收工程/导出/截图原始目录在 `E:\dshgongzuo\creativework\_e2e09`，仅用于本轮证据，不是发行内容；真实用户以后使用时其目录由用户在 GUI 中自行选择。
 
 ---
 
-**验收建议**：作为 2.1.0 候选包交付受控试用；正式公开前补做「另一台干净机器从 tgz 安装」以及上表两项未验证能力，并保留本记录中的已知边界说明。
+**验收建议**：`dsh-ntfhjs@2.1.1` 关闭了 v2.1.0 的两个阻断，可作为本地受控试用候选；正式公开前仍需补做另一台干净机器从 tgz 安装、真实 Windows 原生打开和真实模型会话触发 Agent 工具这三项未验证能力，并保留上述边界说明。

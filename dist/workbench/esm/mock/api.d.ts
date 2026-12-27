@@ -4,9 +4,17 @@ import { MOCK_API_NOTICE, MOCK_JOB_IDS, MOCK_ROOT } from './fixtures.js';
 export type MockScenario = 'populated' | 'empty';
 /** startRoomSheets 创建的任务初始结局；静态 MOCK_JOB_IDS 也可以直接 getRoomSheetJob 查看。 */
 export type MockJobOutcome = 'all_success' | 'partial_failure' | 'failed' | 'running';
+/**
+ * 模拟口径评估场景：
+ *  - clean：默认，既有记录无警告；
+ *  - warn_persists：既有 current 记录带 8 条警告，强制重生成后仍是警告；
+ *  - warn_then_clean：既有 current 记录带 8 条警告，强制重生成并成功后无警告。
+ */
+export type MockSheetReviewOutcome = 'clean' | 'warn_persists' | 'warn_then_clean';
 export interface MockWorkbenchOptions {
     scenario?: MockScenario;
     jobOutcome?: MockJobOutcome;
+    sheetReview?: MockSheetReviewOutcome;
 }
 export interface MockWorkbenchApi extends WorkbenchApi {
     readonly mode: 'mock';
@@ -14,6 +22,7 @@ export interface MockWorkbenchApi extends WorkbenchApi {
     readonly notice: string;
     readonly scenario: MockScenario;
     readonly jobOutcome: MockJobOutcome;
+    readonly sheetReview: MockSheetReviewOutcome;
     readonly fixtureJobIds: typeof MOCK_JOB_IDS;
 }
 /**

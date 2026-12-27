@@ -1,7 +1,8 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { errorMessageOf, filterSummaryRows, formatTimestamp, isAbsoluteDirectoryPath, isTerminalJobStatus, sortSummaryRows, } from './format.js';
-import { Notice, cardStyle, mutedText } from './shared.js';
+import { errorMessageOf, describeSheetReview, filterSummaryRows, formatTimestamp, isAbsoluteDirectoryPath, isTerminalJobStatus, pendingReviewItemCount, sheetReviewOf, sortSummaryRows, } from './format.js';
+import { Notice, ToneBadge, cardStyle, mutedText } from './shared.js';
+import { SheetReviewNotice } from './SheetReviewNotice.js';
 import { tokens, toneColor, resultsCss } from './theme.js';
 import SummaryTable from './SummaryTable.js';
 import RoomSheetsPanel from './RoomSheetsPanel.js';
@@ -306,7 +307,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
         });
     }, []);
     // ---- 生成任务 ----
-    const generate = useCallback(async () => {
+    const generate = useCallback(async (regenerate = false, explicitIds) => {
         const table = tableRef.current;
         if (!table || isJobBusy(jobRef.current))
             return;
@@ -315,8 +316,9 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
             return;
         const ids = [];
         const seen = new Set();
+        const wanted = explicitIds ?? selection;
         for (const row of table.rows) {
-            if (!selection.has(row.roomId) || seen.has(row.roomId))
+            if (!wanted.has(row.roomId) || seen.has(row.roomId))
                 continue;
             seen.add(row.roomId);
             const state = states.byRoom.get(row.roomId);
@@ -337,7 +339,12 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
         jobProjectRef.current = projectId;
         updateJob(() => ({ jobId: '', status: 'starting', job: null, error: null, summaryFingerprint: fingerprint }));
         try {
-            const ref = await api.startRoomSheets({ projectId, roomIds: ids, summaryFingerprint: fingerprint });
+            const ref = await api.startRoomSheets({
+                projectId,
+                roomIds: ids,
+                summaryFingerprint: fingerprint,
+                ...(regenerate ? { regenerate: true } : {}),
+            });
             if (!isLive.current || seq !== jobSeq.current || tableRef.current !== table || projectIdRef.current !== projectId)
                 return;
             const returnedJobId = ref && typeof ref.jobId === 'string' ? ref.jobId.trim() : '';
@@ -462,6 +469,11 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
         ? job.job
         : null;
     const exportSucceededCount = useMemo(() => (exportableJob ? exportableJob.items.filter((item) => item.status === 'succeeded').length : 0), [exportableJob]);
+    const exportPendingReviewCount = exportableJob ? pendingReviewItemCount(exportableJob.items) : 0;
+    const exportResultPendingCount = exportPhase.phase === 'done' ? exportPhase.result.files.filter((file) => sheetReviewOf(file).needsReview).length : 0;
+    const exportResultWarningCount = exportPhase.phase === 'done'
+        ? exportPhase.result.files.reduce((total, file) => total + sheetReviewOf(file).warningCount, 0)
+        : 0;
     const destinationTrimmed = destination.trim();
     const destinationFilled = destinationTrimmed.length > 0;
     const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed);
@@ -576,27 +588,36 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                                     disabled: generating,
                                     onToggle: toggleRoom,
                                     onSetSelected: setRoomsSelected,
-                                } }, readyTable.fingerprint)] }), _jsx(RoomSheetsPanel, { api: api, projectId: projectId, table: readyTable, states: states, selection: selection, hiddenSelectedCount: hiddenSelectedCount, generating: generating, job: job, onRefreshStates: refreshStates, onSetSelection: setSelectedRooms, onGenerate: () => void generate(), onRetryPoll: retryPoll, onFeedback: setFeedback }), feedback ? (_jsxs(Notice, { tone: feedback.tone === 'success' ? 'success' : 'danger', children: [feedback.message, feedback.code && feedback.tone === 'danger' ? `（${feedback.code}）` : ''] })) : null, exportableJob && exportSucceededCount > 0 ? (_jsxs("div", { style: cardStyle(), children: [_jsxs("div", { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }, children: [_jsx("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "\u5BFC\u51FA\u623F\u95F4\u8BA1\u7B97\u4E66" }), _jsxs("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: ["\u672C\u6B21\u6210\u529F ", exportSucceededCount, " \u95F4\u53EF\u5BFC\u51FA"] })] }), _jsx("p", { style: mutedText({ margin: 0 }), children: "\u628A\u672C\u6B21\u4EFB\u52A1\u6210\u529F\u751F\u6210\u7684\u8BA1\u7B97\u4E66\u5BFC\u51FA\u5230\u60A8\u6307\u5B9A\u7684\u76EE\u5F55\u3002\u53EA\u5BFC\u51FA\u6210\u529F\u751F\u6210\u7684\u8BA1\u7B97\u4E66\uFF1B\u5931\u8D25\u6216\u8DF3\u8FC7\u7684\u623F\u95F4\u4E0D\u4F1A\u51FA\u73B0\u5728\u7ED3\u679C\u6E05\u5355\u91CC\uFF0C\u5DF2\u6709\u540C\u540D\u6587\u4EF6\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002" }), _jsxs("form", { onSubmit: (event) => {
+                                } }, readyTable.fingerprint)] }), _jsx(RoomSheetsPanel, { api: api, projectId: projectId, table: readyTable, states: states, selection: selection, hiddenSelectedCount: hiddenSelectedCount, generating: generating, job: job, onRefreshStates: refreshStates, onSetSelection: setSelectedRooms, onGenerate: () => void generate(), onRegenerate: (roomIds) => void generate(true, new Set(roomIds)), onRetryPoll: retryPoll, onFeedback: setFeedback }), feedback ? (_jsxs(Notice, { tone: feedback.tone === 'success' ? 'success' : 'danger', children: [feedback.message, feedback.code && feedback.tone === 'danger' ? `（${feedback.code}）` : ''] })) : null, exportableJob && exportSucceededCount > 0 ? (_jsxs("div", { style: cardStyle(), children: [_jsxs("div", { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }, children: [_jsx("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "\u5BFC\u51FA\u623F\u95F4\u8BA1\u7B97\u4E66" }), _jsxs("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: ["\u672C\u6B21\u6210\u529F ", exportSucceededCount, " \u95F4\u53EF\u5BFC\u51FA", exportPendingReviewCount > 0 ? `（其中 ${exportPendingReviewCount} 间待核对）` : ''] })] }), exportPendingReviewCount > 0 ? (_jsxs(Notice, { tone: "warning", children: ["\u672C\u6B21\u4EFB\u52A1\u6709 ", exportPendingReviewCount, " \u95F4\u8BA1\u7B97\u4E66\u5F85\u6838\u5BF9\uFF08\u8F93\u5165\u5047\u8BBE\u4ECD\u9700\u8BBE\u8BA1\u4EBA\u786E\u8BA4\uFF0C\u786E\u8BA4\u524D\u4E0D\u8981\u76F4\u63A5\u4F7F\u7528\uFF09\u3002\u5BFC\u51FA\u4E0D\u4F1A\u6E05\u9664\u8FD9\u4E9B\u8B66\u544A\uFF1B\u4E0B\u65B9\u5BFC\u51FA\u6E05\u5355\u4F1A\u9010\u4E2A\u6587\u4EF6\u5217\u51FA\u3002"] })) : null, _jsx("p", { style: mutedText({ margin: 0 }), children: "\u628A\u672C\u6B21\u4EFB\u52A1\u6210\u529F\u751F\u6210\u7684\u8BA1\u7B97\u4E66\u5BFC\u51FA\u5230\u60A8\u6307\u5B9A\u7684\u76EE\u5F55\u3002\u53EA\u5BFC\u51FA\u6210\u529F\u751F\u6210\u7684\u8BA1\u7B97\u4E66\uFF1B\u5931\u8D25\u6216\u8DF3\u8FC7\u7684\u623F\u95F4\u4E0D\u4F1A\u51FA\u73B0\u5728\u7ED3\u679C\u6E05\u5355\u91CC\uFF0C\u5DF2\u6709\u540C\u540D\u6587\u4EF6\u4E0D\u4F1A\u88AB\u8986\u76D6\u3002" }), _jsxs("form", { onSubmit: (event) => {
                                     event.preventDefault();
                                     void handleExport();
                                 }, style: { display: 'flex', flexDirection: 'column', gap: 6 }, children: [_jsx("label", { htmlFor: destinationId, style: { fontSize: 13, fontWeight: 550, color: tokens.labelPrimary }, children: "\u5BFC\u51FA\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09" }), _jsxs("div", { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }, children: [_jsx("input", { id: destinationId, className: "ntfhjs-input", type: "text", value: destination, onChange: (event) => {
                                                     setDestination(event.target.value);
                                                     if (exportPhase.phase === 'failed' || exportPhase.phase === 'done')
                                                         setExportPhase({ phase: 'idle' });
-                                                }, placeholder: '例如 D:\\交回', disabled: exporting, spellCheck: false, autoComplete: "off", "aria-invalid": destinationFilled && !destinationValid, "aria-describedby": destinationHintId, style: { flex: '1 1 320px' } }), _jsx("button", { type: "submit", className: "ntfhjs-btn ntfhjs-btn-primary", disabled: exporting || !destinationValid, children: exporting ? '正在导出…' : `导出 ${exportSucceededCount} 间成功计算书` })] }), _jsx("p", { id: destinationHintId, style: mutedText({
+                                                }, placeholder: '例如 D:\\交回', disabled: exporting, spellCheck: false, autoComplete: "off", "aria-invalid": destinationFilled && !destinationValid, "aria-describedby": destinationHintId, style: { flex: '1 1 320px' } }), _jsx("button", { type: "submit", className: "ntfhjs-btn ntfhjs-btn-primary", disabled: exporting || !destinationValid, children: exporting
+                                                    ? '正在导出…'
+                                                    : exportPendingReviewCount > 0
+                                                        ? `导出 ${exportSucceededCount} 间计算书（含 ${exportPendingReviewCount} 间待核对）`
+                                                        : `导出 ${exportSucceededCount} 间成功计算书` })] }), _jsx("p", { id: destinationHintId, style: mutedText({
                                             margin: 0,
                                             fontSize: 12,
                                             color: destinationFilled && !destinationValid ? toneColor.danger : tokens.labelSecondary,
-                                        }), children: destinationHint })] }), exportPhase.phase === 'failed' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 6 }, children: [_jsxs(Notice, { tone: "danger", children: [_jsx("strong", { children: "\u5BFC\u51FA\u5931\u8D25" }), exportPhase.error.code ? `（${exportPhase.error.code}）` : '', "\uFF1A", exportPhase.error.message] }), exportPhase.destination ? (_jsx("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "\u8BF7\u68C0\u67E5\u300C\u5BFC\u51FA\u76EE\u5F55\u300D\u662F\u5426\u6309\u63D0\u793A\u586B\u5199\u6B63\u786E\u540E\u91CD\u8BD5\u3002" })) : null] })) : null, exportPhase.phase === 'done' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 8 }, "data-testid": "export-result", children: [_jsxs(Notice, { tone: exportPhase.result.files.length > 0 ? 'success' : 'warning', children: [exportPhase.result.files.length > 0
-                                                ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。`
-                                                : '导出请求已完成，但本次没有写出任何文件（文件清单为空）。', _jsx("br", {}), "\u5BFC\u51FA\u76EE\u5F55\uFF1A", exportPhase.result.directory || '（后端未返回目录）'] }), exportPhase.result.files.length > 0 ? (_jsx("div", { style: { border: `1px solid ${tokens.softBorder}`, borderRadius: 8, overflow: 'hidden' }, children: exportPhase.result.files.map((file, index) => (_jsxs("div", { "data-testid": "export-file", "data-room-id": file.roomId, style: {
-                                                display: 'flex',
-                                                alignItems: 'flex-start',
-                                                gap: 10,
-                                                padding: '7px 12px',
-                                                borderTop: index === 0 ? 'none' : `1px solid ${tokens.softBorder}`,
-                                                fontSize: 13,
-                                                flexWrap: 'wrap',
-                                            }, children: [_jsx("span", { style: { fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }, children: file.roomLabel || file.roomId }), _jsx("span", { style: { flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere', color: tokens.labelSecondary, fontSize: 12 }, children: file.filePath }), _jsx("button", { type: "button", className: "ntfhjs-link", onClick: () => void handleOpenExported(file.filePath, file.roomLabel || file.roomId), disabled: openingExportedPath !== null, "aria-label": `打开导出的「${file.roomLabel || file.roomId}」计算书`, children: openingExportedPath === file.filePath ? '打开中…' : '打开' })] }, `${file.filePath}-${index}`))) })) : null, exportFeedback ? (_jsxs(Notice, { tone: exportFeedback.tone === 'success' ? 'success' : 'danger', children: [exportFeedback.message, exportFeedback.code && exportFeedback.tone === 'danger' ? `（${exportFeedback.code}）` : ''] })) : null] })) : null] })) : null] })) : null] }));
+                                        }), children: destinationHint })] }), exportPhase.phase === 'failed' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 6 }, children: [_jsxs(Notice, { tone: "danger", children: [_jsx("strong", { children: "\u5BFC\u51FA\u5931\u8D25" }), exportPhase.error.code ? `（${exportPhase.error.code}）` : '', "\uFF1A", exportPhase.error.message] }), exportPhase.destination ? (_jsx("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "\u8BF7\u68C0\u67E5\u300C\u5BFC\u51FA\u76EE\u5F55\u300D\u662F\u5426\u6309\u63D0\u793A\u586B\u5199\u6B63\u786E\u540E\u91CD\u8BD5\u3002" })) : null] })) : null, exportPhase.phase === 'done' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 8 }, "data-testid": "export-result", children: [_jsxs(Notice, { tone: exportPhase.result.files.length > 0 && exportResultPendingCount === 0 ? 'success' : 'warning', children: [exportPhase.result.files.length > 0
+                                                ? exportResultPendingCount > 0
+                                                    ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件，其中 ${exportResultPendingCount} 个文件待核对（共 ${exportResultWarningCount} 项警告）。输入假设仍需设计人确认，确认前不要直接使用；导出不会清除这些警告。`
+                                                    : `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。`
+                                                : '导出请求已完成，但本次没有写出任何文件（文件清单为空）。', _jsx("br", {}), "\u5BFC\u51FA\u76EE\u5F55\uFF1A", exportPhase.result.directory || '（后端未返回目录）'] }), exportPhase.result.files.length > 0 ? (_jsx("div", { style: { border: `1px solid ${tokens.softBorder}`, borderRadius: 8, overflow: 'hidden' }, children: exportPhase.result.files.map((file, index) => {
+                                            const fileReview = sheetReviewOf(file);
+                                            return (_jsxs("div", { "data-testid": "export-file", "data-room-id": file.roomId, "data-needs-review": fileReview.needsReview ? 'true' : 'false', style: {
+                                                    display: 'flex',
+                                                    alignItems: 'flex-start',
+                                                    gap: 10,
+                                                    padding: '7px 12px',
+                                                    borderTop: index === 0 ? 'none' : `1px solid ${tokens.softBorder}`,
+                                                    fontSize: 13,
+                                                    flexWrap: 'wrap',
+                                                }, children: [_jsx("span", { style: { fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }, children: file.roomLabel || file.roomId }), _jsx(ToneBadge, { display: describeSheetReview(file) }), _jsx("span", { style: { flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere', color: tokens.labelSecondary, fontSize: 12 }, children: file.filePath }), _jsx("button", { type: "button", className: "ntfhjs-link", onClick: () => void handleOpenExported(file.filePath, file.roomLabel || file.roomId), disabled: openingExportedPath !== null, "aria-label": `打开导出的「${file.roomLabel || file.roomId}」计算书`, children: openingExportedPath === file.filePath ? '打开中…' : '打开' }), fileReview.needsReview ? (_jsx("div", { style: { flex: '1 1 100%', minWidth: 0 }, children: _jsx(SheetReviewNotice, { review: file, heading: "\u672C\u5BFC\u51FA\u6587\u4EF6\u5F85\u6838\u5BF9" }) })) : null] }, `${file.filePath}-${index}`));
+                                        }) })) : null, exportFeedback ? (_jsxs(Notice, { tone: exportFeedback.tone === 'success' ? 'success' : 'danger', children: [exportFeedback.message, exportFeedback.code && exportFeedback.tone === 'danger' ? `（${exportFeedback.code}）` : ''] })) : null] })) : null] })) : null] })) : null] }));
 }
 export default ResultsPanel;

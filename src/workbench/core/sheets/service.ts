@@ -83,6 +83,8 @@ interface InternalJob {
   dto: RoomSheetJobInfo
   /** 成功产出的 roomId → 房间参数编号（导出时用于复核输入未变）。 */
   codes: Map<string, string>
+  /** 为 true 时跳过 current 的复用捷径，即使已有可复用计算书也重新调用 fill/verify。 */
+  regenerate: boolean
 }
 
 const DEFAULT_TIMEOUT_MS = 180_000
@@ -170,6 +172,10 @@ class RoomSheetsServiceImpl implements RoomSheetService {
 
   async startRoomSheets(input: StartRoomSheetsInput): Promise<SheetJobRef> {
     if (!isRecord(input)) invalid('房间计算书参数格式无效。')
+    if (input.regenerate !== undefined && typeof input.regenerate !== 'boolean') {
+      invalid('regenerate 必须是布尔值。')
+    }
+    const regenerate = input.regenerate === true
     const project = await this.deps.getProject(input.projectId)
     const ids = dedupeIds(input.roomIds, '房间标识列表')
     if (ids.length === 0) invalid('至少选择一个房间才能生成计算书。')
@@ -189,7 +195,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
       })),
       startedAt: this.nowIso(),
     }
-    const job: InternalJob = { dto, codes: new Map() }
+    const job: InternalJob = { dto, codes: new Map(), regenerate }
     this.jobs.set(dto.jobId, job)
     // 串行队列：前一个任务（无论成败）落定后才开始下一个，避免并发写入同房间来源记录。
     this.queue = this.queue
@@ -200,6 +206,8 @@ class RoomSheetsServiceImpl implements RoomSheetService {
           if (item.status === 'queued' || item.status === 'running') {
             item.status = 'failed'
             item.message = '生成任务异常中止。'
+            delete item.warnings
+            delete item.needsReview
           }
         }
         this.finishJob(job)
@@ -624,6 +632,9 @@ class RoomSheetsServiceImpl implements RoomSheetService {
         } catch (error) {
           item.status = 'failed'
           delete item.filePath
+          // 失败项不能继承上一次成功/旧记录的评估信息；原记录本身保持不变。
+          delete item.warnings
+          delete item.needsReview
           item.message = error instanceof WorkbenchError ? error.message : errorMessage(error) || '计算书生成失败。'
           safeLogger(this.deps.logger, '房间计算书生成失败', {
             jobId: job.dto.jobId,
@@ -653,7 +664,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     }
     const ctx = this.createContext(project, summary.table.fingerprint, labels)
     const evaluation = await this.evaluateRoom(ctx, item.roomId, label)
-    if (evaluation.kind === 'current') {
+    if (evaluation.kind === 'current' && !job.regenerate) {
       job.codes.set(item.roomId, evaluation.code)
       this.registerFileSafe({ projectId: project.id, path: evaluation.state.filePath as string, label: `${label} 计算书` })
       return {

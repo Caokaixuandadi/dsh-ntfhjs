@@ -138,7 +138,39 @@ export type SummaryView =
 
 export type RoomSheetStateValue = 'current' | 'needs_generation' | 'stale' | 'unavailable'
 
-export interface RoomSheetState {
+/** 口径警告来源：输入口径、生成器、或缺少历史评估的旧记录。 */
+export type RoomSheetWarningSource = 'input' | 'generator' | 'record'
+
+/**
+ * 计算书口径警告。它是“输入假设仍需设计人确认”的提示，
+ * 不是公式失败，也不是任务失败。
+ */
+export interface RoomSheetWarning {
+  code: string
+  source: RoomSheetWarningSource
+  message: string
+  evidence?: string
+}
+
+/**
+ * 05 对一份计算书的口径评估结果。
+ * `needsReview` 为 true 表示输入假设仍需设计人确认，不代表生成失败。
+ */
+export interface RoomSheetReviewInfo {
+  warnings: RoomSheetWarning[]
+  needsReview: boolean
+}
+
+/**
+ * 可携带口径评估的可选字段集合。
+ * 旧后端/历史记录可能没有这两个字段；两者存在时必须按原样透传，不得改写。
+ */
+export interface RoomSheetReviewFields {
+  warnings?: RoomSheetWarning[]
+  needsReview?: boolean
+}
+
+export interface RoomSheetState extends RoomSheetReviewFields {
   roomId: string
   state: RoomSheetStateValue
   filePath?: string
@@ -149,6 +181,11 @@ export interface StartRoomSheetsInput {
   projectId: string
   roomIds: string[]
   summaryFingerprint: string
+  /**
+   * 默认 false：current 且文件存在时复用已有计算书。
+   * true：即使 current 也跳过复用捷径，重新调用 fill/verify 工具链并安全替换。
+   */
+  regenerate?: boolean
 }
 
 export interface SheetJobRef {
@@ -158,7 +195,7 @@ export interface SheetJobRef {
 export type SheetJobStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed'
 export type SheetJobItemStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 
-export interface SheetJobItem {
+export interface SheetJobItem extends RoomSheetReviewFields {
   roomId: string
   roomLabel: string
   status: SheetJobItemStatus
@@ -184,7 +221,7 @@ export interface ExportRoomSheetsInput {
   destinationDirectory: string
 }
 
-export interface ExportedSheetFile {
+export interface ExportedSheetFile extends RoomSheetReviewFields {
   roomId: string
   roomLabel: string
   filePath: string

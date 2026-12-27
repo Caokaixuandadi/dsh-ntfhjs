@@ -9,14 +9,18 @@ import type {
 } from '../../contracts/index.js'
 import {
   errorMessageOf,
+  describeSheetReview,
   filterSummaryRows,
   formatTimestamp,
   isAbsoluteDirectoryPath,
   isTerminalJobStatus,
+  pendingReviewItemCount,
+  sheetReviewOf,
   sortSummaryRows,
   type SummarySort,
 } from './format.js'
-import { Notice, cardStyle, mutedText } from './shared.js'
+import { Notice, ToneBadge, cardStyle, mutedText } from './shared.js'
+import { SheetReviewNotice } from './SheetReviewNotice.js'
 import { tokens, toneColor, resultsCss } from './theme.js'
 import SummaryTable from './SummaryTable.js'
 import RoomSheetsPanel from './RoomSheetsPanel.js'
@@ -360,15 +364,16 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
   }, [])
 
   // ---- 生成任务 ----
-  const generate = useCallback(async () => {
+  const generate = useCallback(async (regenerate = false, explicitIds?: ReadonlySet<string>) => {
     const table = tableRef.current
     if (!table || isJobBusy(jobRef.current)) return
     // 双重保险：只有用户勾选、当前简略表中存在、且最新状态允许生成的房间才发送。
     if (states.phase !== 'ready' || states.fingerprint !== table.fingerprint) return
     const ids: string[] = []
     const seen = new Set<string>()
+    const wanted = explicitIds ?? selection
     for (const row of table.rows) {
-      if (!selection.has(row.roomId) || seen.has(row.roomId)) continue
+      if (!wanted.has(row.roomId) || seen.has(row.roomId)) continue
       seen.add(row.roomId)
       const state = states.byRoom.get(row.roomId)
       if (state && state.state !== 'unavailable') ids.push(row.roomId)
@@ -387,7 +392,12 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
     jobProjectRef.current = projectId
     updateJob(() => ({ jobId: '', status: 'starting', job: null, error: null, summaryFingerprint: fingerprint }))
     try {
-      const ref = await api.startRoomSheets({ projectId, roomIds: ids, summaryFingerprint: fingerprint })
+      const ref = await api.startRoomSheets({
+        projectId,
+        roomIds: ids,
+        summaryFingerprint: fingerprint,
+        ...(regenerate ? { regenerate: true } : {}),
+      })
       if (!isLive.current || seq !== jobSeq.current || tableRef.current !== table || projectIdRef.current !== projectId) return
       const returnedJobId = ref && typeof ref.jobId === 'string' ? ref.jobId.trim() : ''
       if (!returnedJobId) {
@@ -524,6 +534,13 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
     () => (exportableJob ? exportableJob.items.filter((item) => item.status === 'succeeded').length : 0),
     [exportableJob],
   )
+  const exportPendingReviewCount = exportableJob ? pendingReviewItemCount(exportableJob.items) : 0
+  const exportResultPendingCount =
+    exportPhase.phase === 'done' ? exportPhase.result.files.filter((file) => sheetReviewOf(file).needsReview).length : 0
+  const exportResultWarningCount =
+    exportPhase.phase === 'done'
+      ? exportPhase.result.files.reduce((total, file) => total + sheetReviewOf(file).warningCount, 0)
+      : 0
   const destinationTrimmed = destination.trim()
   const destinationFilled = destinationTrimmed.length > 0
   const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed)
@@ -755,6 +772,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
             onRefreshStates={refreshStates}
             onSetSelection={setSelectedRooms}
             onGenerate={() => void generate()}
+            onRegenerate={(roomIds) => void generate(true, new Set(roomIds))}
             onRetryPoll={retryPoll}
             onFeedback={setFeedback}
           />
@@ -770,8 +788,16 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
             <div style={cardStyle()}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }}>导出房间计算书</h3>
-                <span style={{ color: tokens.labelSecondary, fontSize: 13 }}>本次成功 {exportSucceededCount} 间可导出</span>
+                <span style={{ color: tokens.labelSecondary, fontSize: 13 }}>
+                  本次成功 {exportSucceededCount} 间可导出
+                  {exportPendingReviewCount > 0 ? `（其中 ${exportPendingReviewCount} 间待核对）` : ''}
+                </span>
               </div>
+              {exportPendingReviewCount > 0 ? (
+                <Notice tone="warning">
+                  本次任务有 {exportPendingReviewCount} 间计算书待核对（输入假设仍需设计人确认，确认前不要直接使用）。导出不会清除这些警告；下方导出清单会逐个文件列出。
+                </Notice>
+              ) : null}
               <p style={mutedText({ margin: 0 })}>
                 把本次任务成功生成的计算书导出到您指定的目录。只导出成功生成的计算书；失败或跳过的房间不会出现在结果清单里，已有同名文件不会被覆盖。
               </p>
@@ -808,7 +834,11 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
                     className="ntfhjs-btn ntfhjs-btn-primary"
                     disabled={exporting || !destinationValid}
                   >
-                    {exporting ? '正在导出…' : `导出 ${exportSucceededCount} 间成功计算书`}
+                    {exporting
+                      ? '正在导出…'
+                      : exportPendingReviewCount > 0
+                        ? `导出 ${exportSucceededCount} 间计算书（含 ${exportPendingReviewCount} 间待核对）`
+                        : `导出 ${exportSucceededCount} 间成功计算书`}
                   </button>
                 </div>
                 <p
@@ -837,47 +867,59 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
 
               {exportPhase.phase === 'done' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="export-result">
-                  <Notice tone={exportPhase.result.files.length > 0 ? 'success' : 'warning'}>
+                  <Notice tone={exportPhase.result.files.length > 0 && exportResultPendingCount === 0 ? 'success' : 'warning'}>
                     {exportPhase.result.files.length > 0
-                      ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。`
+                      ? exportResultPendingCount > 0
+                        ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件，其中 ${exportResultPendingCount} 个文件待核对（共 ${exportResultWarningCount} 项警告）。输入假设仍需设计人确认，确认前不要直接使用；导出不会清除这些警告。`
+                        : `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。`
                       : '导出请求已完成，但本次没有写出任何文件（文件清单为空）。'}
                     <br />
                     导出目录：{exportPhase.result.directory || '（后端未返回目录）'}
                   </Notice>
                   {exportPhase.result.files.length > 0 ? (
                     <div style={{ border: `1px solid ${tokens.softBorder}`, borderRadius: 8, overflow: 'hidden' }}>
-                      {exportPhase.result.files.map((file, index) => (
-                        <div
-                          key={`${file.filePath}-${index}`}
-                          data-testid="export-file"
-                          data-room-id={file.roomId}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'flex-start',
-                            gap: 10,
-                            padding: '7px 12px',
-                            borderTop: index === 0 ? 'none' : `1px solid ${tokens.softBorder}`,
-                            fontSize: 13,
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <span style={{ fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }}>
-                            {file.roomLabel || file.roomId}
-                          </span>
-                          <span style={{ flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere', color: tokens.labelSecondary, fontSize: 12 }}>
-                            {file.filePath}
-                          </span>
-                          <button
-                            type="button"
-                            className="ntfhjs-link"
-                            onClick={() => void handleOpenExported(file.filePath, file.roomLabel || file.roomId)}
-                            disabled={openingExportedPath !== null}
-                            aria-label={`打开导出的「${file.roomLabel || file.roomId}」计算书`}
+                      {exportPhase.result.files.map((file, index) => {
+                        const fileReview = sheetReviewOf(file)
+                        return (
+                          <div
+                            key={`${file.filePath}-${index}`}
+                            data-testid="export-file"
+                            data-room-id={file.roomId}
+                            data-needs-review={fileReview.needsReview ? 'true' : 'false'}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: 10,
+                              padding: '7px 12px',
+                              borderTop: index === 0 ? 'none' : `1px solid ${tokens.softBorder}`,
+                              fontSize: 13,
+                              flexWrap: 'wrap',
+                            }}
                           >
-                            {openingExportedPath === file.filePath ? '打开中…' : '打开'}
-                          </button>
-                        </div>
-                      ))}
+                            <span style={{ fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }}>
+                              {file.roomLabel || file.roomId}
+                            </span>
+                            <ToneBadge display={describeSheetReview(file)} />
+                            <span style={{ flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere', color: tokens.labelSecondary, fontSize: 12 }}>
+                              {file.filePath}
+                            </span>
+                            <button
+                              type="button"
+                              className="ntfhjs-link"
+                              onClick={() => void handleOpenExported(file.filePath, file.roomLabel || file.roomId)}
+                              disabled={openingExportedPath !== null}
+                              aria-label={`打开导出的「${file.roomLabel || file.roomId}」计算书`}
+                            >
+                              {openingExportedPath === file.filePath ? '打开中…' : '打开'}
+                            </button>
+                            {fileReview.needsReview ? (
+                              <div style={{ flex: '1 1 100%', minWidth: 0 }}>
+                                <SheetReviewNotice review={file} heading="本导出文件待核对" />
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      })}
                     </div>
                   ) : null}
                   {exportFeedback ? (

@@ -11,6 +11,7 @@ export { ResultsPanel, default } from './ResultsPanel.js'
 export type { ResultsPanelProps } from './ResultsPanel.js'
 export { RoomSheetsPanel } from './RoomSheetsPanel.js'
 export type { RoomSheetsPanelProps } from './RoomSheetsPanel.js'
+export { SheetReviewNotice } from './SheetReviewNotice.js'
 export { SummaryTable } from './SummaryTable.js'
 export type { SummarySelectionControl, SummaryTableProps } from './SummaryTable.js'
 export {
@@ -19,7 +20,9 @@ export {
   compareSummaryValues,
   describeJobItemStatus,
   describeJobStatus,
+  describeSheetReview,
   describeSheetState,
+  describeWarningSource,
   errorMessageOf,
   filterSummaryRows,
   formatSummaryCell,
@@ -27,9 +30,12 @@ export {
   isAbsoluteDirectoryPath,
   isNumericColumn,
   isTerminalJobStatus,
+  pendingReviewItemCount,
+  SHEET_REVIEW_CAUTION,
+  sheetReviewOf,
   sortSummaryRows,
 } from './format.js'
-export type { SortDirection, SummarySort } from './format.js'
+export type { SheetReviewSummary, SortDirection, SummarySort } from './format.js'
 export { resultsCss, tokens, toneColor, toneSurface } from './theme.js'
 export type {
   BadgeDisplay,

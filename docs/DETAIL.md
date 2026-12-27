@@ -559,7 +559,7 @@
 
 > 下一版计划：热负荷表底加「其中：新风热负荷（系统级）」与「房间+新风合计」两行，不并入房间合计。
 
-## v2.1.0：内嵌负荷计算工作台（真实后端集成）
+## v2.1.0：内嵌负荷计算工作台（真实后端集成，原候选已拒收，由 v2.1.1 替代）
 
 - 左侧栏「负荷计算工作台」由底座占位页升级为真实项目库、八阶段进度/提示词、人工确认、简略表及按房间计算书结果页；DSH 原生入口与主插槽仍由客户端 bundle 提供，不另起服务器。
 - 浏览器经同源 Host RPC 连 02 项目库、03 流程、04 简略表、05 房间计算书真实服务。根入口只在宿主有 `webServer` 时挂载路由；Cordis `ctx.inject` 依赖原样保留；真实 backend 不回退 mock。Agent 入口 `ntfhjs_workbench_report_stage` 与浏览器共用同一业务层，`source` 与产物 `verified` 按宿主规则强制，真实文件再核验。
@@ -568,3 +568,14 @@
 - 验收：自动回归 **181/181** 通过；隔离 DSH_HOME/真实页面完成新建三项目与持久化、复制提示词、人工确认推进、读取真实 27 间汇总表、真实生成两间房间明细并导出（同名再导出拒绝）。离线 tgz 还实际装进隔离 profile 并重启 DSH，读到原三项目与进度。完整矩阵、证据、未验证项及安装/回滚边界见 `docs/workbench/ACCEPTANCE-09.md`。
 - 已知兼容注意：Edge 对 DSH Web 开启自动翻译会改写 React DOM，动态更新可能报 `insertBefore`；请对站点关闭自动翻译并刷新。项目库卡片使用阶段简称、详情页用阶段全称，属非阻断文案差异。
 - 本版为本地发布候选，`pnpm pack` 供离线安装验证，未自动发布 npm；依赖包/原技能计算口径未变，不新增运行时依赖。
+
+> 2026-12-27 复核（v2.1.0 拒收）：上述 181/181、真实生成两间明细与导出是历史功能记录，但 v2.1.0 的验收结论因两项阻断更正为拒收——① 05 记录实际为 `needsReview:true`、`warnings:8`，09 却未把字段接入公共契约/界面/导出，页面错误显示绿色「已有计算书，可复用」「全部成功」；② 05 对 current 结果总走复用捷径，09 也没有 `regenerate` 输入或界面入口。原 `v2.1.0` 标签、`release\09-ntfhjs-2.1.0\` 旧包与旧截图原样保留，不再作为修复后的候选。
+
+## v2.1.1：口径警告贯通与重新生成并复核
+
+- 公共契约新增并导出 `RoomSheetWarning`（`code`/`source: input|generator|record`/`message`/可选 `evidence`）与可选口径字段 `warnings`/`needsReview`，由 `RoomSheetState`、`SheetJobItem`、`ExportedSheetFile` 共用；05 的 `core/sheets/types.ts` 改为复用契约类型，不再复制版本。host/RPC/client 透传，mock 与最终 `dist/workbench/client.js` 同步重建。
+- 界面新增 `SheetReviewNotice`：房间 current 有警告时显示黄色「已生成，待核对（N 项）」并逐条列 message、来源与 `<details>` 技术 code/evidence；succeeded 生成任务的待核对项显示「待核对（N 项）」；completed 任务含待核对项时汇总为「生成完成，N 间待核对」，不再显示纯绿「全部成功」；导出结果逐个文件显示 warnings/needsReview。`current` 无警告时保持绿色「已有计算书，可复用」。没有忽略全部警告或新增审批状态的入口。
+- `StartRoomSheetsInput.regenerate?: boolean` 默认 `false`，非布尔值 `INVALID_INPUT`。仅 `regenerate:true` 跳过 `current && 文件存在` 复用捷径，仍走原有 fill/verify 工具链、串行队列、进度轮询、staging、文件登记与 verify 后原子替换记录；fill/verify 失败如实失败并保留旧记录。新结果仍有警告则继续待核对，只有 `warnings:[]` 且 `needsReview:false` 才转绿。房间旁提供单间「重新生成并复核」，已选待核对房间可批量发起，两者都传 `regenerate:true`。
+- 自动回归 **190/190** 通过（既有 181 项全部保留 + 新增 9 项：服务层 4、UI/格式化 3、宿主 RPC 1、mock 1）；`tsc -p tsconfig.workbench.json --noEmit` 通过；`dist/workbench` 重建为 ESM 128 文件、client.js 276.3 KiB。
+- 隔离真机复验（DSH_HOME `_e2e09\dsh-home`，profile wb09 安装 `release\09-ntfhjs-2.1.1\dsh-ntfhjs-2.1.1.tgz`）：1F-01 与 2F-05 均黄色「已生成，待核对（8 项）」并逐条显示 8 条消息；批量真实重新生成任务 `40017b5d-5bb5-41cc-b37c-2b15b398f5b4`（23:29:27–23:29:30）完成态为黄色「生成完成，2 间待核对」，两项均「待核对（8 项）」；两记录 `createdAt` 与 artifact 目录/哈希更新，verify `passed:true`、43 检查、0 失败，新记录仍 `warnings:8`、`needsReview:true`。导出 2 文件汇总「其中 2 个文件待核对（共 16 项警告）」，每个导出文件仍逐条告警且 SHA-256 与新 artifacts 一致。真实输入未改，真机未观察到无警告转绿，该状态转换由服务/格式/UI/mock 测试覆盖。
+- 本地发布候选改为 `release\09-ntfhjs-2.1.1\`（`dsh-ntfhjs-2.1.1.tgz` + 重算 `SHA256SUMS.txt` + 交接说明），tag `v2.1.1` 指向修复 commit；未移动 v2.1.0 tag、未覆盖旧包、未发布 npm/远端、未改用户真实 `.dsh`。未验证项仍包括真实 Windows 原生打开、真实模型会话触发 `ntfhjs_workbench_report_stage`、另一台干净机器安装。完整证据与更正见 `docs/workbench/ACCEPTANCE-09.md`。

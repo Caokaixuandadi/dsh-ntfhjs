@@ -1,6 +1,6 @@
 import { WorkbenchError } from '../contracts/errors.js';
 import { WORKBENCH_STAGE_IDS, WORKBENCH_STAGE_STATUSES } from '../contracts/types.js';
-import { MOCK_API_NOTICE, MOCK_JOB_IDS, MOCK_ROOT, mockFixtures, mockPrompt, } from './fixtures.js';
+import { MOCK_API_NOTICE, MOCK_JOB_IDS, MOCK_ROOT, MOCK_ROOM_IDS, MOCK_SHEET_REVIEW_WARNINGS, mockFixtures, mockPrompt, } from './fixtures.js';
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
@@ -63,16 +63,35 @@ function blankStages() {
 export function createMockWorkbenchApi(options = {}) {
     const scenario = options.scenario ?? 'populated';
     const jobOutcome = options.jobOutcome ?? 'all_success';
+    const sheetReview = options.sheetReview ?? 'clean';
     if (scenario !== 'populated' && scenario !== 'empty')
         invalid('未知的模拟场景。');
     if (!['all_success', 'partial_failure', 'failed', 'running'].includes(jobOutcome))
         invalid('未知的模拟任务结局。');
+    if (!['clean', 'warn_persists', 'warn_then_clean'].includes(sheetReview))
+        invalid('未知的模拟口径评估场景。');
     const projects = scenario === 'empty' ? [] : clone(mockFixtures.projects);
     const progress = new Map(scenario === 'empty' ? [] : Object.entries(mockFixtures.progress).map(([id, view]) => [id, clone(view)]));
     const extraSummaries = new Map();
     const jobs = new Map(scenario === 'empty' ? [] : Object.entries(mockFixtures.sheetJobs).map(([id, job]) => [id, clone(job)]));
     let createdProjectCount = 0;
     let createdJobCount = 0;
+    /** warn_then_clean 场景下，大厅在一次成功的强制重生成后口径警告清零。 */
+    let lobbyReviewCleared = false;
+    /**
+     * 返回某房间当前的口径评估字段。
+     *  - clean 场景返回 undefined：夹具保持旧形状（无 warnings/needsReview 字段）；
+     *  - warn_* 场景：大厅的 current 记录带 8 条警告；
+     *  - warn_then_clean 场景下成功重生成后：明确返回 warnings:[] 与 needsReview:false。
+     */
+    const reviewFor = (roomId) => {
+        if (roomId !== MOCK_ROOM_IDS.lobby || sheetReview === 'clean')
+            return undefined;
+        if (sheetReview === 'warn_persists' || !lobbyReviewCleared) {
+            return { warnings: clone(MOCK_SHEET_REVIEW_WARNINGS), needsReview: true };
+        }
+        return { warnings: [], needsReview: false };
+    };
     const summaryOf = (projectId) => {
         const extra = extraSummaries.get(projectId);
         if (extra)
@@ -205,13 +224,34 @@ export function createMockWorkbenchApi(options = {}) {
         const labels = roomLabelMap(summary);
         validateRooms(ids, labels);
         const states = mockFixtures.roomSheetStates;
-        return ids.map((roomId) => clone(states[roomId] ?? { roomId, state: 'needs_generation' }));
+        return ids.map((roomId) => {
+            const state = clone(states[roomId] ?? { roomId, state: 'needs_generation' });
+            if (state.state !== 'current')
+                return state;
+            const review = reviewFor(roomId);
+            return review ? { ...state, ...review } : state;
+        });
     };
-    const createJob = (found, roomIds, summary) => {
+    const createJob = (found, roomIds, summary, regenerate) => {
         const labels = roomLabelMap(summary);
         const at = now();
         const jobId = `mock-created-job-${++createdJobCount}`;
         const fileOf = (roomId) => joinPath(found.directory, `交回\\${roomId}-计算书（模拟）.xlsx`);
+        const failAt = roomIds.length > 1 ? 1 : 0;
+        // 只有真实成功产出新结果的模拟任务才能清掉大厅的警告；失败/运行中/持久警告场景都不行。
+        const lobbyIndex = roomIds.indexOf(MOCK_ROOM_IDS.lobby);
+        const lobbyRegenerated = sheetReview === 'warn_then_clean' &&
+            regenerate &&
+            lobbyIndex >= 0 &&
+            (jobOutcome === 'all_success' || (jobOutcome === 'partial_failure' && lobbyIndex !== failAt));
+        if (lobbyRegenerated)
+            lobbyReviewCleared = true;
+        const withReview = (item) => {
+            if (item.status !== 'succeeded')
+                return item;
+            const review = reviewFor(item.roomId);
+            return review ? { ...item, ...review } : item;
+        };
         let status;
         let items;
         let finishedAt;
@@ -236,7 +276,6 @@ export function createMockWorkbenchApi(options = {}) {
         else if (jobOutcome === 'partial_failure') {
             status = 'completed_with_errors';
             finishedAt = at;
-            const failAt = roomIds.length > 1 ? 1 : 0;
             items = roomIds.map((roomId, index) => index === failAt
                 ? {
                     roomId,
@@ -261,6 +300,7 @@ export function createMockWorkbenchApi(options = {}) {
                 filePath: fileOf(roomId),
             }));
         }
+        items = items.map(withReview);
         return {
             jobId,
             projectId: found.id,
@@ -274,13 +314,16 @@ export function createMockWorkbenchApi(options = {}) {
     const startRoomSheets = async (input) => {
         if (!isRecord(input))
             invalid('房间计算书参数格式无效。');
+        if (input.regenerate !== undefined && typeof input.regenerate !== 'boolean')
+            invalid('regenerate 必须是布尔值。');
+        const regenerate = input.regenerate === true;
         const found = project(input.projectId);
         const ids = dedupeIds(input.roomIds, '房间标识列表');
         if (ids.length === 0)
             invalid('至少选择一个房间才能生成计算书。');
         const summary = readySummary(found.id, input.summaryFingerprint);
         validateRooms(ids, roomLabelMap(summary));
-        const job = createJob(found, ids, summary);
+        const job = createJob(found, ids, summary, regenerate);
         jobs.set(job.jobId, job);
         return { jobId: job.jobId };
     };
@@ -321,6 +364,9 @@ export function createMockWorkbenchApi(options = {}) {
             roomId: item.roomId,
             roomLabel: item.roomLabel,
             filePath: joinPath(destination, `${item.roomId}-计算书（模拟）.xlsx`),
+            ...(item.warnings !== undefined
+                ? { warnings: clone(item.warnings), needsReview: item.needsReview === true }
+                : {}),
         }));
         // 模拟适配器只返回“假如导出成功”的文件列表，绝不 touch 文件系统。
         return { jobId: job.jobId, directory: trimDirectory(destination), files };
@@ -333,6 +379,7 @@ export function createMockWorkbenchApi(options = {}) {
         notice: MOCK_API_NOTICE,
         scenario,
         jobOutcome,
+        sheetReview,
         fixtureJobIds: MOCK_JOB_IDS,
         listProjects,
         createProject,

@@ -6,6 +6,7 @@ import {
   MOCK_JOB_IDS,
   MOCK_PROJECT_IDS,
   MOCK_ROOM_IDS,
+  MOCK_SHEET_REVIEW_WARNINGS,
   MOCK_SUMMARY_FINGERPRINT,
 } from '../../dist/workbench/esm/mock/index.js'
 import { WORKBENCH_API_METHODS } from '../../dist/workbench/esm/contracts/index.js'
@@ -169,4 +170,83 @@ test('阶段进展只能以 user 来源手工确认，来源为 agent 时被拒�
   await assert.rejects(api.reportStage({ projectId: MOCK_PROJECT_IDS.missing, stageId: 'bad', status: 'completed', source: 'user' }), isWorkbenchError('INVALID_INPUT'))
   await assert.rejects(api.reportStage({ projectId: MOCK_PROJECT_IDS.missing, stageId: 'internal_gains', status: 'weird', source: 'user' }), isWorkbenchError('INVALID_INPUT'))
   await assert.rejects(api.openFile({ projectId: MOCK_PROJECT_IDS.ready, path: 'C:\\any.xlsx' }), isWorkbenchError('FILE_OPEN_UNAVAILABLE'))
+})
+
+test('模拟口径夹具：已有带警告记录、强制重生成仍警告、修复后无警告三种情况', async () => {
+  const base = {
+    projectId: MOCK_PROJECT_IDS.ready,
+    roomIds: [MOCK_ROOM_IDS.lobby],
+    summaryFingerprint: MOCK_SUMMARY_FINGERPRINT,
+  }
+  assert.equal(MOCK_SHEET_REVIEW_WARNINGS.length, 8)
+  assert.equal(new Set(MOCK_SHEET_REVIEW_WARNINGS.map((warning) => warning.code)).size, 8)
+  assert.equal(MOCK_SHEET_REVIEW_WARNINGS.every((warning) => warning.message && warning.code && warning.source), true)
+  assert.ok(MOCK_SHEET_REVIEW_WARNINGS.some((warning) => warning.source === 'record'))
+
+  // 默认 clean 场景保持旧夹具形状：current 没有 warnings/needsReview。
+  const cleanApi = createMockWorkbenchApi()
+  const [cleanState] = await cleanApi.getRoomSheetStates(base.projectId, [MOCK_ROOM_IDS.lobby], base.summaryFingerprint)
+  assert.equal(cleanState.state, 'current')
+  assert.equal('warnings' in cleanState, false)
+  assert.equal('needsReview' in cleanState, false)
+
+  // 情况 1+2：已有带 8 条警告的记录；强制重生成仍输出警告，状态/任务/导出都保持待核对。
+  const persistent = createMockWorkbenchApi({ sheetReview: 'warn_persists', jobOutcome: 'all_success' })
+  assert.equal(persistent.sheetReview, 'warn_persists')
+  const [warnedState] = await persistent.getRoomSheetStates(base.projectId, [MOCK_ROOM_IDS.lobby], base.summaryFingerprint)
+  assert.equal(warnedState.state, 'current')
+  assert.equal(warnedState.needsReview, true)
+  assert.deepEqual(warnedState.warnings, MOCK_SHEET_REVIEW_WARNINGS)
+  // 不传 regenerate：仍待核对（旧记录没有变干净）。
+  const plainRef = await persistent.startRoomSheets(base)
+  const plainJob = await persistent.getRoomSheetJob(plainRef.jobId)
+  assert.equal(plainJob.status, 'completed')
+  assert.equal(plainJob.items[0].status, 'succeeded')
+  assert.equal(plainJob.items[0].needsReview, true)
+  assert.deepEqual(plainJob.items[0].warnings, MOCK_SHEET_REVIEW_WARNINGS)
+  // regenerate=true：仍警告。
+  const forcedRef = await persistent.startRoomSheets({ ...base, regenerate: true })
+  const forcedJob = await persistent.getRoomSheetJob(forcedRef.jobId)
+  assert.equal(forcedJob.status, 'completed')
+  assert.equal(forcedJob.items[0].status, 'succeeded')
+  assert.equal(forcedJob.items[0].needsReview, true)
+  assert.equal(forcedJob.items[0].warnings.length, 8)
+  assert.equal((await persistent.getRoomSheetStates(base.projectId, [MOCK_ROOM_IDS.lobby], base.summaryFingerprint))[0].needsReview, true)
+  const persistentExport = await persistent.exportRoomSheets({ jobId: forcedRef.jobId, destinationDirectory: 'C:\\mock-export\\persist' })
+  assert.equal(persistentExport.files[0].needsReview, true)
+  assert.equal(persistentExport.files[0].warnings.length, 8)
+  await assert.rejects(
+    persistent.startRoomSheets({ ...base, regenerate: 'yes' }),
+    isWorkbenchError('INVALID_INPUT'),
+  )
+
+  // 情况 3：修复后无警告——只有 regenerate=true 且成功产出新结果才清除警告。
+  const fixable = createMockWorkbenchApi({ sheetReview: 'warn_then_clean', jobOutcome: 'all_success' })
+  const [beforeFix] = await fixable.getRoomSheetStates(base.projectId, [MOCK_ROOM_IDS.lobby], base.summaryFingerprint)
+  assert.equal(beforeFix.needsReview, true)
+  assert.equal(beforeFix.warnings.length, 8)
+  const reusedRef = await fixable.startRoomSheets(base)
+  const reusedJob = await fixable.getRoomSheetJob(reusedRef.jobId)
+  assert.equal(reusedJob.items[0].needsReview, true, '不强制重生成不能靠复用旧记录清除警告')
+  assert.equal(reusedJob.items[0].warnings.length, 8)
+  assert.equal((await fixable.getRoomSheetStates(base.projectId, [MOCK_ROOM_IDS.lobby], base.summaryFingerprint))[0].needsReview, true)
+
+  const fixedRef = await fixable.startRoomSheets({ ...base, regenerate: true })
+  const fixedJob = await fixable.getRoomSheetJob(fixedRef.jobId)
+  assert.equal(fixedJob.status, 'completed')
+  assert.equal(fixedJob.items[0].status, 'succeeded')
+  assert.equal(fixedJob.items[0].needsReview, false)
+  assert.deepEqual(fixedJob.items[0].warnings, [])
+  const [afterFix] = await fixable.getRoomSheetStates(base.projectId, [MOCK_ROOM_IDS.lobby], base.summaryFingerprint)
+  assert.equal(afterFix.state, 'current')
+  assert.equal(afterFix.needsReview, false)
+  assert.deepEqual(afterFix.warnings, [])
+  const fixedExport = await fixable.exportRoomSheets({ jobId: fixedRef.jobId, destinationDirectory: 'C:\\mock-export\\fixed' })
+  assert.equal(fixedExport.files[0].needsReview, false)
+  assert.deepEqual(fixedExport.files[0].warnings, [])
+  // 修复后的普通任务保持干净；再次强制重生成也不会重新制造警告。
+  const afterRef = await fixable.startRoomSheets(base)
+  assert.equal((await fixable.getRoomSheetJob(afterRef.jobId)).items[0].needsReview, false)
+  const againRef = await fixable.startRoomSheets({ ...base, regenerate: true })
+  assert.equal((await fixable.getRoomSheetJob(againRef.jobId)).items[0].needsReview, false)
 })

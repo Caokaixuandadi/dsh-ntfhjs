@@ -7,6 +7,7 @@ export function ToneBadge({ display, title }: { display: BadgeDisplay; title?: s
   return (
     <span
       title={title ?? display.detail}
+      data-tone={display.tone}
       style={{
         display: 'inline-block',
         padding: '1px 9px',

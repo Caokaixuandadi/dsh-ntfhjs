@@ -3,6 +3,7 @@ import type {
   ProjectRecord,
   PromptView,
   RoomSheetState,
+  RoomSheetWarning,
   SheetJob,
   StageId,
   StageProgress,
@@ -50,6 +51,62 @@ export const MOCK_PROJECT_DIRECTORIES = {
 } as const
 
 export const MOCK_SUMMARY_FINGERPRINT = 'mock-fp-ready-v1'
+
+/**
+ * 带口径警告的既有记录夹具（8 条，含输入口径、生成器、旧记录未评估三种来源）。
+ * 只在 `createMockWorkbenchApi({ sheetReview: ... })` 开启口径评估场景时使用；
+ * 默认的 `clean` 场景保持旧夹具形状不变。
+ */
+export const MOCK_SHEET_REVIEW_WARNINGS: RoomSheetWarning[] = [
+  {
+    code: 'input.use_hours.missing',
+    source: 'input',
+    message: '大厅未提供全年使用时段，按默认工作时段 8:00–18:00 估算；请设计人确认实际使用时间。',
+    evidence: 'rooms[0].useHours 缺省',
+  },
+  {
+    code: 'input.cooling_setpoint.assumed',
+    source: 'input',
+    message: '夏季室内设计温度未单独给出，按 26 ℃ 取值；请确认是否与设计说明一致。',
+    evidence: 'rooms[0].indoor.coolingSetpoint 缺省',
+  },
+  {
+    code: 'input.fresh_air.assumed',
+    source: 'generator',
+    message: '新风量按人数 × 30 m³/(h·人) 估算，尚未按设备样本逐间核对。',
+    evidence: 'fill_room_detail.py: ! 新风量按人数估算',
+  },
+  {
+    code: 'input.light_power.assumed',
+    source: 'generator',
+    message: '照明功率密度按 9 W/m² 估算，未读取照明平面图核对。',
+    evidence: 'fill_room_detail.py: ! 照明功率密度取默认值',
+  },
+  {
+    code: 'input.equipment_power.assumed',
+    source: 'input',
+    message: '设备散热量缺少设备清单，按 15 W/m² 估算；请确认设备实际功率。',
+    evidence: 'rooms[0].equipment 缺省',
+  },
+  {
+    code: 'input.infiltration.assumed',
+    source: 'generator',
+    message: '外窗渗风按 0.5 次/h 估算，需结合气密性等级确认。',
+    evidence: 'fill_room_detail.py: ! 渗透风按默认值',
+  },
+  {
+    code: 'record.legacy_review',
+    source: 'record',
+    message: '旧记录缺少完整的历史口径评估，已保留“未评估”提示；请重新生成并复核。',
+    evidence: 'record.warnings 缺省',
+  },
+  {
+    code: 'input.total_people.assumed',
+    source: 'input',
+    message: '大厅总人数按面积指标 0.5 人/m² 估算，需设计人确认实际使用人数。',
+    evidence: 'rooms[0].people 缺省',
+  },
+]
 
 const projects: ProjectRecord[] = [
   {

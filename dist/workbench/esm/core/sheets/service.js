@@ -88,6 +88,10 @@ class RoomSheetsServiceImpl {
     async startRoomSheets(input) {
         if (!isRecord(input))
             invalid('房间计算书参数格式无效。');
+        if (input.regenerate !== undefined && typeof input.regenerate !== 'boolean') {
+            invalid('regenerate 必须是布尔值。');
+        }
+        const regenerate = input.regenerate === true;
         const project = await this.deps.getProject(input.projectId);
         const ids = dedupeIds(input.roomIds, '房间标识列表');
         if (ids.length === 0)
@@ -109,7 +113,7 @@ class RoomSheetsServiceImpl {
             })),
             startedAt: this.nowIso(),
         };
-        const job = { dto, codes: new Map() };
+        const job = { dto, codes: new Map(), regenerate };
         this.jobs.set(dto.jobId, job);
         // 串行队列：前一个任务（无论成败）落定后才开始下一个，避免并发写入同房间来源记录。
         this.queue = this.queue
@@ -120,6 +124,8 @@ class RoomSheetsServiceImpl {
                 if (item.status === 'queued' || item.status === 'running') {
                     item.status = 'failed';
                     item.message = '生成任务异常中止。';
+                    delete item.warnings;
+                    delete item.needsReview;
                 }
             }
             this.finishJob(job);
@@ -549,6 +555,9 @@ class RoomSheetsServiceImpl {
                 catch (error) {
                     item.status = 'failed';
                     delete item.filePath;
+                    // 失败项不能继承上一次成功/旧记录的评估信息；原记录本身保持不变。
+                    delete item.warnings;
+                    delete item.needsReview;
                     item.message = error instanceof WorkbenchError ? error.message : errorMessage(error) || '计算书生成失败。';
                     safeLogger(this.deps.logger, '房间计算书生成失败', {
                         jobId: job.dto.jobId,
@@ -574,7 +583,7 @@ class RoomSheetsServiceImpl {
         }
         const ctx = this.createContext(project, summary.table.fingerprint, labels);
         const evaluation = await this.evaluateRoom(ctx, item.roomId, label);
-        if (evaluation.kind === 'current') {
+        if (evaluation.kind === 'current' && !job.regenerate) {
             job.codes.set(item.roomId, evaluation.code);
             this.registerFileSafe({ projectId: project.id, path: evaluation.state.filePath, label: `${label} 计算书` });
             return {

@@ -146,6 +146,10 @@ function createFakeRunner(world) {
       )
       if (behavior === 'extra-output') await writeFile(path.join(outDir, '额外的计算书.xlsx'), 'x')
       if (behavior === 'no-sidecar') await rm(path.join(outDir, `房间负荷计算明细_${code}.verify.json`), { force: true })
+      if (behavior === 'warn-stdout') {
+        // 模拟生成器在成功退出时仍打印了需要设计人确认的口径告警；产物本身有效。
+        return { ...ok(), stdout: '! h_w 用 JSON 给的 89.0 重算为 90.0\n' }
+      }
       return ok()
     }
     // 复核阶段：以 --dir 里的 xlsx 文件名推断编号并生成 --json 报告。
@@ -253,10 +257,10 @@ async function makeWorld(t, options = {}) {
     return world.service
   }
   world.states = (roomIds, fp = world.fingerprint) => world.service.getRoomSheetStates(project.id, roomIds, fp)
-  world.start = (roomIds) =>
-    world.service.startRoomSheets({ projectId: project.id, roomIds, summaryFingerprint: world.fingerprint })
-  world.runJob = async (roomIds) => {
-    const { jobId } = await world.start(roomIds)
+  world.start = (roomIds, extra = {}) =>
+    world.service.startRoomSheets({ projectId: project.id, roomIds, summaryFingerprint: world.fingerprint, ...extra })
+  world.runJob = async (roomIds, extra = {}) => {
+    const { jobId } = await world.start(roomIds, extra)
     await world.service.waitForIdle()
     return world.service.getRoomSheetJob(jobId)
   }
@@ -1572,4 +1576,233 @@ test('无口径风险的正常房间不退化：warnings=[]、needsReview=false�
   })
   assert.equal(exported.files[0].needsReview, false)
   assert.deepEqual(exported.files[0].warnings, [])
+})
+
+test('重新生成参数校验与向后兼容：regenerate 缺省/false 时 current 仍复用，非布尔值返回 INVALID_INPUT', async (t) => {
+  const clean = makeCleanRoom(LOBBY)
+  const world = await makeWorld(t, { rooms: [clean] })
+  const first = await world.runJob([clean.code])
+  assert.equal(first.status, 'completed')
+  assert.equal(first.items[0].status, 'succeeded')
+  assert.equal(first.items[0].needsReview, false)
+  assert.equal(world.calls.length, 2)
+  assert.deepEqual(world.calls.map((call) => call.kind), ['fill', 'verify'])
+
+  const reused = await world.runJob([clean.code])
+  assert.equal(world.calls.length, 2, '缺省 regenerate 不得调用生成器或复核器')
+  assert.equal(reused.status, 'completed')
+  assert.equal(reused.items[0].filePath, first.items[0].filePath)
+  assert.equal(reused.items[0].needsReview, false)
+  assert.deepEqual(reused.items[0].warnings, [])
+  const reusedExplicitFalse = await world.runJob([clean.code], { regenerate: false })
+  assert.equal(world.calls.length, 2, 'regenerate=false 与缺省一致，复用 current')
+  assert.equal(reusedExplicitFalse.items[0].filePath, first.items[0].filePath)
+
+  for (const bad of ['true', 'false', 1, 0, null, {}, []]) {
+    await rejectsWith(world.start([clean.code], { regenerate: bad }), 'INVALID_INPUT', /regenerate/)
+  }
+  await world.service.waitForIdle()
+  assert.equal(world.calls.length, 2, '非法 regenerate 必须在调度生成前被拒绝')
+  const states = await world.states([clean.code])
+  assert.equal(states[0].state, 'current')
+  assert.equal(states[0].needsReview, false)
+  assert.deepEqual(states[0].warnings, [])
+})
+
+test('强制重新生成会绕过 current 复用：实际调用 fill/verify、写入新记录并重新得出告警', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY] })
+  const first = await world.runJob([LOBBY.code])
+  assert.equal(first.status, 'completed')
+  assert.equal(first.items[0].status, 'succeeded')
+  assert.equal(first.items[0].needsReview, true)
+  const oldCodes = first.items[0].warnings.map((warning) => warning.code)
+  assert.ok(oldCodes.length >= 5)
+  const oldRecord = JSON.parse(await readFile(recordFile(world.projectDir, LOBBY.code), 'utf8'))
+  assert.equal(oldRecord.needsReview, true)
+  assert.deepEqual(oldRecord.warnings, first.items[0].warnings)
+  const callsAfterFirst = world.calls.length
+
+  // 不带 regenerate：仍是 current 复用，不调用生成器/复核器。
+  const reused = await world.runJob([LOBBY.code])
+  assert.equal(world.calls.length, callsAfterFirst)
+  assert.equal(reused.items[0].filePath, first.items[0].filePath)
+  assert.equal(reused.items[0].needsReview, true)
+  assert.deepEqual(reused.items[0].warnings, first.items[0].warnings)
+
+  // regenerate=true：即使评估为 current 且文件存在，也必须真正重跑 fill + verify。
+  const forced = await world.runJob([LOBBY.code], { regenerate: true })
+  assert.equal(forced.status, 'completed')
+  assert.equal(forced.items[0].status, 'succeeded')
+  assert.equal(forced.items[0].needsReview, true, '新输出仍有警告时必须继续待核对')
+  assert.ok(forced.items[0].warnings.length >= 5)
+  assert.deepEqual(forced.items[0].warnings.map((warning) => warning.code), oldCodes)
+  assert.equal(
+    forced.items[0].warnings.every((warning) => warning.source === 'input' && warning.code && warning.message),
+    true,
+  )
+  assert.notEqual(forced.items[0].filePath, first.items[0].filePath, '应为新构建的计算书，不是原样返回旧文件')
+  const newCalls = world.calls.slice(callsAfterFirst)
+  assert.deepEqual(newCalls.map((call) => call.kind), ['fill', 'verify'], '必须有新的生成与复核调用')
+  assert.equal(newCalls.every((call) => call.code === LOBBY.code), true)
+  assert.equal(world.fillInputs.length, 2, 'fill 实际收到了第二次房间输入')
+
+  const newRecord = JSON.parse(await readFile(recordFile(world.projectDir, LOBBY.code), 'utf8'))
+  assert.notEqual(newRecord.artifactRelPath, oldRecord.artifactRelPath, '必须写出新的构建目录')
+  assert.equal(newRecord.verification.passed, true)
+  assert.equal(newRecord.verification.totalFails, 0)
+  assert.equal(newRecord.verification.checks, 43)
+  assert.equal(newRecord.needsReview, true)
+  assert.deepEqual(newRecord.warnings, forced.items[0].warnings)
+  assert.equal(existsSync(forced.items[0].filePath), true)
+
+  const states = await world.states([LOBBY.code])
+  assert.equal(states[0].state, 'current')
+  assert.equal(states[0].needsReview, true)
+  assert.deepEqual(states[0].warnings, forced.items[0].warnings)
+  const exported = await world.service.exportRoomSheets({
+    jobId: forced.jobId,
+    destinationDirectory: path.join(world.root, '强制重生成导出'),
+  })
+  assert.equal(exported.files[0].needsReview, true)
+  assert.deepEqual(exported.files[0].warnings, forced.items[0].warnings)
+})
+
+test('重新生成仍警告则保持待核对，只有新结果无警告时才转绿（状态/任务/导出一致）', async (t) => {
+  const clean = makeCleanRoom(LOBBY)
+  const world = await makeWorld(t, { rooms: [clean] })
+  world.behavior.set(clean.code, { fill: 'warn-stdout' })
+  const warned = await world.runJob([clean.code])
+  assert.equal(warned.status, 'completed')
+  assert.equal(warned.items[0].status, 'succeeded')
+  assert.equal(warned.items[0].needsReview, true)
+  assert.equal(warned.items[0].warnings.length, 1)
+  assert.equal(warned.items[0].warnings[0].code, ROOM_SHEET_WARNING_CODES.freshEnthalpyRecomputed)
+  assert.equal(warned.items[0].warnings[0].source, 'generator')
+  assert.match(warned.items[0].warnings[0].message, /生成器/)
+  let state = (await world.states([clean.code]))[0]
+  assert.equal(state.state, 'current')
+  assert.equal(state.needsReview, true)
+  assert.deepEqual(state.warnings, warned.items[0].warnings)
+  const exportedWarned = await world.service.exportRoomSheets({
+    jobId: warned.jobId,
+    destinationDirectory: path.join(world.root, '警告导出'),
+  })
+  assert.equal(exportedWarned.files[0].needsReview, true)
+  assert.equal(exportedWarned.files[0].warnings.length, 1)
+  const recordWarned = JSON.parse(await readFile(recordFile(world.projectDir, clean.code), 'utf8'))
+  assert.equal(recordWarned.needsReview, true)
+  assert.equal(recordWarned.warnings.length, 1)
+
+  // 生成器仍打印同一告警：工具确实重跑，但“用户点了重新生成”不能清掉警告。
+  const callsBefore = world.calls.length
+  const stillWarned = await world.runJob([clean.code], { regenerate: true })
+  assert.equal(stillWarned.items[0].status, 'succeeded')
+  assert.equal(stillWarned.items[0].needsReview, true)
+  assert.equal(stillWarned.items[0].warnings.length, 1)
+  assert.equal(stillWarned.items[0].warnings[0].code, ROOM_SHEET_WARNING_CODES.freshEnthalpyRecomputed)
+  assert.deepEqual(world.calls.slice(callsBefore).map((call) => call.kind), ['fill', 'verify'])
+  state = (await world.states([clean.code]))[0]
+  assert.equal(state.needsReview, true)
+  assert.deepEqual(state.warnings, stillWarned.items[0].warnings)
+
+  // 生成器本轮输出不再含告警：只有这时才允许转绿。
+  world.behavior.delete(clean.code)
+  const fixed = await world.runJob([clean.code], { regenerate: true })
+  assert.equal(fixed.status, 'completed')
+  assert.equal(fixed.items[0].status, 'succeeded')
+  assert.equal(fixed.items[0].needsReview, false)
+  assert.deepEqual(fixed.items[0].warnings, [])
+  const recordFixed = JSON.parse(await readFile(recordFile(world.projectDir, clean.code), 'utf8'))
+  assert.equal(recordFixed.needsReview, false)
+  assert.deepEqual(recordFixed.warnings, [])
+  state = (await world.states([clean.code]))[0]
+  assert.equal(state.state, 'current')
+  assert.equal(state.needsReview, false)
+  assert.deepEqual(state.warnings, [])
+  const exportedFixed = await world.service.exportRoomSheets({
+    jobId: fixed.jobId,
+    destinationDirectory: path.join(world.root, '修复导出'),
+  })
+  assert.equal(exportedFixed.files[0].needsReview, false)
+  assert.deepEqual(exportedFixed.files[0].warnings, [])
+  // 之后的普通任务直接复用干净记录，保持无待核对。
+  const callsAfterFixed = world.calls.length
+  const reusedClean = await world.runJob([clean.code])
+  assert.equal(world.calls.length, callsAfterFixed)
+  assert.equal(reusedClean.items[0].needsReview, false)
+  assert.equal(reusedClean.items[0].filePath, fixed.items[0].filePath)
+})
+
+test('重新生成失败如实失败且不损坏原记录：fill/verify 失败保留旧记录与原文件', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY] })
+  const first = await world.runJob([LOBBY.code])
+  assert.equal(first.items[0].status, 'succeeded')
+  assert.equal(first.items[0].needsReview, true)
+  const recordPath = recordFile(world.projectDir, LOBBY.code)
+  const recordBeforeText = await readFile(recordPath, 'utf8')
+  const recordBefore = JSON.parse(recordBeforeText)
+  const artifactBefore = await readFile(first.items[0].filePath)
+  const registeredPathsAfterFirst = new Set(world.registered.map((entry) => entry.path))
+
+  // fill 失败：如实 failed，不写新记录，旧记录/旧文件原样可读。
+  world.behavior.set(LOBBY.code, { fill: 'fail' })
+  const fillFailed = await world.runJob([LOBBY.code], { regenerate: true })
+  assert.equal(fillFailed.status, 'failed')
+  assert.equal(fillFailed.items[0].status, 'failed')
+  assert.match(fillFailed.items[0].message, /模拟生成器错误/)
+  assert.equal(fillFailed.items[0].filePath, undefined)
+  assert.equal(fillFailed.items[0].warnings, undefined)
+  assert.equal(fillFailed.items[0].needsReview, undefined)
+  assert.equal(await readFile(recordPath, 'utf8'), recordBeforeText)
+  assert.deepEqual(await readFile(first.items[0].filePath), artifactBefore)
+  // 读取旧 current 记录时允许再次登记同一个旧文件；失败的生成绝不能登记任何新路径。
+  assert.ok(
+    world.registered.every((entry) => registeredPathsAfterFirst.has(entry.path)),
+    '失败的生成不应登记新文件',
+  )
+  const afterFillFailure = (await world.states([LOBBY.code]))[0]
+  assert.equal(afterFillFailure.state, 'current')
+  assert.equal(afterFillFailure.filePath, first.items[0].filePath)
+  assert.equal(afterFillFailure.needsReview, true)
+  assert.deepEqual(afterFillFailure.warnings, first.items[0].warnings)
+
+  // verify 失败：fill 已产出暂存文件，但校验未通过 → 仍不得替换记录或旧产物。
+  world.behavior.set(LOBBY.code, { verify: 'fail-exit' })
+  const verifyFailed = await world.runJob([LOBBY.code], { regenerate: true })
+  assert.equal(verifyFailed.status, 'failed')
+  assert.equal(verifyFailed.items[0].status, 'failed')
+  assert.match(verifyFailed.items[0].message, /复核|不合格|失败/)
+  assert.equal(verifyFailed.items[0].filePath, undefined)
+  assert.equal(verifyFailed.items[0].warnings, undefined)
+  assert.equal(verifyFailed.items[0].needsReview, undefined)
+  assert.equal(await readFile(recordPath, 'utf8'), recordBeforeText)
+  assert.deepEqual(await readFile(first.items[0].filePath), artifactBefore)
+  const afterVerifyFailure = (await world.states([LOBBY.code]))[0]
+  assert.equal(afterVerifyFailure.state, 'current')
+  assert.equal(afterVerifyFailure.needsReview, true)
+  assert.equal(afterVerifyFailure.filePath, first.items[0].filePath)
+  assert.deepEqual(afterVerifyFailure.warnings, first.items[0].warnings)
+  assert.ok(
+    world.registered.every((entry) => registeredPathsAfterFirst.has(entry.path)),
+    '失败的重生成不应登记新文件',
+  )
+
+  // 失败后普通任务仍能读取并复用旧记录（一次失败不能丢记录）。
+  world.behavior.delete(LOBBY.code)
+  const reused = await world.runJob([LOBBY.code])
+  assert.equal(reused.status, 'completed')
+  assert.equal(reused.items[0].status, 'succeeded')
+  assert.equal(reused.items[0].filePath, first.items[0].filePath)
+  assert.equal(reused.items[0].needsReview, true)
+  assert.deepEqual(reused.items[0].warnings, first.items[0].warnings)
+
+  // 再次强制重生成成功：新记录校验通过后才替换旧记录。
+  const forced = await world.runJob([LOBBY.code], { regenerate: true })
+  assert.equal(forced.status, 'completed')
+  assert.equal(forced.items[0].status, 'succeeded')
+  assert.notEqual(forced.items[0].filePath, first.items[0].filePath)
+  const recordAfter = JSON.parse(await readFile(recordPath, 'utf8'))
+  assert.notEqual(recordAfter.artifactRelPath, recordBefore.artifactRelPath)
+  assert.equal(recordAfter.verification.passed, true)
+  assert.equal(recordAfter.needsReview, true)
 })

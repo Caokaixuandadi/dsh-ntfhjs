@@ -11,7 +11,7 @@ import {
 } from '../../dist/workbench/esm/host/index.js'
 import { WorkbenchFileRegistry } from '../../dist/workbench/esm/host/index.js'
 import { createMockWorkbenchApi } from '../../dist/workbench/esm/mock/index.js'
-import { MOCK_PROJECT_IDS, MOCK_ROOM_IDS } from '../../dist/workbench/esm/mock/index.js'
+import { MOCK_PROJECT_IDS, MOCK_ROOM_IDS, MOCK_SUMMARY_FINGERPRINT } from '../../dist/workbench/esm/mock/index.js'
 import { DEFAULT_ERROR_MESSAGES, WorkbenchError } from '../../dist/workbench/esm/contracts/index.js'
 import { startRpcServer } from './helpers.mjs'
 
@@ -448,4 +448,76 @@ test('插件入口通过注入作用域传入 webServer：根 Context 不可直�
   }
   assert.equal(routes.length, 0)
   await fs.rm(dir, { recursive: true, force: true })
+})
+
+test('宿主 RPC 透传 regenerate 与口径字段：真实 HTTP 保留 8 条警告，非布尔值返回 INVALID_INPUT', async () => {
+  const registry = new WorkbenchFileRegistry()
+  const api = createMockWorkbenchApi({ sheetReview: 'warn_then_clean', jobOutcome: 'all_success' })
+  const handler = createWorkbenchRpcHandler({ registry, getBackend: () => api, getDesktopFiles: () => undefined })
+  const server = await startRpcServer(handler)
+  const rpc = async (method, ...params) => {
+    const response = await server.rpc({ method, params })
+    return { status: response.status, body: await response.json() }
+  }
+  try {
+    const states = await rpc('getRoomSheetStates', MOCK_PROJECT_IDS.ready, [MOCK_ROOM_IDS.lobby], MOCK_SUMMARY_FINGERPRINT)
+    assert.equal(states.status, 200)
+    assert.equal(states.body.value[0].state, 'current')
+    assert.equal(states.body.value[0].needsReview, true)
+    assert.equal(states.body.value[0].warnings.length, 8)
+
+    const invalid = await rpc('startRoomSheets', {
+      projectId: MOCK_PROJECT_IDS.ready,
+      roomIds: [MOCK_ROOM_IDS.lobby],
+      summaryFingerprint: MOCK_SUMMARY_FINGERPRINT,
+      regenerate: 'yes',
+    })
+    assert.equal(invalid.status, 400)
+    assert.equal(invalid.body.error.code, 'INVALID_INPUT')
+
+    // 不强制重生成：任务项与导出文件经 HTTP JSON 往返仍保留警告与待核对。
+    const reused = await rpc('startRoomSheets', {
+      projectId: MOCK_PROJECT_IDS.ready,
+      roomIds: [MOCK_ROOM_IDS.lobby],
+      summaryFingerprint: MOCK_SUMMARY_FINGERPRINT,
+    })
+    assert.equal(reused.status, 200)
+    const reusedJob = await rpc('getRoomSheetJob', reused.body.value.jobId)
+    assert.equal(reusedJob.body.value.items[0].status, 'succeeded')
+    assert.equal(reusedJob.body.value.items[0].needsReview, true)
+    assert.equal(reusedJob.body.value.items[0].warnings.length, 8)
+    const reusedExport = await rpc('exportRoomSheets', {
+      jobId: reused.body.value.jobId,
+      destinationDirectory: 'C:\\rpc-export\\reused',
+    })
+    assert.equal(reusedExport.status, 200)
+    assert.equal(reusedExport.body.value.files[0].needsReview, true)
+    assert.equal(reusedExport.body.value.files[0].warnings.length, 8)
+
+    // 强制重生成（布尔值经 HTTP 透传）：修复后新结果无警告才清掉。
+    const fixed = await rpc('startRoomSheets', {
+      projectId: MOCK_PROJECT_IDS.ready,
+      roomIds: [MOCK_ROOM_IDS.lobby],
+      summaryFingerprint: MOCK_SUMMARY_FINGERPRINT,
+      regenerate: true,
+    })
+    assert.equal(fixed.status, 200)
+    const fixedJob = await rpc('getRoomSheetJob', fixed.body.value.jobId)
+    assert.equal(fixedJob.body.value.status, 'completed')
+    assert.equal(fixedJob.body.value.items[0].needsReview, false)
+    assert.deepEqual(fixedJob.body.value.items[0].warnings, [])
+    const fixedState = await rpc('getRoomSheetStates', MOCK_PROJECT_IDS.ready, [MOCK_ROOM_IDS.lobby], MOCK_SUMMARY_FINGERPRINT)
+    assert.equal(fixedState.body.value[0].needsReview, false)
+    assert.deepEqual(fixedState.body.value[0].warnings, [])
+    const fixedExport = await rpc('exportRoomSheets', {
+      jobId: fixed.body.value.jobId,
+      destinationDirectory: 'C:\\rpc-export\\fixed',
+    })
+    assert.equal(fixedExport.status, 200)
+    assert.equal(fixedExport.body.value.files[0].needsReview, false)
+    assert.deepEqual(fixedExport.body.value.files[0].warnings, [])
+  } finally {
+    registry.dispose()
+    await server.close()
+  }
 })
