@@ -12,8 +12,12 @@ export interface WorkbenchRpcOptions {
     onError?: (error: unknown) => void;
 }
 /**
- * 精确路由的 handler。业务错误统一使用 HTTP 200 + {ok:false,error}，
- * 让浏览器能稳定拿到 code/message；请求格式本身错误才使用 400/405。
+ * 精确路由的 handler。冻结的错误状态口径：
+ * - 成功的 RPC：HTTP 200 + {ok:true,value}；
+ * - 已知错误（WorkbenchError，含业务错误、桥校验错误与 BACKEND_UNAVAILABLE）：HTTP 400 + {ok:false,error}；
+ * - 未知异常：HTTP 500 + {ok:false,error}（INTERNAL_ERROR，不回传原始异常）；
+ * - 非 POST：HTTP 405 + 同一错误信封，并带 Allow: POST。
+ * 浏览器传输只按统一 JSON 信封解析，不依赖 HTTP 状态码。
  * 该路由不显式设置 auth：WebServer 默认 required，由 DSH Connection 执行来源和凭据准入。
  */
 export declare function createWorkbenchRpcHandler(options: WorkbenchRpcOptions): (req: IncomingMessage, res: ServerResponse) => Promise<void>;

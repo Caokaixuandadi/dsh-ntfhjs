@@ -50,6 +50,8 @@ export function createWorkbenchClient(options: WorkbenchClientOptions = {}): Wor
       clearTimeout(timer)
     }
 
+    // 宿主对已知错误返回 HTTP 400、未知异常返回 HTTP 500，响应体都是统一 JSON 信封；
+    // 状态码不参与业务分支，只按信封内的 ok/error 还原结果。
     let payload: unknown
     try {
       payload = await response.json()

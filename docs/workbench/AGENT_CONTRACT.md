@@ -127,10 +127,10 @@ interface WorkbenchHostInstallation {
 ### 5.2 RPC 传输（01 已实现）
 
 - 精确路由：`POST /__ntfhjs/workbench/rpc`（`WORKBENCH_RPC_PATH`）。只处理 POST；不支持的方法/形状错误给 `INVALID_INPUT`。
-- 请求：`{ "method": "<WorkbenchApi 方法名>", "params": [ ...按位置参数 ] }`。响应用 HTTP 200 包一层 `{ok:true,value} | {ok:false,error:{code,message,details?}}`；畸形的 HTTP 请求用 400/500 + 同样 JSON 错误信封。
+- 请求：`{ "method": "<WorkbenchApi 方法名>", "params": [ ...按位置参数 ] }`。响应体统一为 JSON 信封 `{ok:true,value} | {ok:false,error:{code,message,details?}}`。**错误状态口径（已冻结）**：成功 RPC 为 HTTP 200 + `{ok:true,value}`；已知错误（`WorkbenchError`，包括业务错误、桥校验错误与 `BACKEND_UNAVAILABLE`）为 HTTP 400 + `{ok:false,error}`；未知异常为 HTTP 500 + `{ok:false,error}`（只含 `INTERNAL_ERROR` 与通用文案，不回传原始异常）；非 POST 为 HTTP 405 + 同一错误信封并带 `Allow: POST`。浏览器传输只读取统一信封，不依赖 HTTP 状态码做分支。
 - 请求体上限 256 KiB；`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`。路由**不传 `auth`**，沿用宿主 WebServer 默认的 `required`（同源浏览器会话已认证）；不新开 CORS，也不做另一套 token。
-- 可远程调用的方法白名单是 `WORKBENCH_API_METHODS` 的 12 个（不含只读属性 `mode`，也不含登记能力）。桥逐个校验参数个数与基本形状。`reportStage` 的 RPC **强制 `source === 'user'`**，否则 `INVALID_INPUT`（界面不能伪造 Agent 来源）；03 的 Agent 结果在宿主内直接调同一业务层并写 `source:'agent'`。
-- 没装 backend 时除 `openFile` 外全部 `BACKEND_UNAVAILABLE`；装好后以 `backend[method](...params)`（this 绑定 backend）调用。方法抛出的已知 `WorkbenchError` 原样传回；未知异常 `INTERNAL_ERROR`，日志只走宿主 logger/测试钩子，不回传页面。
+- 可远程调用的方法白名单是 `WORKBENCH_API_METHODS` 的 12 个（不含只读属性 `mode`，也不含登记能力）。桥逐个校验参数个数与基本形状。`reportStage` 的 RPC **强制 `source === 'user'`**，否则 `INVALID_INPUT`（界面不能伪造 Agent 来源）；03 的 Agent 结果在宿主内直接调同一业务层并写 `source:'agent'`。**公共桥在调用 backend 前重建用户提交，不信任浏览器的核实声明**：仅按契约白名单转交 `projectId/stageId/status` 以及可选的 `note`、`artifacts`，强制 `source:'user'`；每个 artifact 只保留 `path` 与可选的 `label`，`verified` 一律重置为 `false`。因此浏览器伪造 `{verified:true}`、顶层 `verified` 或任何契约外字段都不会到达 backend。`artifacts` 不是数组或条目不是对象时，桥直接以 HTTP 400 + `INVALID_INPUT` 拒绝，不调用 backend。03 后端仍必须独立校验并按真实核实结果写 `verified`；公共桥的强制归一不是后端跳过校验的理由。
+- 没装 backend 时除 `openFile` 外全部 `BACKEND_UNAVAILABLE`；装好后以 `backend[method](...params)`（this 绑定 backend）调用。方法抛出的已知 `WorkbenchError` 走 HTTP 400，原样传回其 `code/message/details`；未知异常走 HTTP 500 + `INTERNAL_ERROR`，日志只走宿主 logger/测试钩子，不回传页面。
 - 浏览器入口 `src/workbench/client/transport.ts`：`createWorkbenchClient(options?)` 返回 `mode:'live'` 的完整 `WorkbenchApi`，默认同源 `fetch`、`credentials:'same-origin'`、JSON、30s 超时。`options.fetch` 仅供测试替换。
 
 ## 6. 02–09 怎么接
@@ -174,6 +174,7 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 4. 错误用 `WorkbenchError.code` 的 16 个固定字面量；未知异常用 `INTERNAL_ERROR`，不泄漏细节。
 5. 新窗口刷新后窗口内登记簿为空是刻意的安全默认；不是持久化文件注册表。需要跨刷新打开时由 04/05 在下次读取时重新登记仍有效的产物。
 6. 01 的业务 backend 为 `null` 属预期未装配状态；09 负责接好，不属遗留 bug。页面目前没有完整业务功能，属 01 边界。
+7. HTTP 错误状态以 5.2 的冻结口径为准：**已知错误一律 HTTP 400，未知异常 HTTP 500，非 POST HTTP 405，响应体均为统一 JSON 错误信封**。不要按早期注释中的「业务错误 HTTP 200」写测试或适配器。
 
 ## 10. 真实加载验证记录（01 交付时填写）
 
@@ -188,3 +189,10 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 - **真实验证中发现并修复**：首次实际加载时 `apply(ctx)` 直接探测 `ctx.webServer` 被 Cordis 的注入规则挡下，路由未挂载，浏览器得到 HTTP 405。改为官方 `ctx.inject(['webServer'], ...)` 注入后重建重启，路由与页面均通过上述验证。此问题用仅看单测/构建无法发现，因此本记录只把修复后的真实加载作为有效结论。
 - **构建与测试**：`node scripts/build-workbench.mjs` 输出 `dist/workbench/esm` 30 个文件与 17.8 KiB 的 `client.js`；`tsc -p tsconfig.workbench.json --noEmit` 通过；`node --test tests/workbench/*.test.mjs` 共 23 项全部通过。新增的注入装配测试用会拒绝直读服务的假 Context 验证 `options.webServer`/`getDesktopFiles` 路径，以及已登记文件经真实 HTTP 调用官方打开能力。
 - **未在真实页面验证的部分**：01 没有业务 backend，因此真实 GUI 里不会产生工程或登记产物；真正的 Windows 原生文件打开只由单元测试中的假 `DesktopFiles` 断言调用参数，未在隔离验证中启动本机关联应用。09 接入真实 backend 后应再用真实产物补一次端到端验收。
+
+#### 2026-12-27 复核修复（用户提交边界与错误状态口径）
+
+- **用户提交强制归一（公共桥）**：复核发现桥只校验 `source === 'user'`，随后原样转发浏览器对象，导致自定义后端可收到伪造的 `artifacts[].verified: true`。已在 `src/workbench/host/bridge.ts` 的 `reportStage` 分支重建提交对象：强制 `source:'user'`，按白名单转交字段，强制每个产物的 `verified:false`，并拒绝非数组产物/非对象条目。
+- **新增伪造探针测试**：`tests/workbench/host.test.mjs` 用只记录入参的自定义 backend 经真实 HTTP 提交 `{source:'user', verified:true, artifacts:[{verified:true,...}]}`，断言 backend 实际收到的 `source` 为 `user`、所有 `artifacts[].verified` 为 `false`，且顶层/产物中契约外字段均未透传；同时验证畸形产物在桥处返回 HTTP 400 `INVALID_INPUT` 且不调用 backend。模拟器自身的归一化保留为纵深防御，不再是公共边界的唯一保证。
+- **错误状态契约/注释/测试对齐并冻结**：`AGENT_CONTRACT.md` 5.2 与 `src/workbench/host/bridge.ts`、`src/workbench/client/transport.ts` 的注释统一为「成功 200；已知错误（含业务错误与桥校验错误）400；未知异常 500；非 POST 405；响应体统一 JSON 信封」。本次不改运行代码的 HTTP 映射（原测试和验证记录一直按 400 编写）；新增测试断言 backend 抛出 `PROJECT_NOT_FOUND` 时返回 HTTP 400 与 `{ok:false,error:{code,message}}`，既有测试继续断言未知异常 HTTP 500。
+- **回归结果**：重建 `dist/workbench` 后 `tsc --noEmit` 通过；`node --test tests/workbench/*.test.mjs` 共 **25 项全部通过**（新增 2 项）。本轮为代码、契约与测试修复，未重复真实 GUI 加载验证；页面真实加载证据仍以上方 01 交付记录为准。

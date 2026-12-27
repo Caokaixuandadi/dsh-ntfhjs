@@ -72,8 +72,12 @@ function sendSerialized(res, status, serialized) {
     res.end(serialized);
 }
 /**
- * 精确路由的 handler。业务错误统一使用 HTTP 200 + {ok:false,error}，
- * 让浏览器能稳定拿到 code/message；请求格式本身错误才使用 400/405。
+ * 精确路由的 handler。冻结的错误状态口径：
+ * - 成功的 RPC：HTTP 200 + {ok:true,value}；
+ * - 已知错误（WorkbenchError，含业务错误、桥校验错误与 BACKEND_UNAVAILABLE）：HTTP 400 + {ok:false,error}；
+ * - 未知异常：HTTP 500 + {ok:false,error}（INTERNAL_ERROR，不回传原始异常）；
+ * - 非 POST：HTTP 405 + 同一错误信封，并带 Allow: POST。
+ * 浏览器传输只按统一 JSON 信封解析，不依赖 HTTP 状态码。
  * 该路由不显式设置 auth：WebServer 默认 required，由 DSH Connection 执行来源和凭据准入。
  */
 export function createWorkbenchRpcHandler(options) {
@@ -143,6 +147,32 @@ async function dispatch(options, method, params) {
             if (input.source !== 'user') {
                 throw new WorkbenchError('INVALID_INPUT', '界面只能提交用户手工确认，不能声明 Agent 来源。');
             }
+            // 安全边界：不信任浏览器对来源或核实状态的任何声明。重建提交对象，只转交契约字段；
+            // 用户确认永远记为 source:'user'，每个产物永远记为 verified:false。
+            // 后端仍应独立校验，但不能依赖浏览器主动把 verified 改成 false。
+            let artifacts;
+            if (input.artifacts !== undefined) {
+                if (!Array.isArray(input.artifacts)) {
+                    throw new WorkbenchError('INVALID_INPUT', '产物列表必须是数组。');
+                }
+                artifacts = input.artifacts.map((raw) => {
+                    if (!isRecord(raw))
+                        throw new WorkbenchError('INVALID_INPUT', '产物条目格式无效。');
+                    return {
+                        path: raw.path,
+                        ...(raw.label !== undefined ? { label: raw.label } : {}),
+                        verified: false,
+                    };
+                });
+            }
+            params[0] = {
+                projectId: input.projectId,
+                stageId: input.stageId,
+                status: input.status,
+                ...(input.note !== undefined ? { note: input.note } : {}),
+                ...(artifacts !== undefined ? { artifacts } : {}),
+                source: 'user',
+            };
             break;
         }
         case 'getRoomSheetStates':

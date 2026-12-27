@@ -12,7 +12,7 @@ import {
 import { WorkbenchFileRegistry } from '../../dist/workbench/esm/host/index.js'
 import { createMockWorkbenchApi } from '../../dist/workbench/esm/mock/index.js'
 import { MOCK_PROJECT_IDS, MOCK_ROOM_IDS } from '../../dist/workbench/esm/mock/index.js'
-import { DEFAULT_ERROR_MESSAGES } from '../../dist/workbench/esm/contracts/index.js'
+import { DEFAULT_ERROR_MESSAGES, WorkbenchError } from '../../dist/workbench/esm/contracts/index.js'
 import { startRpcServer } from './helpers.mjs'
 
 const isWorkbenchError = (code) => (error) => error?.code === code && error?.name === 'WorkbenchError'
@@ -262,6 +262,114 @@ test('未知异常只返回 INTERNAL_ERROR 并通知宿主日志；无后端时�
   } finally {
     emptyRegistry.dispose()
     await noBackend.close()
+  }
+})
+
+test('公共桥重建用户提交：浏览器伪造 verified:true，后端也只能收到 false', async () => {
+  const registry = new WorkbenchFileRegistry()
+  const received = []
+  let calls = 0
+  const handler = createWorkbenchRpcHandler({
+    registry,
+    getBackend: () => ({
+      async reportStage(input) {
+        calls += 1
+        received.push(input)
+        return { accepted: true }
+      },
+    }),
+    getDesktopFiles: () => undefined,
+  })
+  const server = await startRpcServer(handler)
+  try {
+    const response = await server.rpc({
+      method: 'reportStage',
+      params: [{
+        projectId: 'proj-bridge-probe',
+        stageId: 'envelope_params',
+        status: 'completed',
+        note: '人工确认',
+        source: 'user',
+        verified: true,
+        forgedTopLevel: 'drop-me',
+        artifacts: [
+          { path: 'C:\\forged\\声明已核实.xlsx', label: '伪造成果', verified: true, extra: 'drop-me' },
+          { path: 'C:\\forged\\未核实.docx', verified: false },
+        ],
+      }],
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { ok: true, value: { accepted: true } })
+    assert.equal(calls, 1)
+    assert.deepEqual(received[0], {
+      projectId: 'proj-bridge-probe',
+      stageId: 'envelope_params',
+      status: 'completed',
+      note: '人工确认',
+      source: 'user',
+      artifacts: [
+        { path: 'C:\\forged\\声明已核实.xlsx', label: '伪造成果', verified: false },
+        { path: 'C:\\forged\\未核实.docx', verified: false },
+      ],
+    })
+    assert.equal(received[0].artifacts.every((artifact) => artifact.verified === false), true)
+    assert.equal(Object.hasOwn(received[0], 'verified'), false, '顶层伪造的 verified 不能透传')
+    assert.equal(Object.hasOwn(received[0], 'forgedTopLevel'), false, '契约外字段不能透传')
+    assert.equal(Object.hasOwn(received[0].artifacts[0], 'extra'), false, '产物中的契约外字段不能透传')
+
+    const noArtifacts = await server.rpc({
+      method: 'reportStage',
+      params: [{ projectId: 'proj-bridge-probe', stageId: 'envelope_params', status: 'completed', source: 'user' }],
+    })
+    assert.equal(noArtifacts.status, 200)
+    assert.deepEqual(received[1], {
+      projectId: 'proj-bridge-probe',
+      stageId: 'envelope_params',
+      status: 'completed',
+      source: 'user',
+    })
+
+    const forgedShape = await server.rpc({
+      method: 'reportStage',
+      params: [{ projectId: 'proj-bridge-probe', stageId: 'envelope_params', status: 'completed', source: 'user', artifacts: 'not-an-array' }],
+    })
+    assert.equal(forgedShape.status, 400)
+    assert.equal((await forgedShape.json()).error.code, 'INVALID_INPUT')
+    const badItem = await server.rpc({
+      method: 'reportStage',
+      params: [{ projectId: 'proj-bridge-probe', stageId: 'envelope_params', status: 'completed', source: 'user', artifacts: [null] }],
+    })
+    assert.equal(badItem.status, 400)
+    assert.equal((await badItem.json()).error.code, 'INVALID_INPUT')
+    assert.equal(calls, 2, '畸形产物在公共桥即被拒绝，不应调用后端')
+  } finally {
+    registry.dispose()
+    await server.close()
+  }
+})
+
+test('RPC 错误状态冻结：已知业务错误为 400，响应体使用统一错误信封', async () => {
+  const registry = new WorkbenchFileRegistry()
+  const handler = createWorkbenchRpcHandler({
+    registry,
+    getBackend: () => ({
+      async getProject() {
+        throw new WorkbenchError('PROJECT_NOT_FOUND')
+      },
+    }),
+    getDesktopFiles: () => undefined,
+  })
+  const server = await startRpcServer(handler)
+  try {
+    const response = await server.rpc({ method: 'getProject', params: ['missing-project'] })
+    assert.equal(response.status, 400)
+    assert.deepEqual(await response.json(), {
+      ok: false,
+      error: { code: 'PROJECT_NOT_FOUND', message: DEFAULT_ERROR_MESSAGES.PROJECT_NOT_FOUND },
+    })
+  } finally {
+    registry.dispose()
+    await server.close()
   }
 })
 
