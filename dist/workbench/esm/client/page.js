@@ -1,6 +1,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import { useState } from 'react';
+import { useSyncExternalStore, useState } from 'react';
 import { createWorkbenchClient } from './transport.js';
+import { getDefaultDirectoryPicker, subscribeDefaultDirectoryPicker } from './directory-picker.js';
 import { ProjectLibrary } from '../ui/project-library/index.js';
 import { WorkflowGuide } from '../ui/workflow/index.js';
 import { ResultsPanel } from '../ui/results/index.js';
@@ -46,8 +47,10 @@ export function WorkbenchIcon({ size = 20 }) {
  * 页面只持有“当前工程 id”这一项导航状态；所有业务状态仍归三个模块组件，经同一个
  * WorkbenchApi 访问宿主。这里不读写文件、不生成假数据，也不复制它们的业务规则。
  */
-export function WorkbenchPage({ api = defaultApi } = {}) {
+export function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
     const [selectedProjectId, setSelectedProjectId] = useState(null);
+    const registeredPicker = useSyncExternalStore(subscribeDefaultDirectoryPicker, getDefaultDirectoryPicker, getDefaultDirectoryPicker);
+    const directoryPicker = pickDirectory === undefined ? registeredPicker : pickDirectory;
     return (_jsxs("div", { "data-workbench-shell": "ntfhjs.workbench", "data-workbench-view": selectedProjectId === null ? 'library' : 'project', style: {
             boxSizing: 'border-box',
             height: '100%',
@@ -55,7 +58,7 @@ export function WorkbenchPage({ api = defaultApi } = {}) {
             overflow: 'auto',
             color: labelPrimary,
             background: 'radial-gradient(1100px 440px at 12% -12%, color-mix(in srgb, #3579f6 13%, transparent), transparent 62%), var(--dsw-alias-bg-base, transparent)',
-        }, children: [_jsx("style", { children: shellCss }), selectedProjectId === null ? (_jsx("div", { "data-workbench-route": "library", style: { minHeight: '100%' }, children: _jsx(ProjectLibrary, { api: api, onOpenProject: (projectId) => setSelectedProjectId(projectId) }) })) : (_jsxs("div", { "data-workbench-route": "project", style: {
+        }, children: [_jsx("style", { children: shellCss }), selectedProjectId === null ? (_jsx("div", { "data-workbench-route": "library", style: { minHeight: '100%' }, children: _jsx(ProjectLibrary, { api: api, onOpenProject: (projectId) => setSelectedProjectId(projectId), pickDirectory: directoryPicker }) })) : (_jsxs("div", { "data-workbench-route": "project", style: {
                     boxSizing: 'border-box',
                     width: '100%',
                     maxWidth: 1288,
@@ -87,6 +90,6 @@ export function WorkbenchPage({ api = defaultApi } = {}) {
                                             color: labelSecondary,
                                             maxWidth: '100%',
                                             overflowWrap: 'anywhere',
-                                        }, children: selectedProjectId })] })] }), _jsx(WorkflowGuide, { api: api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`), _jsx(ResultsPanel, { api: api, projectId: selectedProjectId }, `results:${selectedProjectId}`)] }))] }));
+                                        }, children: selectedProjectId })] })] }), _jsx(WorkflowGuide, { api: api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`), _jsx(ResultsPanel, { api: api, projectId: selectedProjectId, pickDirectory: directoryPicker }, `results:${selectedProjectId}`)] }))] }));
 }
 export default WorkbenchPage;

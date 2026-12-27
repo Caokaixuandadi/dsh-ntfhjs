@@ -1,10 +1,52 @@
 # 暖通空调负荷计算工作台 · 09 集成验收与发布记录
 
-> 当前候选：`dsh-ntfhjs@2.1.1`（本地修复候选，仅本地打包，**未发布到 npm / GitHub / 插件商店**）  
-> 验收日期：2026-12-27　环境：Windows、DeepSeek Harness 桌面端 Web GUI、随 DSH 的 Node.js 24  
+> 当前候选：`dsh-ntfhjs@2.1.2`（本地候选，仅本地打包，**未发布到 npm / GitHub / 插件商店**）  
+> 验收日期：2026-12-28（v2.1.2）、2026-12-27（v2.1.1）　环境：Windows、DeepSeek Harness 桌面端 Web GUI、随 DSH 的 Node.js 24  
 > 范围：把 02–08 的真实项目库、阶段指引、简略表、房间计算书与结果组件装进现有插件；不修改技能的计算公式、05 的 `warnings` / `needsReview` 口径判断、模板或简略表源文件。
 
+## v2.1.2（当前）：原生文件夹选择器
+
+### 结论
+
+- **新建项目的项目目录和导出目录都能打开本机文件夹窗口选择位置，不再必须手填绝对路径。** 两处都保留绝对路径输入与原有校验：选择成功只回填路径文本（trim 后的绝对路径），由原提交逻辑创建项目/导出；选择取消不改原值；选择失败在字段旁显示可读提示，仍可修改手填路径提交。没有选择器能力的宿主隐藏「选择文件夹…」按钮且手填照常。选择中按钮显示「正在选择…」并锁定相关控件（导出时同时锁导出输入、导出按钮与取消）。
+- **复用 DSH 官方目录选择能力，不新增依赖、不新增 API 参数、不改计算/导出规则。** 默认选择器优先桌面注入的 `globalThis.__DSH_DIRECTORY_PICKER__`，其次仅在 `directoryPicker.kind === 'browse'` 能力可用时调用 `uiWorkspace.pickDirectory()`；`undefined` 为未提供，`null` 为取消，错误原样交给界面显示。`WorkbenchApi` 的 JSON 契约保持 string 绝对路径，因此 host/bridge/mock 无需协议变更。
+- **自动回归：198 / 198 通过，0 失败，0 跳过，0 取消，0 待办（48.10 秒）。** 原有 190 项全部继续通过，新增 8 项：`directory-picker.test.mjs` 4 项、`06-project-library.test.mjs` 3 项、`08-results-sheets.test.mjs` 1 项。`tsc -p tsconfig.workbench.json --noEmit` 通过；`dist/workbench` 重建通过（ESM 132 文件，`client.js` 285.0 KiB = 291,841 字节，SHA-256 `4ad19c312eb477d23d631e7106bf123246f1cbb5cd144843cb8724db6690d348`），隔离 profile 安装后的 `client.js` 与该哈希一致。
+- **隔离真机验证已确认两个入口都会打开真实原生目录选择窗口。** 安装 2.1.2 后，在新项目对话框（09-25）与导出表单（09-26）都能看到「选择文件夹…」；点击后页面变为「正在选择…」并锁定（09-27、09-28），只读进程查询观察到 DeepSeek Harness 进程创建原生窗口 `Select Workspace Directory`。**未验证到的不写成通过：** 当前会话对 DSH 桌面窗口的 CUA 授权请求超时，未能在原生窗口内实际点选目录，因此「原生选择→回填→提交」真机链路没有走完；该链路以及两种触发（成功回填、取消保留、报错可改、无选择器回退）由 jsdom 真实 React 事件测试覆盖（断言回填值与提交的 `createProject` / `exportRoomSheets` 实参）。取消真机弹窗的方式是重载页面，确认窗口已关闭。未做其他平台实机验证。
+
+### 改动与文件
+
+- 新增 `src/workbench/client/directory-picker.ts`：解析桌面 preload 与官方 `uiWorkspace` 两个来源，默认注册/退订选择器并跟随 scope 生命周期；无 `ctx.inject` 时只读取已就绪的 `uiWorkspace` 并服从其 `disabled`/能力声明。
+- 新增 `src/workbench/ui/directory-choice.ts`：共享 `DirectoryPicker = () => Promise<string | null>`，避免 client 与 UI 各复制一套类型。
+- `src/workbench/client/index.ts` 声明可选 `directoryPicker` 上下文并调用安装函数；`client/page.tsx` 用 `useSyncExternalStore` 订阅可选注入后把 `pickDirectory` 传给 `ProjectLibrary` 与 `ResultsPanel`。`ui/project-library/ProjectLibrary.tsx`、`index.ts`、`NewProjectDialog.tsx` 和 `ui/results/ResultsPanel.tsx` 透传同一类型并提供按钮、`aria-busy`/禁用、可读错误与回填；`ui/results/styles.ts` 增加共用行与「正在选择…」样式。
+- `package.json` 版本 2.1.1 → 2.1.2；`dist/workbench` 重建；新增测试并同步 06/08 测试文件的导入与夹具。未改 host/bridge/核心生成器/05 口径/模板/简略表。
+
+### 新增测试名单
+
+1. `目录选择器解析：desktop preload 优先于 uiWorkspace；browse 不回退；取消归一化为 null`
+2. `目录选择器解析：选择器抛出的错误原样传给界面，不被吞掉或伪装成取消`
+3. `安装目录选择器：可选注入 uiWorkspace，注册/退订/清理默认选择器跟随 scope 生命周期`
+4. `安装目录选择器：宿主无 ctx.inject 时只读取已就绪的 uiWorkspace，并服从全局能力声明`
+5. `06 新建项目：选择文件夹后回填绝对路径并原样提交；选择中锁定表单，改选后旧目录错误消失`
+6. `06 新建项目：取消选择不改值；选择器失败有可读提示且仍能修改手填目录提交`
+7. `06 新建项目：宿主未提供选择器时仍可手动输入绝对路径，不出现「选择文件夹…」按钮`
+8. `08 导出目录选择：选择文件夹回填并真实提交所选路径；选择中锁定，取消保留，失败可读且能改手填`
+
+### 隔离真机证据与限制（2026-12-28）
+
+- 环境：`DSH_HOME=E:\dshgongzuo\creativework\_e2e09\dsh-home`，profile `wb09`，离线安装 `release\10-ntfhjs-2.1.2\dsh-ntfhjs-2.1.2.tgz`；DSH Web 监听 `http://127.0.0.1:50227`（一次性 token 不写入文档）；未使用真实用户 `C:\Users\zhens\.dsh`。
+- **新建项目**：打开「新建项目」，项目目录输入旁出现「选择文件夹…」，说明文字明确可选择本机文件夹，原「可直接填写绝对路径」仍保留。点击后按钮变「正在选择…」，名称/目录/提交控件锁定；只读进程查询看到 DeepSeek Harness 进程原生窗口 `Select Workspace Directory`。见 [09-25](./acceptance-09/09-25-new-project-directory-picker.png)、[09-28](./acceptance-09/09-28-new-project-picker-selecting.png)。
+- **导出目录**：在隔离工程 `09集成验收-真实项目` 中真机点单间「重新生成并复核「1F-01 大堂」的计算书」，真实 fill/verify 完成，任务概要为「生成完成，1 间待核对」，记录仍是 `warnings=8`、`needsReview=true`、verify passed、0 失败（1F-01 artifact 目录更新为 `f26f1ec0-4ee6167955c5`，createdAt 2026-12-27T16:17:21.252Z；2F-05 未重生成，保持上次状态）。任务结束后的导出区显示「本次成功 1 间可导出（其中 1 间待核对）」和黄色待核对提示，导出目录输入旁同样出现「选择文件夹…」；点击后变「正在选择…」且导出控件锁定，只读进程查询同样看到 `Select Workspace Directory`。见 [09-26](./acceptance-09/09-26-room-sheets-export-directory-picker.png)、[09-27](./acceptance-09/09-27-room-sheets-export-picker-selecting.png)。未在该次真机测试中改写导出文件，也没有在原生窗口内实际选目录。
+- **为什么回填/提交真机未验证**：`cua.getApp("DeepSeek Harness ...exe")` 的授权请求超时（未获准），按工具规则没有重试，因此无法操作该原生窗口。已用 F5 重载页面关闭两次选择窗口并用 `Get-Process` 确认没有遗留 `Select Workspace Directory` 窗口。自动测试用与生产相同的组件/API 覆盖了回调返回后的回填与提交参数，但不把它称为真机已验证。
+- 其他仍未验证项：macOS/Linux/纯浏览器没有目录选择能力时的真实表现（自动测试覆盖隐藏按钮与手填回退）；v2.1.1 文档列出的真实模型触发阶段回报、真实 Windows 原生打开计算书、另一台干净机器从 tgz 安装；真实项目输入未改，故未出现“警告清零转绿”的真机画面（该转换仍由 2.1.1 的自动测试覆盖，v2.1.2 未改该逻辑）。
+
+### 候选包
+
+- 最终本地候选目录 `E:\dshgongzuo\creativework\release\10-ntfhjs-2.1.2\`（`dsh-ntfhjs-2.1.2.tgz` + 重算的 `SHA256SUMS.txt` + `交接说明.md`）；校验值以该目录 `SHA256SUMS.txt` 为准。新 tag `v2.1.2`；v2.1.1 / v2.1.0 的 tag 与旧包原样保留。没有发布到 npm/远端。
+- 回滚：停用/卸载 2.1.2 后恢复此前候选与隔离 profile 配置。2.1.0 仍因原两项阻断不建议作为回退目标；2.1.1 是上一个已知修复候选。真实 `.dsh` 未改。
+
 ## 0. 版本状态与 v2.1.0 记录更正
+
+> 以下 §0–§6 保留 v2.1.1 的验收证据、边界与发布记录作为历史；v2.1.2 的当前结论、测试与真机证据以本页顶部「v2.1.2（当前）」章节为准。
 
 - **v2.1.0 因两项阻断被拒收，不是可发布的通过候选。** 原 `v2.1.0` 标签、`release\09-ntfhjs-2.1.0\` 旧包和旧截图全部原样保留，没有移动/强推标签、没有覆盖旧包。
 - **更正：v2.1.0 生成后页面显示的「全部成功」「已有计算书，可复用」是错误的验收表述。** 原任务 `3c53f4f9-e0d5-4fdd-87ce-a959da7baec` 的两份记录实际都是 `needsReview: true`、`warnings.length === 8`（另有 verify 通过、43 项检查、0 项校验失败）。错误不在公式或生成器，而在 09：`RoomSheetState` / `SheetJobItem` / `ExportedSheetFile` 公共契约没有携带 05 已经算好的 `warnings` / `needsReview`，界面和导出只按成功状态画成绿色。[旧截图 09-14](./acceptance-09/09-14-room-sheets-generated.png) 现在只作为缺陷现场保留，不能作为“口径通过”的证据。
@@ -93,10 +135,12 @@ node --test tests/workbench/*.test.mjs
 
 ## 6. 证据索引
 
-- 本文件同目录 `acceptance-09/`：v2.1.0 历史截图（01、03、04、05、06、08、09、12、14、15、17、18）与 **v2.1.1 新截图 09-19（1F-01 待核对 8 项）、09-20（2F-05 待核对 8 项）、09-21（重新生成任务：生成完成，2 间待核对）、09-22（重生成任务项 2F-05 待核对 8 项）、09-23（导出汇总：2 文件待核对、共 16 项）、09-24（导出文件逐个警告）**。截图均从隔离真机窗口取得后转存 PNG；旧 09-14 只作缺陷证据。
-- 可复现测试：`tests/workbench/05-room-sheets.test.mjs`（复用/强制重生成/无警告转绿/失败保留旧记录）、`08-results-format.test.mjs`、`08-results-sheets.test.mjs`（逐条警告、job/export、点击实际 API 参数）、`host.test.mjs`（RPC 透传与校验）、`mock.test.mjs`（三种夹具）、`client-bundle.test.mjs`（最终浏览器入口逻辑）、`09-integration.test.mjs`（真实装配）。
+- 本文件同目录 `acceptance-09/`：v2.1.0 历史截图（01、03、04、05、06、08、09、12、14、15、17、18）、v2.1.1 截图（09-19 1F-01 待核对 8 项、09-20 2F-05 待核对 8 项、09-21 重新生成任务、09-22 重生成任务项 2F-05、09-23 导出汇总 16 项警告、09-24 导出文件逐个警告）与 **v2.1.2 新截图 09-25（新建项目对话框的选择文件夹按钮）、09-26（导出区的选择文件夹按钮与待核对提示）、09-27（导出选择中显示「正在选择…」）、09-28（新建项目选择中显示「正在选择…」）**。截图均从隔离真机窗口取得后转存 PNG；旧 09-14 只作缺陷证据。
+- 可复现测试：`tests/workbench/05-room-sheets.test.mjs`（复用/强制重生成/无警告转绿/失败保留旧记录）、`08-results-format.test.mjs`、`08-results-sheets.test.mjs`（逐条警告、job/export、点击实际 API 参数；v2.1.2 导出目录选择）、`host.test.mjs`（RPC 透传与校验）、`mock.test.mjs`（三种夹具）、`client-bundle.test.mjs`（最终浏览器入口逻辑）、`09-integration.test.mjs`（真实装配）、`directory-picker.test.mjs`（v2.1.2 选择器解析与注入）、`06-project-library.test.mjs`（v2.1.2 新建项目目录选择）。
 - 临时验收工程/导出/截图原始目录在 `E:\dshgongzuo\creativework\_e2e09`，仅用于本轮证据，不是发行内容；真实用户以后使用时其目录由用户在 GUI 中自行选择。
 
 ---
 
-**验收建议**：`dsh-ntfhjs@2.1.1` 关闭了 v2.1.0 的两个阻断，可作为本地受控试用候选；正式公开前仍需补做另一台干净机器从 tgz 安装、真实 Windows 原生打开和真实模型会话触发 Agent 工具这三项未验证能力，并保留上述边界说明。
+**验收建议（历史）**：`dsh-ntfhjs@2.1.1` 关闭了 v2.1.0 的两个阻断，可作为本地受控试用候选；正式公开前仍需补做另一台干净机器从 tgz 安装、真实 Windows 原生打开和真实模型会话触发 Agent 工具这三项未验证能力，并保留上述边界说明。
+
+**当前验收建议（v2.1.2）**：两项目录选择入口、自动测试与打包已验证，可作为本地候选继续受控试用；原生文件夹窗口中的实际点选回填/提交尚未在真机走完（桌面窗口访问授权超时），公开前必须补做该真机链路与上列未验证项，不得写成已全部通过。

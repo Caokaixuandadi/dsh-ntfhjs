@@ -8,6 +8,7 @@
  */
 export { ProjectLibrary, default } from './ProjectLibrary.js'
 export type { ProjectLibraryProps } from './ProjectLibrary.js'
+export type { DirectoryPicker } from '../directory-choice.js'
 export { NewProjectDialog } from './NewProjectDialog.js'
 export type { NewProjectDialogProps } from './NewProjectDialog.js'
 export { ProjectCard } from './ProjectCard.js'

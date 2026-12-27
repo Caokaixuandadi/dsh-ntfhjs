@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useSyncExternalStore, useState } from 'react'
 import type { WorkbenchApi } from '../contracts/api.js'
 import { createWorkbenchClient } from './transport.js'
+import { getDefaultDirectoryPicker, subscribeDefaultDirectoryPicker } from './directory-picker.js'
+import type { DirectoryPicker } from '../ui/directory-choice.js'
 import { ProjectLibrary } from '../ui/project-library/index.js'
 import { WorkflowGuide } from '../ui/workflow/index.js'
 import { ResultsPanel } from '../ui/results/index.js'
@@ -63,6 +65,11 @@ export function WorkbenchIcon({ size = 20 }: { size?: number; active?: boolean }
 export interface WorkbenchPageProps {
   /** 默认就是生产传输门面；只有测试/开发预览才会显式传入模拟适配器。 */
   api?: WorkbenchApi
+  /**
+   * 文件夹选择器。不传时使用 client 插件从 DSH 注入的默认实现；显式传 null
+   * 可关闭选择按钮（保留手动填写），供没有原生选择能力的宿主/测试使用。
+   */
+  pickDirectory?: DirectoryPicker | null
 }
 
 /**
@@ -72,8 +79,14 @@ export interface WorkbenchPageProps {
  * 页面只持有“当前工程 id”这一项导航状态；所有业务状态仍归三个模块组件，经同一个
  * WorkbenchApi 访问宿主。这里不读写文件、不生成假数据，也不复制它们的业务规则。
  */
-export function WorkbenchPage({ api = defaultApi }: WorkbenchPageProps = {}) {
+export function WorkbenchPage({ api = defaultApi, pickDirectory }: WorkbenchPageProps = {}) {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const registeredPicker = useSyncExternalStore(
+    subscribeDefaultDirectoryPicker,
+    getDefaultDirectoryPicker,
+    getDefaultDirectoryPicker,
+  )
+  const directoryPicker = pickDirectory === undefined ? registeredPicker : pickDirectory
 
   return (
     <div
@@ -92,7 +105,11 @@ export function WorkbenchPage({ api = defaultApi }: WorkbenchPageProps = {}) {
       <style>{shellCss}</style>
       {selectedProjectId === null ? (
         <div data-workbench-route="library" style={{ minHeight: '100%' }}>
-          <ProjectLibrary api={api} onOpenProject={(projectId) => setSelectedProjectId(projectId)} />
+          <ProjectLibrary
+            api={api}
+            onOpenProject={(projectId) => setSelectedProjectId(projectId)}
+            pickDirectory={directoryPicker}
+          />
         </div>
       ) : (
         <div
@@ -164,7 +181,12 @@ export function WorkbenchPage({ api = defaultApi }: WorkbenchPageProps = {}) {
 
           {/* key 让同一组件在返回后再次进入另一工程时从干净状态开始；两个模块共享当前工程 id。 */}
           <WorkflowGuide key={`workflow:${selectedProjectId}`} api={api} projectId={selectedProjectId} />
-          <ResultsPanel key={`results:${selectedProjectId}`} api={api} projectId={selectedProjectId} />
+          <ResultsPanel
+            key={`results:${selectedProjectId}`}
+            api={api}
+            projectId={selectedProjectId}
+            pickDirectory={directoryPicker}
+          />
         </div>
       )}
     </div>

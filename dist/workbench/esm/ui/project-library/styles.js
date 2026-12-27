@@ -560,8 +560,11 @@ export const PROJECT_LIBRARY_CSS = `
 .ntfhjs-pl .ntfhjs-pl-icon-btn:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
 .ntfhjs-pl .ntfhjs-pl-icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ntfhjs-pl .ntfhjs-pl-icon-btn svg { width: 18px; height: 18px; }
-.ntfhjs-pl-form { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
-.ntfhjs-pl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ntfhjs-pl-form { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+  .ntfhjs-pl-dir-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .ntfhjs-pl-dir-row .ntfhjs-pl-input { flex: 1 1 260px; width: auto; min-width: 0; }
+  .ntfhjs-pl .ntfhjs-pl-dir-pick { flex: none; min-height: 44px; white-space: nowrap; }
+  .ntfhjs-pl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ntfhjs-pl-label { display: inline-flex; align-items: baseline; gap: 3px; font-size: 13px; font-weight: 650; line-height: 1.5; color: var(--pl-text); }
 .ntfhjs-pl-req { color: var(--pl-danger); }
 .ntfhjs-pl-input {

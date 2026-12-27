@@ -7,6 +7,7 @@ import type {
   SummaryView,
   WorkbenchApi,
 } from '../../contracts/index.js'
+import type { DirectoryPicker } from '../directory-choice.js'
 import {
   errorMessageOf,
   describeSheetReview,
@@ -42,6 +43,8 @@ export interface ResultsPanelProps {
   pollIntervalMs?: number
   /** 简略表每页显示行数，默认 50。 */
   pageSize?: number
+  /** 可选文件夹选择器；不传/为 null 时导出目录只保留手动绝对路径输入。 */
+  pickDirectory?: DirectoryPicker | null
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 1500
@@ -79,7 +82,7 @@ function toSummaryPhase(view: SummaryView | null | undefined): SummaryPhase {
  * 只通过 WorkbenchApi 工作（不直接读写文件、不重新计算负荷、不伪造任务）；
  * 所有异步结果在落地前都校验当前工程/简略表版本/请求序号，防止旧响应污染新状态。
  */
-export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: ResultsPanelProps) {
+export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize, pickDirectory }: ResultsPanelProps) {
   const [summary, setSummary] = useState<SummaryPhase>({ phase: 'loading' })
   const [refreshingSummary, setRefreshingSummary] = useState(false)
   const [states, setStates] = useState<SheetStatesPhase>({ phase: 'idle' })
@@ -89,6 +92,8 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
   const [destination, setDestination] = useState('')
   const [feedback, setFeedback] = useState<OpenFeedback | null>(null)
   const [exportFeedback, setExportFeedback] = useState<OpenFeedback | null>(null)
+  const [pickingDestination, setPickingDestination] = useState(false)
+  const [pickDirectoryError, setPickDirectoryError] = useState<string | null>(null)
   // 后端以 SUMMARY_CHANGED 拒绝生成时，重读简略表会让旧任务/勾选被清空；这条说明单独保留到下一次生成或换工程。
   const [summaryChangedNotice, setSummaryChangedNotice] = useState<string | null>(null)
   const [openingExportedPath, setOpeningExportedPath] = useState<string | null>(null)
@@ -99,6 +104,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
 
   const destinationId = useId()
   const destinationHintId = useId()
+  const pickErrorId = useId()
 
   // ---- 可变引用：异步落地守卫 + 跨渲染的最新业务状态 ----
   const isLive = useRef(true)
@@ -114,6 +120,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
   const jobSeq = useRef(0)
   const exportSeq = useRef(0)
   const exportingRef = useRef(false)
+  const pickingDestinationRef = useRef(false)
 
   const updateJob = useCallback((updater: JobUpdater) => {
     const next = updater(jobRef.current)
@@ -139,6 +146,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
     setSelection(new Set<string>())
     setExportPhase({ phase: 'idle' })
     setExportFeedback(null)
+    setPickDirectoryError(null)
     setOpeningExportedPath(null)
     setFeedback(null)
     setQuery('')
@@ -544,12 +552,43 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
   const destinationTrimmed = destination.trim()
   const destinationFilled = destinationTrimmed.length > 0
   const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed)
-  const destinationHint = !destinationFilled
-    ? '请填写绝对路径的目录，例如 D:\\交回（或网络共享 \\\\服务器\\共享）。'
-    : destinationValid
-      ? '已填写绝对路径。导出只写入这个目录，不会覆盖已有同名文件。'
-      : '导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。'
+  const directoryPicker = typeof pickDirectory === 'function' ? pickDirectory : undefined
+  const destinationHint =
+    (!destinationFilled
+      ? '请填写绝对路径的目录，例如 D:\\交回（或网络共享 \\\\服务器\\共享）。'
+      : destinationValid
+        ? '已填写绝对路径。导出只写入这个目录，不会覆盖已有同名文件。'
+        : '导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。') +
+    (directoryPicker ? ' 也可点「选择文件夹…」选择本机目录。' : '')
   const exporting = exportPhase.phase === 'exporting'
+
+  const handlePickDirectory = async () => {
+    if (!directoryPicker || pickingDestinationRef.current || exportingRef.current) return
+    pickingDestinationRef.current = true
+    setPickingDestination(true)
+    setPickDirectoryError(null)
+    const pickedForProject = projectId
+    try {
+      const selected = await directoryPicker()
+      if (!isLive.current || projectIdRef.current !== pickedForProject) return
+      if (typeof selected === 'string' && selected.trim() !== '') {
+        // 与手动修改目录一致：写入同一个受控输入框，并作废旧导出结果；不自动提交导出。
+        setDestination(selected.trim())
+        setExportPhase((phase) =>
+          phase.phase === 'failed' || phase.phase === 'done' ? { phase: 'idle' } : phase,
+        )
+        setExportFeedback(null)
+      }
+      // 取消（null/空串）：不改目录、不清旧结果。
+    } catch (error) {
+      if (!isLive.current || projectIdRef.current !== pickedForProject) return
+      const info = errorMessageOf(error)
+      setPickDirectoryError(info.message.trim() || '未知错误')
+    } finally {
+      pickingDestinationRef.current = false
+      if (isLive.current) setPickingDestination(false)
+    }
+  }
 
   const handleExport = async () => {
     if (exportingRef.current) return
@@ -819,20 +858,34 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
                     value={destination}
                     onChange={(event) => {
                       setDestination(event.target.value)
+                      setPickDirectoryError(null)
                       if (exportPhase.phase === 'failed' || exportPhase.phase === 'done') setExportPhase({ phase: 'idle' })
                     }}
                     placeholder={'例如 D:\\交回'}
-                    disabled={exporting}
+                    disabled={exporting || pickingDestination}
                     spellCheck={false}
                     autoComplete="off"
                     aria-invalid={destinationFilled && !destinationValid}
-                    aria-describedby={destinationHintId}
+                    aria-describedby={
+                      pickDirectoryError ? `${destinationHintId} ${pickErrorId}` : destinationHintId
+                    }
                     style={{ flex: '1 1 320px' }}
                   />
+                  {directoryPicker ? (
+                    <button
+                      type="button"
+                      className="ntfhjs-btn"
+                      data-testid="export-directory-pick"
+                      onClick={() => void handlePickDirectory()}
+                      disabled={exporting || pickingDestination}
+                    >
+                      {pickingDestination ? '正在选择…' : '选择文件夹…'}
+                    </button>
+                  ) : null}
                   <button
                     type="submit"
                     className="ntfhjs-btn ntfhjs-btn-primary"
-                    disabled={exporting || !destinationValid}
+                    disabled={exporting || pickingDestination || !destinationValid}
                   >
                     {exporting
                       ? '正在导出…'
@@ -851,6 +904,16 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }: Resul
                 >
                   {destinationHint}
                 </p>
+                {pickDirectoryError ? (
+                  <p
+                    id={pickErrorId}
+                    role="alert"
+                    data-testid="export-directory-pick-error"
+                    style={mutedText({ margin: 0, fontSize: 12, color: toneColor.danger })}
+                  >
+                    无法打开文件夹选择窗口：{pickDirectoryError}。仍可直接填写绝对路径后导出。
+                  </p>
+                ) : null}
               </form>
 
               {exportPhase.phase === 'failed' ? (

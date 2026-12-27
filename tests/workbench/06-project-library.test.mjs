@@ -760,3 +760,139 @@ test('点击已有项目卡片或“打开项目”按钮，准确把对应项�
   await user.click(within(card2).getByText('D:\\工程资料\\滨江酒店空调改造'))
   assert.deepEqual(opened, ['p-beta', 'p-alpha', 'p-beta'])
 })
+
+test('06 新建项目：选择文件夹后回填绝对路径并原样提交；选择中锁定表单，改选后旧目录错误消失', async () => {
+  const user = userEvent.setup()
+  const gate = deferred()
+  let pickCalls = 0
+  const created = makeProject('p-picked', '星河办公楼空调工程', 'E:\\所选\\新工程')
+  const createCalls = []
+  const opened = []
+  const api = baseApi({
+    listProjects: async () => [],
+    createProject: async (input) => {
+      createCalls.push(input)
+      return created
+    },
+    getProgress: async (projectId) => makeProgress(projectId, [], 'project_prep'),
+  })
+  const pickDirectory = async () => {
+    pickCalls += 1
+    return gate.promise
+  }
+  render(createElement(ProjectLibrary, { api, onOpenProject: (id) => opened.push(id), pickDirectory }))
+  await waitFor(() => assert.ok(screen.getByRole('heading', { name: '还没有项目' })))
+  const { dialog } = await openNewProjectDialog(user)
+  const { nameInput, directoryInput } = fieldsOf(dialog)
+  const pickButton = within(dialog).getByTestId('project-directory-pick')
+  assert.equal(pickButton.textContent, '选择文件夹…')
+
+  // 先制造一个目录校验错误，确认选择成功后走的是与手填相同的错误清理路径。
+  await user.type(nameInput, '星河办公楼空调工程')
+  await user.type(directoryInput, '相对路径')
+  await user.click(submitButton(dialog))
+  await within(dialog).findByRole('alert')
+  assert.equal(createCalls.length, 0)
+
+  await user.click(pickButton)
+  await waitFor(() => assert.equal(pickButton.textContent, '正在选择…'))
+  assert.equal(pickButton.disabled, true)
+  assert.equal(directoryInput.disabled, true)
+  assert.equal(nameInput.disabled, true)
+  assert.equal(submitButton(dialog).disabled, true)
+  assert.equal(within(dialog).getByRole('button', { name: '取消' }).disabled, true)
+  assert.equal(dialog.getAttribute('aria-busy'), 'true')
+
+  await act(async () => {
+    gate.resolve('  E:\\所选\\新工程  ')
+  })
+  await waitFor(() => assert.equal(directoryInput.value, 'E:\\所选\\新工程'))
+  await waitFor(() => assert.equal(within(dialog).queryByRole('alert'), null))
+  assert.equal(directoryInput.disabled, false)
+  assert.equal(pickButton.disabled, false)
+  assert.equal(pickButton.textContent, '选择文件夹…')
+  assert.equal(within(dialog).getByRole('button', { name: '取消' }).disabled, false)
+  assert.equal(dialog.getAttribute('aria-busy'), 'false')
+  assert.equal(pickCalls, 1)
+
+  await user.click(submitButton(dialog))
+  await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
+  assert.equal(createCalls.length, 1)
+  assert.deepEqual(createCalls[0], { name: '星河办公楼空调工程', directory: 'E:\\所选\\新工程' })
+  assert.deepEqual(opened, ['p-picked'])
+})
+
+test('06 新建项目：取消选择不改值；选择器失败有可读提示且仍能修改手填目录提交', async () => {
+  const user = userEvent.setup()
+  let outcome = 'cancel'
+  let pickCalls = 0
+  const pickDirectory = async () => {
+    pickCalls += 1
+    if (outcome === 'cancel') return null
+    throw new Error('系统不支持文件夹选择')
+  }
+  const created = makeProject('p-manual', '手填工程', 'D:\\手填\\工程-二期')
+  const createCalls = []
+  const opened = []
+  const api = baseApi({
+    listProjects: async () => [],
+    createProject: async (input) => {
+      createCalls.push(input)
+      return created
+    },
+    getProgress: async (projectId) => makeProgress(projectId, [], 'project_prep'),
+  })
+  render(createElement(ProjectLibrary, { api, onOpenProject: (id) => opened.push(id), pickDirectory }))
+  await waitFor(() => assert.ok(screen.getByRole('heading', { name: '还没有项目' })))
+  const { dialog } = await openNewProjectDialog(user)
+  const { nameInput, directoryInput } = fieldsOf(dialog)
+  await user.type(nameInput, '手填工程')
+  await user.type(directoryInput, 'D:\\手填\\工程')
+  const pickButton = within(dialog).getByTestId('project-directory-pick')
+
+  await user.click(pickButton)
+  await waitFor(() => assert.equal(pickCalls, 1))
+  await waitFor(() => assert.equal(pickButton.disabled, false))
+  assert.equal(directoryInput.value, 'D:\\手填\\工程')
+  assert.equal(within(dialog).queryByTestId('project-directory-pick-error'), null)
+  assert.equal(within(dialog).queryByRole('alert'), null)
+
+  outcome = 'fail'
+  await user.click(pickButton)
+  await waitFor(() => assert.ok(within(dialog).getByTestId('project-directory-pick-error')))
+  const error = within(dialog).getByTestId('project-directory-pick-error')
+  assert.equal(error.getAttribute('role'), 'alert')
+  assert.match(error.textContent, /无法打开文件夹选择窗口/)
+  assert.match(error.textContent, /系统不支持文件夹选择/)
+  assert.match(error.textContent, /仍可直接输入绝对路径/)
+  assert.equal(pickCalls, 2)
+  assert.equal(directoryInput.value, 'D:\\手填\\工程')
+  assert.equal(nameInput.value, '手填工程')
+  assert.equal(directoryInput.disabled, false)
+  assert.ok((directoryInput.getAttribute('aria-describedby') ?? '').split(' ').includes(error.id))
+  assert.equal(error.id.length > 0, true)
+
+  // 手改目录即可清掉选择器错误；提交仍发出真实的手填路径。
+  await user.type(directoryInput, '-二期')
+  await waitFor(() => assert.equal(within(dialog).queryByTestId('project-directory-pick-error'), null))
+  assert.equal(directoryInput.value, 'D:\\手填\\工程-二期')
+  assert.equal(directoryInput.getAttribute('aria-invalid'), null)
+  await user.click(submitButton(dialog))
+  await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
+  assert.equal(createCalls.length, 1)
+  assert.deepEqual(createCalls[0], { name: '手填工程', directory: 'D:\\手填\\工程-二期' })
+  assert.deepEqual(opened, ['p-manual'])
+})
+
+test('06 新建项目：宿主未提供选择器时仍可手动输入绝对路径，不出现「选择文件夹…」按钮', async () => {
+  const user = userEvent.setup()
+  renderLibrary(baseApi({ listProjects: async () => [] }))
+  await waitFor(() => assert.ok(screen.getByRole('heading', { name: '还没有项目' })))
+  const { dialog } = await openNewProjectDialog(user)
+  const { directoryInput } = fieldsOf(dialog)
+  assert.equal(within(dialog).queryByTestId('project-directory-pick'), null)
+  assert.equal(directoryInput.disabled, false)
+  assert.equal(within(dialog).getByLabelText(/^项目目录/), directoryInput)
+  assert.ok(dialog.textContent.includes('请填写绝对路径'))
+  assert.equal(dialog.textContent.includes('选择文件夹'), false)
+})

@@ -1,11 +1,12 @@
 /**
- * 新建项目弹窗：名称 + 项目目录（绝对路径文本输入）。
+ * 新建项目弹窗：名称 + 项目目录（可手填绝对路径，也可用系统文件夹选择器）。
  * 提交失败时保留全部输入并把后端错误显示在对应字段/表单附近；
  * 提交中用 ref 同步锁 + disabled 双保险，防止连点创建出两个项目。
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { CreateProjectInput, ProjectRecord } from '../../contracts/types.js'
+import type { DirectoryPicker } from '../directory-choice.js'
 import { CloseIcon } from './icons.js'
 import { mapCreateError, validateNewProjectForm, type NewProjectFieldErrors } from './model.js'
 
@@ -14,6 +15,8 @@ export interface NewProjectDialogProps {
   onCreate: (input: CreateProjectInput) => Promise<ProjectRecord>
   /** 取消（按钮、Esc、点遮罩）；仅在非提交中调用。 */
   onCancel: () => void
+  /** 可选文件夹选择器；不传/为 null 时只显示手动绝对路径输入。 */
+  pickDirectory?: DirectoryPicker | null
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -25,7 +28,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
-export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) {
+export function NewProjectDialog({ onCreate, onCancel, pickDirectory }: NewProjectDialogProps) {
   const baseId = useId()
   const titleId = `${baseId}-title`
   const descId = `${baseId}-desc`
@@ -34,13 +37,17 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
   const nameErrorId = `${baseId}-name-error`
   const dirErrorId = `${baseId}-directory-error`
   const dirHintId = `${baseId}-directory-hint`
+  const pickErrorId = `${baseId}-directory-pick-error`
 
   const [name, setName] = useState('')
   const [directory, setDirectory] = useState('')
   const [errors, setErrors] = useState<NewProjectFieldErrors>({})
   const [submitting, setSubmitting] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [pickError, setPickError] = useState<string | null>(null)
 
   const submittingRef = useRef(false)
+  const pickBusyRef = useRef(false)
   const mountedRef = useRef(true)
   const dialogRef = useRef<HTMLDivElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
@@ -58,7 +65,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
   }, [])
 
   function requestClose() {
-    if (submittingRef.current) return
+    if (submittingRef.current || pickBusyRef.current) return
     onCancel()
   }
 
@@ -100,7 +107,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     // 同步锁：同一帧内的第二次提交（含直接 submit 事件）在这里就被拦下。
-    if (submittingRef.current) return
+    if (submittingRef.current || pickBusyRef.current) return
     const result = validateNewProjectForm({ name, directory })
     if (!result.ok) {
       setErrors(result.errors)
@@ -131,12 +138,39 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
 
   function handleDirectoryChange(value: string) {
     setDirectory(value)
+    setPickError(null)
     setErrors((prev) =>
       prev.directory || prev.form
         ? { ...prev, directory: undefined, form: undefined, code: undefined }
         : prev,
     )
   }
+
+  async function handlePickDirectory() {
+    if (!pickDirectory || submittingRef.current || pickBusyRef.current) return
+    pickBusyRef.current = true
+    setPicking(true)
+    setPickError(null)
+    try {
+      const selected = await pickDirectory()
+      if (!mountedRef.current) return
+      if (typeof selected === 'string' && selected.trim() !== '') {
+        // 复用与手动输入完全相同的目录写入路径：清掉旧的目录/表单错误。
+        handleDirectoryChange(selected.trim())
+      }
+      // null / 空串代表用户取消选择：保留原值和原错误，不触碰表单。
+    } catch (error) {
+      if (!mountedRef.current) return
+      const message =
+        error instanceof Error && error.message.trim() ? error.message.trim() : String(error).trim() || '未知错误'
+      setPickError(message)
+    } finally {
+      pickBusyRef.current = false
+      if (mountedRef.current) setPicking(false)
+    }
+  }
+
+  const busy = submitting || picking
 
   return (
     <div
@@ -152,7 +186,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        aria-busy={submitting}
+        aria-busy={busy}
       >
         <div className="ntfhjs-pl-dialog-head">
           <div className="ntfhjs-pl-dialog-heading">
@@ -165,7 +199,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
             type="button"
             className="ntfhjs-pl-icon-btn"
             onClick={requestClose}
-            disabled={submitting}
+            disabled={busy}
             aria-label="关闭新建项目对话框"
           >
             <CloseIcon />
@@ -174,7 +208,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
         <p id={descId} className="ntfhjs-pl-dialog-desc">
           给项目起个名字，并指定一个独立的工程目录。创建成功后会自动打开这个项目。
         </p>
-        <form className="ntfhjs-pl-form" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+        <form className="ntfhjs-pl-form" onSubmit={handleSubmit} noValidate aria-busy={busy}>
           <div className="ntfhjs-pl-field">
             <label htmlFor={nameId} className="ntfhjs-pl-label">
               项目名称
@@ -194,7 +228,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
               autoComplete="off"
               spellCheck={false}
               required
-              disabled={submitting}
+              disabled={busy}
               aria-invalid={errors.name ? true : undefined}
               aria-describedby={errors.name ? nameErrorId : undefined}
             />
@@ -212,29 +246,53 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
                 *
               </span>
             </label>
-            <input
-              ref={dirRef}
-              id={dirId}
-              name="projectDirectory"
-              className="ntfhjs-pl-input"
-              type="text"
-              value={directory}
-              onChange={(event) => handleDirectoryChange(event.target.value)}
-              placeholder="例如：D:\工程资料\滨江酒店中央空调"
-              autoComplete="off"
-              spellCheck={false}
-              autoCapitalize="off"
-              required
-              disabled={submitting}
-              aria-invalid={errors.directory ? true : undefined}
-              aria-describedby={errors.directory ? `${dirHintId} ${dirErrorId}` : dirHintId}
-            />
+            <div className="ntfhjs-pl-dir-row">
+              <input
+                ref={dirRef}
+                id={dirId}
+                name="projectDirectory"
+                className="ntfhjs-pl-input"
+                type="text"
+                value={directory}
+                onChange={(event) => handleDirectoryChange(event.target.value)}
+                placeholder="例如：D:\工程资料\滨江酒店中央空调"
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="off"
+                required
+                disabled={busy}
+                aria-invalid={errors.directory ? true : undefined}
+                aria-describedby={
+                  [errors.directory ? `${dirHintId} ${dirErrorId}` : dirHintId, pickError ? pickErrorId : '']
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
+              />
+              {pickDirectory ? (
+                <button
+                  type="button"
+                  className="ntfhjs-pl-btn ntfhjs-pl-btn--outline ntfhjs-pl-dir-pick"
+                  data-testid="project-directory-pick"
+                  onClick={() => void handlePickDirectory()}
+                  disabled={busy}
+                >
+                  {picking ? '正在选择…' : '选择文件夹…'}
+                </button>
+              ) : null}
+            </div>
             <p id={dirHintId} className="ntfhjs-pl-hint">
-              请填写绝对路径。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。
+              {pickDirectory
+                ? '可直接填写绝对路径，也可点「选择文件夹…」选择本机文件夹。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。'
+                : '请填写绝对路径。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。'}
             </p>
             {errors.directory ? (
               <p id={dirErrorId} className="ntfhjs-pl-field-error" role="alert">
                 {errors.directory}
+              </p>
+            ) : null}
+            {pickError ? (
+              <p id={pickErrorId} className="ntfhjs-pl-field-error" role="alert" data-testid="project-directory-pick-error">
+                无法打开文件夹选择窗口：{pickError}。仍可直接输入绝对路径。
               </p>
             ) : null}
           </div>
@@ -248,7 +306,7 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
           ) : null}
 
           <span className="ntfhjs-pl-sr-only" role="status" aria-live="polite">
-            {submitting ? '正在创建项目，请稍候…' : ''}
+            {picking ? '正在打开文件夹选择窗口…' : submitting ? '正在创建项目，请稍候…' : ''}
           </span>
 
           <div className="ntfhjs-pl-dialog-actions">
@@ -256,15 +314,15 @@ export function NewProjectDialog({ onCreate, onCancel }: NewProjectDialogProps) 
               type="button"
               className="ntfhjs-pl-btn ntfhjs-pl-btn--ghost"
               onClick={requestClose}
-              disabled={submitting}
+              disabled={busy}
             >
               取消
             </button>
             <button
               type="submit"
               className="ntfhjs-pl-btn ntfhjs-pl-btn--primary"
-              disabled={submitting}
-              aria-disabled={submitting}
+              disabled={busy}
+              aria-disabled={busy}
             >
               {submitting ? (
                 <>

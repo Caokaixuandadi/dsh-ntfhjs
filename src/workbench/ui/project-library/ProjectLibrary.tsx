@@ -10,6 +10,7 @@ import { useCallback, useId, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { WorkbenchApi } from '../../contracts/api.js'
 import type { CreateProjectInput, ProjectRecord } from '../../contracts/types.js'
+import type { DirectoryPicker } from '../directory-choice.js'
 import { NewProjectDialog } from './NewProjectDialog.js'
 import { ProjectCard } from './ProjectCard.js'
 import { AlertIcon, InfoIcon, PlusIcon, RefreshIcon } from './icons.js'
@@ -22,6 +23,8 @@ export interface ProjectLibraryProps {
   /** 打开项目（进入项目详情路由/视图）。点卡片、点“打开项目”或新建成功后调用。 */
   onOpenProject?: (projectId: string) => void
   className?: string
+  /** 可选的文件夹选择器；不传/为 null 时新建弹窗只保留绝对路径手动输入。 */
+  pickDirectory?: DirectoryPicker | null
 }
 
 type NewProjectTrigger = (event: ReactMouseEvent<HTMLButtonElement>) => void
@@ -104,7 +107,7 @@ function LibraryError({ message, code, onRetry }: LibraryErrorProps) {
   )
 }
 
-export function ProjectLibrary({ api, onOpenProject, className }: ProjectLibraryProps) {
+export function ProjectLibrary({ api, onOpenProject, className, pickDirectory }: ProjectLibraryProps) {
   const { list, progress, reloadList, retryProgress, createProject } = useProjectLibrary(api)
   const [dialogOpen, setDialogOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
@@ -227,7 +230,9 @@ export function ProjectLibrary({ api, onOpenProject, className }: ProjectLibrary
         </div>
       </div>
 
-      {dialogOpen ? <NewProjectDialog onCreate={handleCreate} onCancel={closeDialog} /> : null}
+      {dialogOpen ? (
+        <NewProjectDialog onCreate={handleCreate} onCancel={closeDialog} pickDirectory={pickDirectory} />
+      ) : null}
     </section>
   )
 }

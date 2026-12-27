@@ -36,7 +36,7 @@ function toSummaryPhase(view) {
  * 只通过 WorkbenchApi 工作（不直接读写文件、不重新计算负荷、不伪造任务）；
  * 所有异步结果在落地前都校验当前工程/简略表版本/请求序号，防止旧响应污染新状态。
  */
-export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
+export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize, pickDirectory }) {
     const [summary, setSummary] = useState({ phase: 'loading' });
     const [refreshingSummary, setRefreshingSummary] = useState(false);
     const [states, setStates] = useState({ phase: 'idle' });
@@ -46,6 +46,8 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     const [destination, setDestination] = useState('');
     const [feedback, setFeedback] = useState(null);
     const [exportFeedback, setExportFeedback] = useState(null);
+    const [pickingDestination, setPickingDestination] = useState(false);
+    const [pickDirectoryError, setPickDirectoryError] = useState(null);
     // 后端以 SUMMARY_CHANGED 拒绝生成时，重读简略表会让旧任务/勾选被清空；这条说明单独保留到下一次生成或换工程。
     const [summaryChangedNotice, setSummaryChangedNotice] = useState(null);
     const [openingExportedPath, setOpeningExportedPath] = useState(null);
@@ -55,6 +57,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     const [sort, setSort] = useState(null);
     const destinationId = useId();
     const destinationHintId = useId();
+    const pickErrorId = useId();
     // ---- 可变引用：异步落地守卫 + 跨渲染的最新业务状态 ----
     const isLive = useRef(true);
     const projectIdRef = useRef(projectId);
@@ -69,6 +72,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     const jobSeq = useRef(0);
     const exportSeq = useRef(0);
     const exportingRef = useRef(false);
+    const pickingDestinationRef = useRef(false);
     const updateJob = useCallback((updater) => {
         const next = updater(jobRef.current);
         if (next !== jobRef.current) {
@@ -92,6 +96,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
         setSelection(new Set());
         setExportPhase({ phase: 'idle' });
         setExportFeedback(null);
+        setPickDirectoryError(null);
         setOpeningExportedPath(null);
         setFeedback(null);
         setQuery('');
@@ -477,12 +482,45 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     const destinationTrimmed = destination.trim();
     const destinationFilled = destinationTrimmed.length > 0;
     const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed);
-    const destinationHint = !destinationFilled
+    const directoryPicker = typeof pickDirectory === 'function' ? pickDirectory : undefined;
+    const destinationHint = (!destinationFilled
         ? '请填写绝对路径的目录，例如 D:\\交回（或网络共享 \\\\服务器\\共享）。'
         : destinationValid
             ? '已填写绝对路径。导出只写入这个目录，不会覆盖已有同名文件。'
-            : '导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。';
+            : '导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。') +
+        (directoryPicker ? ' 也可点「选择文件夹…」选择本机目录。' : '');
     const exporting = exportPhase.phase === 'exporting';
+    const handlePickDirectory = async () => {
+        if (!directoryPicker || pickingDestinationRef.current || exportingRef.current)
+            return;
+        pickingDestinationRef.current = true;
+        setPickingDestination(true);
+        setPickDirectoryError(null);
+        const pickedForProject = projectId;
+        try {
+            const selected = await directoryPicker();
+            if (!isLive.current || projectIdRef.current !== pickedForProject)
+                return;
+            if (typeof selected === 'string' && selected.trim() !== '') {
+                // 与手动修改目录一致：写入同一个受控输入框，并作废旧导出结果；不自动提交导出。
+                setDestination(selected.trim());
+                setExportPhase((phase) => phase.phase === 'failed' || phase.phase === 'done' ? { phase: 'idle' } : phase);
+                setExportFeedback(null);
+            }
+            // 取消（null/空串）：不改目录、不清旧结果。
+        }
+        catch (error) {
+            if (!isLive.current || projectIdRef.current !== pickedForProject)
+                return;
+            const info = errorMessageOf(error);
+            setPickDirectoryError(info.message.trim() || '未知错误');
+        }
+        finally {
+            pickingDestinationRef.current = false;
+            if (isLive.current)
+                setPickingDestination(false);
+        }
+    };
     const handleExport = async () => {
         if (exportingRef.current)
             return;
@@ -593,9 +631,10 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                                     void handleExport();
                                 }, style: { display: 'flex', flexDirection: 'column', gap: 6 }, children: [_jsx("label", { htmlFor: destinationId, style: { fontSize: 13, fontWeight: 550, color: tokens.labelPrimary }, children: "\u5BFC\u51FA\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09" }), _jsxs("div", { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }, children: [_jsx("input", { id: destinationId, className: "ntfhjs-input", type: "text", value: destination, onChange: (event) => {
                                                     setDestination(event.target.value);
+                                                    setPickDirectoryError(null);
                                                     if (exportPhase.phase === 'failed' || exportPhase.phase === 'done')
                                                         setExportPhase({ phase: 'idle' });
-                                                }, placeholder: '例如 D:\\交回', disabled: exporting, spellCheck: false, autoComplete: "off", "aria-invalid": destinationFilled && !destinationValid, "aria-describedby": destinationHintId, style: { flex: '1 1 320px' } }), _jsx("button", { type: "submit", className: "ntfhjs-btn ntfhjs-btn-primary", disabled: exporting || !destinationValid, children: exporting
+                                                }, placeholder: '例如 D:\\交回', disabled: exporting || pickingDestination, spellCheck: false, autoComplete: "off", "aria-invalid": destinationFilled && !destinationValid, "aria-describedby": pickDirectoryError ? `${destinationHintId} ${pickErrorId}` : destinationHintId, style: { flex: '1 1 320px' } }), directoryPicker ? (_jsx("button", { type: "button", className: "ntfhjs-btn", "data-testid": "export-directory-pick", onClick: () => void handlePickDirectory(), disabled: exporting || pickingDestination, children: pickingDestination ? '正在选择…' : '选择文件夹…' })) : null, _jsx("button", { type: "submit", className: "ntfhjs-btn ntfhjs-btn-primary", disabled: exporting || pickingDestination || !destinationValid, children: exporting
                                                     ? '正在导出…'
                                                     : exportPendingReviewCount > 0
                                                         ? `导出 ${exportSucceededCount} 间计算书（含 ${exportPendingReviewCount} 间待核对）`
@@ -603,7 +642,7 @@ export function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                                             margin: 0,
                                             fontSize: 12,
                                             color: destinationFilled && !destinationValid ? toneColor.danger : tokens.labelSecondary,
-                                        }), children: destinationHint })] }), exportPhase.phase === 'failed' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 6 }, children: [_jsxs(Notice, { tone: "danger", children: [_jsx("strong", { children: "\u5BFC\u51FA\u5931\u8D25" }), exportPhase.error.code ? `（${exportPhase.error.code}）` : '', "\uFF1A", exportPhase.error.message] }), exportPhase.destination ? (_jsx("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "\u8BF7\u68C0\u67E5\u300C\u5BFC\u51FA\u76EE\u5F55\u300D\u662F\u5426\u6309\u63D0\u793A\u586B\u5199\u6B63\u786E\u540E\u91CD\u8BD5\u3002" })) : null] })) : null, exportPhase.phase === 'done' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 8 }, "data-testid": "export-result", children: [_jsxs(Notice, { tone: exportPhase.result.files.length > 0 && exportResultPendingCount === 0 ? 'success' : 'warning', children: [exportPhase.result.files.length > 0
+                                        }), children: destinationHint }), pickDirectoryError ? (_jsxs("p", { id: pickErrorId, role: "alert", "data-testid": "export-directory-pick-error", style: mutedText({ margin: 0, fontSize: 12, color: toneColor.danger }), children: ["\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\u5939\u9009\u62E9\u7A97\u53E3\uFF1A", pickDirectoryError, "\u3002\u4ECD\u53EF\u76F4\u63A5\u586B\u5199\u7EDD\u5BF9\u8DEF\u5F84\u540E\u5BFC\u51FA\u3002"] })) : null] }), exportPhase.phase === 'failed' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 6 }, children: [_jsxs(Notice, { tone: "danger", children: [_jsx("strong", { children: "\u5BFC\u51FA\u5931\u8D25" }), exportPhase.error.code ? `（${exportPhase.error.code}）` : '', "\uFF1A", exportPhase.error.message] }), exportPhase.destination ? (_jsx("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "\u8BF7\u68C0\u67E5\u300C\u5BFC\u51FA\u76EE\u5F55\u300D\u662F\u5426\u6309\u63D0\u793A\u586B\u5199\u6B63\u786E\u540E\u91CD\u8BD5\u3002" })) : null] })) : null, exportPhase.phase === 'done' ? (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', gap: 8 }, "data-testid": "export-result", children: [_jsxs(Notice, { tone: exportPhase.result.files.length > 0 && exportResultPendingCount === 0 ? 'success' : 'warning', children: [exportPhase.result.files.length > 0
                                                 ? exportResultPendingCount > 0
                                                     ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件，其中 ${exportResultPendingCount} 个文件待核对（共 ${exportResultWarningCount} 项警告）。输入假设仍需设计人确认，确认前不要直接使用；导出不会清除这些警告。`
                                                     : `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。`

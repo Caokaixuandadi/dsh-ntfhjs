@@ -165,6 +165,74 @@ function createWorkbenchClient(options = {}) {
   };
 }
 
+// src/workbench/client/directory-picker.ts
+function nonEmptyPath(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+function resolveDshDirectoryPicker(sources) {
+  const desktop = sources.desktop;
+  if (desktop && typeof desktop === "object" && typeof desktop.pick === "function") {
+    const pick = desktop.pick.bind(desktop);
+    return async () => nonEmptyPath(await pick());
+  }
+  if (sources.backendKind === "browse") return void 0;
+  const workspace = sources.workspace;
+  if (workspace && typeof workspace === "object" && typeof workspace.pickDirectory === "function") {
+    const pick = workspace.pickDirectory.bind(workspace);
+    return async () => nonEmptyPath(await pick());
+  }
+  return void 0;
+}
+var defaultPicker;
+var listeners = /* @__PURE__ */ new Set();
+function getDefaultDirectoryPicker() {
+  return defaultPicker;
+}
+function subscribeDefaultDirectoryPicker(listener) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function setDefaultDirectoryPicker(picker) {
+  if (picker === defaultPicker) return;
+  defaultPicker = picker;
+  for (const listener of [...listeners]) listener();
+}
+function clearDefaultDirectoryPicker(picker) {
+  if (defaultPicker === picker) setDefaultDirectoryPicker(void 0);
+}
+function pickerSources(workspace) {
+  const host = globalThis;
+  const advertisement = host.__DSH_DIRECTORY_PICKER_BACKEND__;
+  return {
+    desktop: host.__DSH_DIRECTORY_PICKER__,
+    workspace,
+    backendKind: advertisement && typeof advertisement === "object" ? advertisement.kind : void 0
+  };
+}
+function installDefaultDirectoryPicker(ctx) {
+  const register = (scope, workspace2, useOuterEffect) => {
+    const effect = useOuterEffect ? ctx.effect : scope.effect?.bind(scope) ?? ctx.effect;
+    effect(() => {
+      const picker = resolveDshDirectoryPicker(pickerSources(workspace2));
+      if (!picker) return () => {
+      };
+      setDefaultDirectoryPicker(picker);
+      return () => clearDefaultDirectoryPicker(picker);
+    }, "dsh-ntfhjs: workbench directory picker");
+  };
+  if (typeof ctx.inject === "function") {
+    ctx.inject(["uiWorkspace"], (scope) => {
+      const workspace2 = scope && typeof scope.get === "function" ? scope.get("uiWorkspace") : scope?.uiWorkspace;
+      register(scope ?? {}, workspace2, false);
+    });
+    return;
+  }
+  const workspace = typeof ctx.get === "function" ? ctx.get("uiWorkspace") : void 0;
+  if (workspace !== void 0) register({}, workspace, true);
+}
+
 // src/workbench/ui/project-library/ProjectLibrary.tsx
 var import_react3 = require("react");
 
@@ -376,7 +444,7 @@ var FOCUSABLE_SELECTOR = [
   "a[href]",
   '[tabindex]:not([tabindex="-1"])'
 ].join(",");
-function NewProjectDialog({ onCreate, onCancel }) {
+function NewProjectDialog({ onCreate, onCancel, pickDirectory }) {
   const baseId = (0, import_react.useId)();
   const titleId = `${baseId}-title`;
   const descId = `${baseId}-desc`;
@@ -385,11 +453,15 @@ function NewProjectDialog({ onCreate, onCancel }) {
   const nameErrorId = `${baseId}-name-error`;
   const dirErrorId = `${baseId}-directory-error`;
   const dirHintId = `${baseId}-directory-hint`;
+  const pickErrorId = `${baseId}-directory-pick-error`;
   const [name, setName] = (0, import_react.useState)("");
   const [directory, setDirectory] = (0, import_react.useState)("");
   const [errors, setErrors] = (0, import_react.useState)({});
   const [submitting, setSubmitting] = (0, import_react.useState)(false);
+  const [picking, setPicking] = (0, import_react.useState)(false);
+  const [pickError, setPickError] = (0, import_react.useState)(null);
   const submittingRef = (0, import_react.useRef)(false);
+  const pickBusyRef = (0, import_react.useRef)(false);
   const mountedRef = (0, import_react.useRef)(true);
   const dialogRef = (0, import_react.useRef)(null);
   const nameRef = (0, import_react.useRef)(null);
@@ -404,7 +476,7 @@ function NewProjectDialog({ onCreate, onCancel }) {
     nameRef.current?.focus();
   }, []);
   function requestClose() {
-    if (submittingRef.current) return;
+    if (submittingRef.current || pickBusyRef.current) return;
     onCancel();
   }
   function handleBackdropMouseDown(event) {
@@ -442,7 +514,7 @@ function NewProjectDialog({ onCreate, onCancel }) {
   }
   async function handleSubmit(event) {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || pickBusyRef.current) return;
     const result = validateNewProjectForm({ name, directory });
     if (!result.ok) {
       setErrors(result.errors);
@@ -470,10 +542,32 @@ function NewProjectDialog({ onCreate, onCancel }) {
   }
   function handleDirectoryChange(value) {
     setDirectory(value);
+    setPickError(null);
     setErrors(
       (prev) => prev.directory || prev.form ? { ...prev, directory: void 0, form: void 0, code: void 0 } : prev
     );
   }
+  async function handlePickDirectory() {
+    if (!pickDirectory || submittingRef.current || pickBusyRef.current) return;
+    pickBusyRef.current = true;
+    setPicking(true);
+    setPickError(null);
+    try {
+      const selected = await pickDirectory();
+      if (!mountedRef.current) return;
+      if (typeof selected === "string" && selected.trim() !== "") {
+        handleDirectoryChange(selected.trim());
+      }
+    } catch (error) {
+      if (!mountedRef.current) return;
+      const message = error instanceof Error && error.message.trim() ? error.message.trim() : String(error).trim() || "未知错误";
+      setPickError(message);
+    } finally {
+      pickBusyRef.current = false;
+      if (mountedRef.current) setPicking(false);
+    }
+  }
+  const busy = submitting || picking;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
     "div",
     {
@@ -490,7 +584,7 @@ function NewProjectDialog({ onCreate, onCancel }) {
           "aria-modal": "true",
           "aria-labelledby": titleId,
           "aria-describedby": descId,
-          "aria-busy": submitting,
+          "aria-busy": busy,
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dialog-head", children: [
               /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dialog-heading", children: [
@@ -503,14 +597,14 @@ function NewProjectDialog({ onCreate, onCancel }) {
                   type: "button",
                   className: "ntfhjs-pl-icon-btn",
                   onClick: requestClose,
-                  disabled: submitting,
+                  disabled: busy,
                   "aria-label": "关闭新建项目对话框",
                   children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CloseIcon, {})
                 }
               )
             ] }),
             /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: descId, className: "ntfhjs-pl-dialog-desc", children: "给项目起个名字，并指定一个独立的工程目录。创建成功后会自动打开这个项目。" }),
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("form", { className: "ntfhjs-pl-form", onSubmit: handleSubmit, noValidate: true, "aria-busy": submitting, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("form", { className: "ntfhjs-pl-form", onSubmit: handleSubmit, noValidate: true, "aria-busy": busy, children: [
               /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-field", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { htmlFor: nameId, className: "ntfhjs-pl-label", children: [
                   "项目名称",
@@ -530,7 +624,7 @@ function NewProjectDialog({ onCreate, onCancel }) {
                     autoComplete: "off",
                     spellCheck: false,
                     required: true,
-                    disabled: submitting,
+                    disabled: busy,
                     "aria-invalid": errors.name ? true : void 0,
                     "aria-describedby": errors.name ? nameErrorId : void 0
                   }
@@ -542,28 +636,46 @@ function NewProjectDialog({ onCreate, onCancel }) {
                   "项目目录",
                   /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-req", "aria-hidden": "true", children: "*" })
                 ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-                  "input",
-                  {
-                    ref: dirRef,
-                    id: dirId,
-                    name: "projectDirectory",
-                    className: "ntfhjs-pl-input",
-                    type: "text",
-                    value: directory,
-                    onChange: (event) => handleDirectoryChange(event.target.value),
-                    placeholder: "例如：D:\\工程资料\\滨江酒店中央空调",
-                    autoComplete: "off",
-                    spellCheck: false,
-                    autoCapitalize: "off",
-                    required: true,
-                    disabled: submitting,
-                    "aria-invalid": errors.directory ? true : void 0,
-                    "aria-describedby": errors.directory ? `${dirHintId} ${dirErrorId}` : dirHintId
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: dirHintId, className: "ntfhjs-pl-hint", children: "请填写绝对路径。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。" }),
-                errors.directory ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: dirErrorId, className: "ntfhjs-pl-field-error", role: "alert", children: errors.directory }) : null
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dir-row", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                    "input",
+                    {
+                      ref: dirRef,
+                      id: dirId,
+                      name: "projectDirectory",
+                      className: "ntfhjs-pl-input",
+                      type: "text",
+                      value: directory,
+                      onChange: (event) => handleDirectoryChange(event.target.value),
+                      placeholder: "例如：D:\\工程资料\\滨江酒店中央空调",
+                      autoComplete: "off",
+                      spellCheck: false,
+                      autoCapitalize: "off",
+                      required: true,
+                      disabled: busy,
+                      "aria-invalid": errors.directory ? true : void 0,
+                      "aria-describedby": [errors.directory ? `${dirHintId} ${dirErrorId}` : dirHintId, pickError ? pickErrorId : ""].filter(Boolean).join(" ") || void 0
+                    }
+                  ),
+                  pickDirectory ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                    "button",
+                    {
+                      type: "button",
+                      className: "ntfhjs-pl-btn ntfhjs-pl-btn--outline ntfhjs-pl-dir-pick",
+                      "data-testid": "project-directory-pick",
+                      onClick: () => void handlePickDirectory(),
+                      disabled: busy,
+                      children: picking ? "正在选择…" : "选择文件夹…"
+                    }
+                  ) : null
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: dirHintId, className: "ntfhjs-pl-hint", children: pickDirectory ? "可直接填写绝对路径，也可点「选择文件夹…」选择本机文件夹。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。" : "请填写绝对路径。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。" }),
+                errors.directory ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: dirErrorId, className: "ntfhjs-pl-field-error", role: "alert", children: errors.directory }) : null,
+                pickError ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { id: pickErrorId, className: "ntfhjs-pl-field-error", role: "alert", "data-testid": "project-directory-pick-error", children: [
+                  "无法打开文件夹选择窗口：",
+                  pickError,
+                  "。仍可直接输入绝对路径。"
+                ] }) : null
               ] }),
               errors.form ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { id: `${baseId}-form-error`, className: "ntfhjs-pl-form-error", role: "alert", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { children: "创建失败" }),
@@ -573,7 +685,7 @@ function NewProjectDialog({ onCreate, onCancel }) {
                   errors.code
                 ] }) : null
               ] }) : null,
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-sr-only", role: "status", "aria-live": "polite", children: submitting ? "正在创建项目，请稍候…" : "" }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-sr-only", role: "status", "aria-live": "polite", children: picking ? "正在打开文件夹选择窗口…" : submitting ? "正在创建项目，请稍候…" : "" }),
               /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dialog-actions", children: [
                 /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
                   "button",
@@ -581,7 +693,7 @@ function NewProjectDialog({ onCreate, onCancel }) {
                     type: "button",
                     className: "ntfhjs-pl-btn ntfhjs-pl-btn--ghost",
                     onClick: requestClose,
-                    disabled: submitting,
+                    disabled: busy,
                     children: "取消"
                   }
                 ),
@@ -590,8 +702,8 @@ function NewProjectDialog({ onCreate, onCancel }) {
                   {
                     type: "submit",
                     className: "ntfhjs-pl-btn ntfhjs-pl-btn--primary",
-                    disabled: submitting,
-                    "aria-disabled": submitting,
+                    disabled: busy,
+                    "aria-disabled": busy,
                     children: submitting ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
                       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-spinner", "aria-hidden": "true" }),
                       "正在创建…"
@@ -1408,8 +1520,11 @@ var PROJECT_LIBRARY_CSS = `
 .ntfhjs-pl .ntfhjs-pl-icon-btn:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
 .ntfhjs-pl .ntfhjs-pl-icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ntfhjs-pl .ntfhjs-pl-icon-btn svg { width: 18px; height: 18px; }
-.ntfhjs-pl-form { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
-.ntfhjs-pl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ntfhjs-pl-form { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+  .ntfhjs-pl-dir-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .ntfhjs-pl-dir-row .ntfhjs-pl-input { flex: 1 1 260px; width: auto; min-width: 0; }
+  .ntfhjs-pl .ntfhjs-pl-dir-pick { flex: none; min-height: 44px; white-space: nowrap; }
+  .ntfhjs-pl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ntfhjs-pl-label { display: inline-flex; align-items: baseline; gap: 3px; font-size: 13px; font-weight: 650; line-height: 1.5; color: var(--pl-text); }
 .ntfhjs-pl-req { color: var(--pl-danger); }
 .ntfhjs-pl-input {
@@ -1572,7 +1687,7 @@ function LibraryError({ message, code, onRetry }) {
     ] })
   ] });
 }
-function ProjectLibrary({ api, onOpenProject, className }) {
+function ProjectLibrary({ api, onOpenProject, className, pickDirectory }) {
   const { list, progress, reloadList, retryProgress, createProject } = useProjectLibrary(api);
   const [dialogOpen, setDialogOpen] = (0, import_react3.useState)(false);
   const triggerRef = (0, import_react3.useRef)(null);
@@ -1668,7 +1783,7 @@ function ProjectLibrary({ api, onOpenProject, className }) {
         ] }) : null
       ] })
     ] }),
-    dialogOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(NewProjectDialog, { onCreate: handleCreate, onCancel: closeDialog }) : null
+    dialogOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(NewProjectDialog, { onCreate: handleCreate, onCancel: closeDialog, pickDirectory }) : null
   ] });
 }
 
@@ -6079,7 +6194,7 @@ function toSummaryPhase(view) {
   }
   return { phase: "failed", error: { message: "工作台返回了无法识别的简略表状态。", code: "UNEXPECTED_RESPONSE" } };
 }
-function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
+function ResultsPanel({ api, projectId, pollIntervalMs, pageSize, pickDirectory }) {
   const [summary, setSummary] = (0, import_react7.useState)({ phase: "loading" });
   const [refreshingSummary, setRefreshingSummary] = (0, import_react7.useState)(false);
   const [states, setStates] = (0, import_react7.useState)({ phase: "idle" });
@@ -6089,6 +6204,8 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
   const [destination, setDestination] = (0, import_react7.useState)("");
   const [feedback, setFeedback] = (0, import_react7.useState)(null);
   const [exportFeedback, setExportFeedback] = (0, import_react7.useState)(null);
+  const [pickingDestination, setPickingDestination] = (0, import_react7.useState)(false);
+  const [pickDirectoryError, setPickDirectoryError] = (0, import_react7.useState)(null);
   const [summaryChangedNotice, setSummaryChangedNotice] = (0, import_react7.useState)(null);
   const [openingExportedPath, setOpeningExportedPath] = (0, import_react7.useState)(null);
   const [pollNonce, setPollNonce] = (0, import_react7.useState)(0);
@@ -6096,6 +6213,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
   const [sort, setSort] = (0, import_react7.useState)(null);
   const destinationId = (0, import_react7.useId)();
   const destinationHintId = (0, import_react7.useId)();
+  const pickErrorId = (0, import_react7.useId)();
   const isLive = (0, import_react7.useRef)(true);
   const projectIdRef = (0, import_react7.useRef)(projectId);
   projectIdRef.current = projectId;
@@ -6107,6 +6225,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
   const jobSeq = (0, import_react7.useRef)(0);
   const exportSeq = (0, import_react7.useRef)(0);
   const exportingRef = (0, import_react7.useRef)(false);
+  const pickingDestinationRef = (0, import_react7.useRef)(false);
   const updateJob = (0, import_react7.useCallback)((updater) => {
     const next = updater(jobRef.current);
     if (next !== jobRef.current) {
@@ -6126,6 +6245,7 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
     setSelection(/* @__PURE__ */ new Set());
     setExportPhase({ phase: "idle" });
     setExportFeedback(null);
+    setPickDirectoryError(null);
     setOpeningExportedPath(null);
     setFeedback(null);
     setQuery("");
@@ -6454,8 +6574,34 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
   const destinationTrimmed = destination.trim();
   const destinationFilled = destinationTrimmed.length > 0;
   const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed);
-  const destinationHint = !destinationFilled ? "请填写绝对路径的目录，例如 D:\\交回（或网络共享 \\\\服务器\\共享）。" : destinationValid ? "已填写绝对路径。导出只写入这个目录，不会覆盖已有同名文件。" : "导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。";
+  const directoryPicker = typeof pickDirectory === "function" ? pickDirectory : void 0;
+  const destinationHint = (!destinationFilled ? "请填写绝对路径的目录，例如 D:\\交回（或网络共享 \\\\服务器\\共享）。" : destinationValid ? "已填写绝对路径。导出只写入这个目录，不会覆盖已有同名文件。" : "导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。") + (directoryPicker ? " 也可点「选择文件夹…」选择本机目录。" : "");
   const exporting = exportPhase.phase === "exporting";
+  const handlePickDirectory = async () => {
+    if (!directoryPicker || pickingDestinationRef.current || exportingRef.current) return;
+    pickingDestinationRef.current = true;
+    setPickingDestination(true);
+    setPickDirectoryError(null);
+    const pickedForProject = projectId;
+    try {
+      const selected = await directoryPicker();
+      if (!isLive.current || projectIdRef.current !== pickedForProject) return;
+      if (typeof selected === "string" && selected.trim() !== "") {
+        setDestination(selected.trim());
+        setExportPhase(
+          (phase) => phase.phase === "failed" || phase.phase === "done" ? { phase: "idle" } : phase
+        );
+        setExportFeedback(null);
+      }
+    } catch (error) {
+      if (!isLive.current || projectIdRef.current !== pickedForProject) return;
+      const info = errorMessageOf(error);
+      setPickDirectoryError(info.message.trim() || "未知错误");
+    } finally {
+      pickingDestinationRef.current = false;
+      if (isLive.current) setPickingDestination(false);
+    }
+  };
   const handleExport = async () => {
     if (exportingRef.current) return;
     const target = exportableJob;
@@ -6703,23 +6849,35 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                         value: destination,
                         onChange: (event) => {
                           setDestination(event.target.value);
+                          setPickDirectoryError(null);
                           if (exportPhase.phase === "failed" || exportPhase.phase === "done") setExportPhase({ phase: "idle" });
                         },
                         placeholder: "例如 D:\\交回",
-                        disabled: exporting,
+                        disabled: exporting || pickingDestination,
                         spellCheck: false,
                         autoComplete: "off",
                         "aria-invalid": destinationFilled && !destinationValid,
-                        "aria-describedby": destinationHintId,
+                        "aria-describedby": pickDirectoryError ? `${destinationHintId} ${pickErrorId}` : destinationHintId,
                         style: { flex: "1 1 320px" }
                       }
                     ),
+                    directoryPicker ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "ntfhjs-btn",
+                        "data-testid": "export-directory-pick",
+                        onClick: () => void handlePickDirectory(),
+                        disabled: exporting || pickingDestination,
+                        children: pickingDestination ? "正在选择…" : "选择文件夹…"
+                      }
+                    ) : null,
                     /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                       "button",
                       {
                         type: "submit",
                         className: "ntfhjs-btn ntfhjs-btn-primary",
-                        disabled: exporting || !destinationValid,
+                        disabled: exporting || pickingDestination || !destinationValid,
                         children: exporting ? "正在导出…" : exportPendingReviewCount > 0 ? `导出 ${exportSucceededCount} 间计算书（含 ${exportPendingReviewCount} 间待核对）` : `导出 ${exportSucceededCount} 间成功计算书`
                       }
                     )
@@ -6735,7 +6893,21 @@ function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
                       }),
                       children: destinationHint
                     }
-                  )
+                  ),
+                  pickDirectoryError ? /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                    "p",
+                    {
+                      id: pickErrorId,
+                      role: "alert",
+                      "data-testid": "export-directory-pick-error",
+                      style: mutedText({ margin: 0, fontSize: 12, color: toneColor.danger }),
+                      children: [
+                        "无法打开文件夹选择窗口：",
+                        pickDirectoryError,
+                        "。仍可直接填写绝对路径后导出。"
+                      ]
+                    }
+                  ) : null
                 ]
               }
             ),
@@ -6859,8 +7031,14 @@ function WorkbenchIcon({ size = 20 }) {
     }
   );
 }
-function WorkbenchPage({ api = defaultApi } = {}) {
+function WorkbenchPage({ api = defaultApi, pickDirectory } = {}) {
   const [selectedProjectId, setSelectedProjectId] = (0, import_react8.useState)(null);
+  const registeredPicker = (0, import_react8.useSyncExternalStore)(
+    subscribeDefaultDirectoryPicker,
+    getDefaultDirectoryPicker,
+    getDefaultDirectoryPicker
+  );
+  const directoryPicker = pickDirectory === void 0 ? registeredPicker : pickDirectory;
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
     "div",
     {
@@ -6876,7 +7054,14 @@ function WorkbenchPage({ api = defaultApi } = {}) {
       },
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("style", { children: shellCss }),
-        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ProjectLibrary, { api, onOpenProject: (projectId) => setSelectedProjectId(projectId) }) }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          ProjectLibrary,
+          {
+            api,
+            onOpenProject: (projectId) => setSelectedProjectId(projectId),
+            pickDirectory: directoryPicker
+          }
+        ) }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
           "div",
           {
             "data-workbench-route": "project",
@@ -6957,7 +7142,15 @@ function WorkbenchPage({ api = defaultApi } = {}) {
                 }
               ),
               /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(WorkflowGuide, { api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`),
-              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ResultsPanel, { api, projectId: selectedProjectId }, `results:${selectedProjectId}`)
+              /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                ResultsPanel,
+                {
+                  api,
+                  projectId: selectedProjectId,
+                  pickDirectory: directoryPicker
+                },
+                `results:${selectedProjectId}`
+              )
             ]
           }
         )
@@ -6970,6 +7163,7 @@ function WorkbenchPage({ api = defaultApi } = {}) {
 var WORKBENCH_PANEL_ID = "ntfhjs.workbench";
 var inject = ["slots", "layout"];
 function apply(ctx) {
+  installDefaultDirectoryPicker(ctx);
   ctx.effect(
     () => ctx.slots.inject(
       "main",

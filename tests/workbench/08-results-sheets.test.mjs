@@ -1123,3 +1123,127 @@ test('08 重新生成并复核：单间与批量按钮传 regenerate:true，新�
   assert.ok(container.textContent.includes('本次成功 1 间可导出'))
   assert.equal(container.textContent.includes('本次成功 1 间可导出（其中 1 间待核对）'), false)
 })
+
+test('08 导出目录选择：选择文件夹回填并真实提交所选路径；选择中锁定，取消保留，失败可读且能改手填', async (t) => {
+  const api = makeApi()
+  const startCalls = []
+  const exportCalls = []
+  api.startRoomSheets = async (input) => {
+    startCalls.push(input)
+    return { jobId: 'job-pick' }
+  }
+  api.getRoomSheetJob = async (jobId) =>
+    job({
+      jobId,
+      status: 'completed',
+      finishedAt: '2026-12-27T02:12:00.000Z',
+      items: [{ roomId: hall, roomLabel: '门厅', status: 'succeeded', filePath: HALL_SHEET }],
+    })
+  api.exportRoomSheets = async (input) => {
+    exportCalls.push(input)
+    return {
+      jobId: input.jobId,
+      directory: input.destinationDirectory,
+      files: [
+        {
+          roomId: hall,
+          roomLabel: '门厅',
+          filePath: `${input.destinationDirectory}\\门厅-计算书.xlsx`,
+          warnings: [],
+          needsReview: false,
+        },
+      ],
+    }
+  }
+
+  const pickGate = deferred()
+  let pickCalls = 0
+  const pickDirectory = async () => {
+    pickCalls += 1
+    if (pickCalls === 1) return pickGate.promise
+    if (pickCalls === 2) return null
+    if (pickCalls === 3) throw new Error('目录选择窗口不可用')
+    throw new Error(`未预期的选择器调用：${pickCalls}`)
+  }
+
+  const { container } = await mountReady(t, api, { pickDirectory })
+  const exportButton = () => buttonByText(container, '导出 1 间成功计算书')
+
+  // 先走现有生成链路拿到一个可导出任务，导出表单才会出现。
+  await click(checkbox(container, hall), '勾选门厅')
+  await click(buttonByText(container, '生成所选房间计算书（1 间）'), '生成门厅计算书')
+  await waitFor(() => startCalls.length === 1, '生成请求已发出')
+  await waitFor(
+    () => jobRegion(container)?.textContent.includes('全部成功') && !checkbox(container, hall).disabled,
+    '生成完成并刷新状态',
+  )
+  await waitFor(() => exportButton() && byTestId(container, 'export-directory-pick'), '导出表单与选择按钮出现')
+  assert.equal(byTestId(container, 'export-directory-pick').textContent, '选择文件夹…')
+
+  // 手改目录仍然可用，并先写入一个旧目录，确认取消选择不会覆盖它。
+  await typeInto(destInput(container), 'D:\\交回')
+  assert.equal(exportButton().disabled, false)
+
+  await click(byTestId(container, 'export-directory-pick'), '选择导出目录')
+  await waitFor(() => pickCalls === 1, '选择器被调用')
+  assert.equal(byTestId(container, 'export-directory-pick').textContent, '正在选择…')
+  assert.equal(byTestId(container, 'export-directory-pick').disabled, true)
+  assert.equal(destInput(container).disabled, true)
+  assert.equal(exportButton().disabled, true)
+  assert.equal(destInput(container).value, 'D:\\交回', '选择中的输入保持可见但锁定')
+
+  await act(async () => {
+    pickGate.resolve('  E:\\选择的新目录\\交回  ')
+  })
+  await waitFor(() => destInput(container).value === 'E:\\选择的新目录\\交回', '选择结果回填目录输入框')
+  await waitFor(() => byTestId(container, 'export-directory-pick').disabled === false, '选择结束后解锁')
+  assert.equal(byTestId(container, 'export-directory-pick').textContent, '选择文件夹…')
+  assert.equal(destInput(container).disabled, false)
+  assert.equal(exportButton().disabled, false)
+  assert.equal(exportCalls.length, 0, '选择目录只回填，不自动触发导出')
+
+  // 导出仍由用户点按钮发起，API 必须收到选择器填入的目录。
+  await click(exportButton(), '导出到选择的目录')
+  await waitFor(() => exportCalls.length === 1, '导出请求已发出')
+  assert.deepEqual(exportCalls[0], { jobId: 'job-pick', destinationDirectory: 'E:\\选择的新目录\\交回' })
+  await waitFor(() => byTestId(container, 'export-result'), '导出结果显示')
+  assert.ok(byTestId(container, 'export-result').textContent.includes('E:\\选择的新目录\\交回'))
+
+  // 取消选择（null）：保留当前目录与上次导出结果，不发起导出。
+  await click(byTestId(container, 'export-directory-pick'), '再次选择导出目录')
+  await waitFor(() => pickCalls === 2, '第二次调用选择器')
+  await waitFor(() => byTestId(container, 'export-directory-pick').disabled === false, '取消后恢复可用')
+  assert.equal(destInput(container).value, 'E:\\选择的新目录\\交回')
+  assert.ok(byTestId(container, 'export-result'))
+  assert.equal(exportCalls.length, 1)
+  assert.equal(byTestId(container, 'export-directory-pick-error'), null)
+
+  // 选择器抛错：可读 alert、输入值保留、上次导出结果不丢、仍可直接重试导出。
+  await click(byTestId(container, 'export-directory-pick'), '第三次选择导出目录')
+  await waitFor(() => pickCalls === 3, '第三次调用选择器')
+  await waitFor(() => byTestId(container, 'export-directory-pick-error'), '显示选择器失败原因')
+  const pickError = byTestId(container, 'export-directory-pick-error')
+  assert.equal(pickError.getAttribute('role'), 'alert')
+  assert.match(pickError.textContent, /无法打开文件夹选择窗口/)
+  assert.match(pickError.textContent, /目录选择窗口不可用/)
+  assert.match(pickError.textContent, /仍可直接填写绝对路径后导出/)
+  assert.ok(pickError.id.length > 0)
+  assert.ok((destInput(container).getAttribute('aria-describedby') ?? '').split(' ').includes(pickError.id))
+  assert.equal(destInput(container).value, 'E:\\选择的新目录\\交回')
+  assert.equal(destInput(container).disabled, false)
+  assert.ok(byTestId(container, 'export-result'))
+  assert.equal(exportCalls.length, 1)
+  assert.equal(exportButton().disabled, false)
+
+  // 手填修改目录：清掉选择器错误、作废旧导出结果；再次导出使用手填路径。
+  await typeInto(destInput(container), 'E:\\手改目录\\交回')
+  assert.equal(destInput(container).value, 'E:\\手改目录\\交回')
+  assert.equal(byTestId(container, 'export-directory-pick-error'), null)
+  assert.equal(byTestId(container, 'export-result'), null)
+  assert.equal(destInput(container).getAttribute('aria-invalid'), 'false')
+  await click(exportButton(), '按手填目录导出')
+  await waitFor(() => exportCalls.length === 2, '第二次导出请求已发出')
+  assert.deepEqual(exportCalls[1], { jobId: 'job-pick', destinationDirectory: 'E:\\手改目录\\交回' })
+  await waitFor(() => byTestId(container, 'export-result'), '手填目录的导出结果显示')
+  assert.ok(byTestId(container, 'export-result').textContent.includes('E:\\手改目录\\交回'))
+})
