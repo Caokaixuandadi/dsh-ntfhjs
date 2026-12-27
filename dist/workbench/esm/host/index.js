@@ -1,7 +1,7 @@
 import { DEFAULT_ERROR_MESSAGES, WorkbenchError } from '../contracts/errors.js';
 import { WORKBENCH_RPC_PATH } from '../contracts/protocol.js';
 import { createWorkbenchRpcHandler } from './bridge.js';
-import { integrateWorkbenchBackend } from './integration.js';
+import { disposeIntegratedWorkbench, ensureIntegratedWorkbench, } from './integration.js';
 import { WorkbenchFileRegistry } from './registry.js';
 const installations = new WeakMap();
 /** 09 集成时按同一个宿主 ctx 取回当前底座（含 registerFile / setBackend）。 */
@@ -108,6 +108,7 @@ export function installWorkbenchHost(ctx, options = {}) {
             }
             finally {
                 registry.dispose();
+                disposeIntegratedWorkbench(ctx);
                 backend = null;
                 const remove = removeDisposeListener;
                 removeDisposeListener = undefined;
@@ -119,8 +120,11 @@ export function installWorkbenchHost(ctx, options = {}) {
     installations.set(ctx, installation);
     try {
         if (options.backend === undefined) {
-            // 09 的装配代码在 install 期间也能通过 getInstalledWorkbenchHost(ctx) 登记文件。
-            backend = integrateWorkbenchBackend(ctx) ?? null;
+            // 09 的装配层在 install 期间也能通过 getInstalledWorkbenchHost(ctx) 登记文件；
+            // 报告工具先启动时复用同一缓存 bundle，这里补上真实登记簿回调。
+            const bundle = ensureIntegratedWorkbench(ctx, options.integration);
+            bundle.setRegisterFile((input) => installation.registerFile(input));
+            backend = bundle.backend;
         }
         if (typeof ctx.on === 'function') {
             const off = ctx.on('dispose', () => installation.dispose());
@@ -137,4 +141,4 @@ export function installWorkbenchHost(ctx, options = {}) {
 }
 export * from './registry.js';
 export * from './bridge.js';
-export { integrateWorkbenchBackend } from './integration.js';
+export { integrateWorkbenchBackend, ensureIntegratedWorkbench, getIntegratedWorkbench, disposeIntegratedWorkbench, createIntegratedWorkbench, registerWorkbenchReportTool, } from './integration.js';

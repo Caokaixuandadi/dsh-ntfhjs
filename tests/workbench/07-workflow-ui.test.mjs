@@ -696,6 +696,7 @@ test('人工确认对话框：必须勾选、取消与 Esc 不提交且重开重
   assert.equal(dialog.getAttribute('aria-modal'), 'true')
   assert.equal(dialog.dataset.manualConfirmDialog, 'room_selection')
   assert.equal(norm(dialog.querySelector('.ntf-wf-dialogTitle').textContent), '手动确认此阶段')
+  assert.equal(norm(dialog.querySelector('.ntf-wf-dialogOrdinal').textContent), '03')
   assert.equal(document.activeElement, dialog)
   assert.match(norm(dialog.textContent), /完成来源记为“人工确认”/)
   assert.match(norm(dialog.textContent), /不会把任何产物标记为“已验证”/)

@@ -9,8 +9,11 @@ export interface WorkbenchPageProps {
     api?: WorkbenchApi;
 }
 /**
- * 原生主工作区占位页：只确认底座挂载与连接状态。
- * 工程列表、阶段、简略表和计算书界面由 06–08 通过 WorkbenchApi 接入。
+ * 09 组装后的工作台主页面：
+ *   项目库（06）→ 点击工程 → 详情内的八步流程（07）与结果出书（08）→ 返回项目库。
+ *
+ * 页面只持有“当前工程 id”这一项导航状态；所有业务状态仍归三个模块组件，经同一个
+ * WorkbenchApi 访问宿主。这里不读写文件、不生成假数据，也不复制它们的业务规则。
  */
 export declare function WorkbenchPage({ api }?: WorkbenchPageProps): import("react").JSX.Element;
 export default WorkbenchPage;

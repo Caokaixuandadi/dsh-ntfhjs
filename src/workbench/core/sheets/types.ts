@@ -99,7 +99,7 @@ export interface RoomSheetServiceDependencies {
   python?: string
   /** 可选：技能根目录（默认 `<home>/skills`）。 */
   skillsDirectory?: string
-  /** 可选：ntfhjs 用户数据目录（默认 `<home>/ntfhjs`；数据库在其 `_data` 下）。 */
+  /** 可选：数据库所在目录，直接包含 `城市气象库.json`/`规范参数库.json`（默认 `<home>/ntfhjs/_data`）。 */
   dataDirectory?: string
   /** 可选：直接覆盖模板/数据库路径。 */
   templateFile?: string

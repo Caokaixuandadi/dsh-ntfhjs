@@ -786,6 +786,26 @@ function registerStatusTool(ctx, config, logger) {
 export function apply(ctx, config = {}) {
   const logger = makeLogger(ctx)
   registerStatusTool(ctx, config, logger)
+  // 工作台的真实业务层与报告工具共用这份配置；路径与旧技能同步完全一致
+  // （config.dataDir 是插件数据根，工作台数据在其 workbench/ 下，数据库在其 _data/ 下）。
+  const workbenchIntegration = {
+    pluginDataDir: dataDir(config),
+    dataDirectory: dataDir(config),
+    skillsDirectory: skillsDir(config),
+    ...(typeof config?.python === 'string' && config.python.trim()
+      ? { python: path.resolve(config.python) }
+      : {}),
+    logger,
+  }
+
+  // 阶段回报工具是宿主侧 Agent 入口，不依赖 webServer 是否可用；它先创建/复用同一
+  // 已装配业务层，随后 installWorkbenchHost 把真实文件登记簿接到这份业务层上。
+  Promise.resolve()
+    .then(async () => {
+      const { registerWorkbenchReportTool } = await import('./dist/workbench/esm/host/index.js')
+      registerWorkbenchReportTool(ctx, workbenchIntegration)
+    })
+    .catch((err) => logger.warn('[ntfhjs] 阶段回报工具未注册：%s', err?.stack ?? err))
 
   const run = async () => {
     const python = await checkPython(config, logger)
@@ -848,6 +868,7 @@ export function apply(ctx, config = {}) {
             const { installWorkbenchHost } = await import('./dist/workbench/esm/host/index.js')
             const installation = installWorkbenchHost(ctx, {
               webServer,
+              integration: workbenchIntegration,
               getDesktopFiles: () => {
                 try {
                   return webCtx.get('desktopFiles')

@@ -2,7 +2,11 @@ import { DEFAULT_ERROR_MESSAGES, WorkbenchError } from '../contracts/errors.js'
 import type { WorkbenchDataBackend } from '../contracts/api.js'
 import { WORKBENCH_RPC_PATH } from '../contracts/protocol.js'
 import { createWorkbenchRpcHandler } from './bridge.js'
-import { integrateWorkbenchBackend } from './integration.js'
+import {
+  disposeIntegratedWorkbench,
+  ensureIntegratedWorkbench,
+  type WorkbenchIntegrationOptions,
+} from './integration.js'
 import { WorkbenchFileRegistry, type DesktopFilesLike, type WorkbenchFileRegistration } from './registry.js'
 
 export interface HostLoggerLike {
@@ -38,6 +42,8 @@ export interface InstallWorkbenchHostOptions {
   webServer?: HostWebServerLike
   /** 从注入作用域按次读取官方 DesktopFiles 服务；未给出时回退到 ctx 的 get/property。 */
   getDesktopFiles?: () => DesktopFilesLike | undefined
+  /** 09 真实业务层的路径/解释器配置（来自根插件 config 与 makeLogger）。 */
+  integration?: WorkbenchIntegrationOptions
 }
 
 export interface WorkbenchHostInstallation {
@@ -150,6 +156,7 @@ export function installWorkbenchHost(
         removeRoute()
       } finally {
         registry.dispose()
+        disposeIntegratedWorkbench(ctx)
         backend = null
         const remove = removeDisposeListener
         removeDisposeListener = undefined
@@ -161,8 +168,11 @@ export function installWorkbenchHost(
   installations.set(ctx, installation)
   try {
     if (options.backend === undefined) {
-      // 09 的装配代码在 install 期间也能通过 getInstalledWorkbenchHost(ctx) 登记文件。
-      backend = integrateWorkbenchBackend(ctx) ?? null
+      // 09 的装配层在 install 期间也能通过 getInstalledWorkbenchHost(ctx) 登记文件；
+      // 报告工具先启动时复用同一缓存 bundle，这里补上真实登记簿回调。
+      const bundle = ensureIntegratedWorkbench(ctx, options.integration)
+      bundle.setRegisterFile((input) => installation.registerFile(input))
+      backend = bundle.backend
     }
     if (typeof ctx.on === 'function') {
       const off = ctx.on('dispose', () => installation.dispose())
@@ -178,4 +188,17 @@ export function installWorkbenchHost(
 
 export * from './registry.js'
 export * from './bridge.js'
-export { integrateWorkbenchBackend } from './integration.js'
+export {
+  integrateWorkbenchBackend,
+  ensureIntegratedWorkbench,
+  getIntegratedWorkbench,
+  disposeIntegratedWorkbench,
+  createIntegratedWorkbench,
+  registerWorkbenchReportTool,
+} from './integration.js'
+export type {
+  WorkbenchIntegrationLogger,
+  WorkbenchIntegrationOptions,
+  WorkbenchSheetOverrides,
+  IntegratedWorkbench,
+} from './integration.js'

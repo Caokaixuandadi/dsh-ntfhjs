@@ -1419,7 +1419,7 @@ function WorkflowGuideInstance({ api, projectId, copyText }: WorkflowGuideProps)
           key={dialogStageId}
           stageId={dialogStageId}
           stageTitle={dialogTitle}
-          ordinal={dialogIndex + 1}
+          ordinal={dialogIndex}
           total={total}
           onCancel={() => setDialogStageId(null)}
           onConfirm={handleConfirmManual}

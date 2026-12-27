@@ -47,9 +47,12 @@ test('浏览器入口可执行并导出 apply/inject，注册宿主约定的 nat
     useRef: (value) => ({ current: value }),
   }
   const jsxStub = { jsx: (...args) => ({ args }), jsxs: (...args) => ({ args }), Fragment: Symbol('Fragment') }
+  // 07 的复制反馈弹窗使用 createPortal；宿主与 esbuild 外部化清单均提供 react-dom。
+  const reactDomStub = { createPortal: (node) => node }
   const exports = loaded[0].factory((name) => {
     if (name === 'react') return reactStub
     if (name === 'react/jsx-runtime') return jsxStub
+    if (name === 'react-dom') return reactDomStub
     throw new Error(`unexpected require ${name}`)
   })
   assert.equal(typeof exports.apply, 'function')

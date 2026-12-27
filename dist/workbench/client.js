@@ -34,7 +34,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 
 // src/workbench/client/page.tsx
-var import_react = require("react");
+var import_react8 = require("react");
 
 // src/workbench/contracts/errors.ts
 var WORKBENCH_ERROR_CODES = [
@@ -165,16 +165,6458 @@ function createWorkbenchClient(options = {}) {
   };
 }
 
-// src/workbench/client/page.tsx
+// src/workbench/ui/project-library/ProjectLibrary.tsx
+var import_react3 = require("react");
+
+// src/workbench/ui/project-library/NewProjectDialog.tsx
+var import_react = require("react");
+
+// src/workbench/ui/project-library/icons.tsx
 var import_jsx_runtime = require("react/jsx-runtime");
+function Icon({ className, width = 18, height = 18, children }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    "svg",
+    {
+      className,
+      xmlns: "http://www.w3.org/2000/svg",
+      width,
+      height,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.8,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      focusable: "false",
+      children
+    }
+  );
+}
+function PlusIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 5v14" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5 12h14" })
+  ] });
+}
+function BuildingIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 21V6.5A1.5 1.5 0 0 1 5.5 5h8A1.5 1.5 0 0 1 15 6.5V21" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M15 10h3.5A1.5 1.5 0 0 1 20 11.5V21" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M2.5 21h19" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M8 9h3M8 13h3M8 17h3" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M18 14h.01M18 17.5h.01" })
+  ] });
+}
+function FolderIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { ...props, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2.2H19a1.5 1.5 0 0 1 1.5 1.5v7.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5V7.5Z" }) });
+}
+function ArrowRightIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5 12h14" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M13 6l6 6-6 6" })
+  ] });
+}
+function RefreshIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M20 11a8 8 0 0 0-14.3-4.9L4 8" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 4v4h4" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 13a8 8 0 0 0 14.3 4.9L20 16" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M20 20v-4h-4" })
+  ] });
+}
+function AlertIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M10.3 4.2 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 9v4.2" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 16.6h.01" })
+  ] });
+}
+function InfoIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "9" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 11v5" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 7.6h.01" })
+  ] });
+}
+function CloseIcon(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Icon, { ...props, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M6 6l12 12" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M18 6 6 18" })
+  ] });
+}
+
+// src/workbench/contracts/types.ts
+var WORKBENCH_STAGE_IDS = [
+  "project_prep",
+  "drawing_basics",
+  "room_selection",
+  "envelope_params",
+  "envelope_compliance",
+  "internal_gains",
+  "room_loads",
+  "summary_books"
+];
+
+// src/workbench/ui/project-library/model.ts
+var STAGE_LABELS = {
+  project_prep: "工程准备",
+  drawing_basics: "图纸基础",
+  room_selection: "房间框选",
+  envelope_params: "围护参数",
+  envelope_compliance: "围护合规",
+  internal_gains: "室内热源",
+  room_loads: "房间负荷",
+  summary_books: "简略表与计算书"
+};
+var STAGE_STATUS_LABELS = {
+  not_started: "未开始",
+  in_progress: "进行中",
+  waiting_user: "等待你补充",
+  completed: "已完成",
+  blocked: "需先处理问题"
+};
+function stageLabel(stageId) {
+  return STAGE_LABELS[stageId] ?? stageId;
+}
+function stageStatusLabel(status) {
+  return STAGE_STATUS_LABELS[status] ?? status;
+}
+function summarizeProgress(view) {
+  const stages = Array.isArray(view.stages) ? view.stages : [];
+  const total = WORKBENCH_STAGE_IDS.length;
+  const completed = stages.filter((stage) => stage?.status === "completed").length;
+  const percent = total > 0 ? Math.max(0, Math.min(100, Math.round(completed / total * 100))) : 0;
+  const currentStageId = view.currentStageId ?? null;
+  const currentStage = currentStageId ? stages.find((stage) => stage.id === currentStageId) : void 0;
+  const currentStatus = currentStage ? currentStage.status : null;
+  return {
+    completed,
+    total,
+    percent,
+    currentStageId,
+    currentStageLabel: currentStageId ? stageLabel(currentStageId) : null,
+    currentStatus,
+    allCompleted: currentStageId === null
+  };
+}
+function describeError(error, fallback) {
+  if (isWorkbenchError(error)) {
+    const message = typeof error.message === "string" ? error.message.trim() : "";
+    return { message: message || fallback, code: error.code };
+  }
+  if (error instanceof Error) {
+    const message = error.message.trim();
+    return { message: message || fallback, code: null };
+  }
+  if (typeof error === "string" && error.trim()) {
+    return { message: error.trim(), code: null };
+  }
+  return { message: fallback, code: null };
+}
+function mapCreateError(error) {
+  const described = describeError(error, "创建项目失败，请稍后重试。");
+  const message = described.message;
+  const code = described.code;
+  if (code === "PROJECT_NAME_CONFLICT") return { name: message };
+  if (code === "DIRECTORY_ALREADY_BOUND") return { directory: message };
+  if (code === "INVALID_INPUT") {
+    if (/名称|名字/.test(message)) return { name: message };
+    if (/目录|路径/.test(message)) return { directory: message };
+  }
+  return { form: message, code: code ?? void 0 };
+}
+function isAbsoluteDirectory(directory) {
+  if (directory.includes("\0")) return false;
+  return /^[A-Za-z]:[\\/]/.test(directory) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(directory) || directory.startsWith("/");
+}
+function validateNewProjectForm(input) {
+  const name = input.name.trim();
+  const directory = input.directory.trim();
+  const errors = {};
+  if (!name) errors.name = "请输入项目名称。";
+  if (!directory) errors.directory = "请输入项目目录。";
+  else if (!isAbsoluteDirectory(directory)) {
+    errors.directory = "项目目录必须是绝对路径，例如 D:\\工程\\项目 或 /home/project。";
+  }
+  if (errors.name || errors.directory) return { ok: false, errors };
+  return { ok: true, value: { name, directory } };
+}
+var dateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false
+});
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return dateTimeFormatter.format(date);
+}
+var MOCK_BADGE_TEXT = "模拟数据（非真实工程）";
+var MOCK_FALLBACK_DETAIL = "以下内容仅用于界面联调，不会读取或写入本机文件。";
+function mockNoticeDetail(api) {
+  if (api.mode !== "mock") return "";
+  const candidate = api.notice;
+  if (typeof candidate !== "string") return MOCK_FALLBACK_DETAIL;
+  const detail = candidate.trim().replace(/^模拟数据（非真实工程）\s*[：:]?\s*/, "").trim();
+  return detail || MOCK_FALLBACK_DETAIL;
+}
+
+// src/workbench/ui/project-library/NewProjectDialog.tsx
+var import_jsx_runtime2 = require("react/jsx-runtime");
+var FOCUSABLE_SELECTOR = [
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "textarea:not([disabled])",
+  "select:not([disabled])",
+  "a[href]",
+  '[tabindex]:not([tabindex="-1"])'
+].join(",");
+function NewProjectDialog({ onCreate, onCancel }) {
+  const baseId = (0, import_react.useId)();
+  const titleId = `${baseId}-title`;
+  const descId = `${baseId}-desc`;
+  const nameId = `${baseId}-name`;
+  const dirId = `${baseId}-directory`;
+  const nameErrorId = `${baseId}-name-error`;
+  const dirErrorId = `${baseId}-directory-error`;
+  const dirHintId = `${baseId}-directory-hint`;
+  const [name, setName] = (0, import_react.useState)("");
+  const [directory, setDirectory] = (0, import_react.useState)("");
+  const [errors, setErrors] = (0, import_react.useState)({});
+  const [submitting, setSubmitting] = (0, import_react.useState)(false);
+  const submittingRef = (0, import_react.useRef)(false);
+  const mountedRef = (0, import_react.useRef)(true);
+  const dialogRef = (0, import_react.useRef)(null);
+  const nameRef = (0, import_react.useRef)(null);
+  const dirRef = (0, import_react.useRef)(null);
+  (0, import_react.useEffect)(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  (0, import_react.useEffect)(() => {
+    nameRef.current?.focus();
+  }, []);
+  function requestClose() {
+    if (submittingRef.current) return;
+    onCancel();
+  }
+  function handleBackdropMouseDown(event) {
+    if (event.target === event.currentTarget) requestClose();
+  }
+  function handleKeyDown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      requestClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const root = dialogRef.current;
+    if (!root) return;
+    const focusables = Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      (element) => element.getAttribute("aria-hidden") !== "true" && element.tabIndex !== -1
+    );
+    if (focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !root.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (submittingRef.current) return;
+    const result = validateNewProjectForm({ name, directory });
+    if (!result.ok) {
+      setErrors(result.errors);
+      if (result.errors.name) nameRef.current?.focus();
+      else if (result.errors.directory) dirRef.current?.focus();
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setErrors({});
+    try {
+      await onCreate(result.value);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      submittingRef.current = false;
+      setSubmitting(false);
+      setErrors(mapCreateError(error));
+    }
+  }
+  function handleNameChange(value) {
+    setName(value);
+    setErrors(
+      (prev) => prev.name || prev.form ? { ...prev, name: void 0, form: void 0, code: void 0 } : prev
+    );
+  }
+  function handleDirectoryChange(value) {
+    setDirectory(value);
+    setErrors(
+      (prev) => prev.directory || prev.form ? { ...prev, directory: void 0, form: void 0, code: void 0 } : prev
+    );
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+    "div",
+    {
+      className: "ntfhjs-pl-overlay",
+      "data-ntfhjs-pl-overlay": "",
+      onMouseDown: handleBackdropMouseDown,
+      onKeyDown: handleKeyDown,
+      children: /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+        "div",
+        {
+          ref: dialogRef,
+          className: "ntfhjs-pl-dialog",
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-labelledby": titleId,
+          "aria-describedby": descId,
+          "aria-busy": submitting,
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dialog-head", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dialog-heading", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "ntfhjs-pl-eyebrow", children: "新项目" }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("h2", { id: titleId, className: "ntfhjs-pl-dialog-title", children: "新建项目" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ntfhjs-pl-icon-btn",
+                  onClick: requestClose,
+                  disabled: submitting,
+                  "aria-label": "关闭新建项目对话框",
+                  children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(CloseIcon, {})
+                }
+              )
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: descId, className: "ntfhjs-pl-dialog-desc", children: "给项目起个名字，并指定一个独立的工程目录。创建成功后会自动打开这个项目。" }),
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("form", { className: "ntfhjs-pl-form", onSubmit: handleSubmit, noValidate: true, "aria-busy": submitting, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { htmlFor: nameId, className: "ntfhjs-pl-label", children: [
+                  "项目名称",
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-req", "aria-hidden": "true", children: "*" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "input",
+                  {
+                    ref: nameRef,
+                    id: nameId,
+                    name: "projectName",
+                    className: "ntfhjs-pl-input",
+                    type: "text",
+                    value: name,
+                    onChange: (event) => handleNameChange(event.target.value),
+                    placeholder: "例如：滨江酒店空调改造",
+                    autoComplete: "off",
+                    spellCheck: false,
+                    required: true,
+                    disabled: submitting,
+                    "aria-invalid": errors.name ? true : void 0,
+                    "aria-describedby": errors.name ? nameErrorId : void 0
+                  }
+                ),
+                errors.name ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: nameErrorId, className: "ntfhjs-pl-field-error", role: "alert", children: errors.name }) : null
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-field", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { htmlFor: dirId, className: "ntfhjs-pl-label", children: [
+                  "项目目录",
+                  /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-req", "aria-hidden": "true", children: "*" })
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "input",
+                  {
+                    ref: dirRef,
+                    id: dirId,
+                    name: "projectDirectory",
+                    className: "ntfhjs-pl-input",
+                    type: "text",
+                    value: directory,
+                    onChange: (event) => handleDirectoryChange(event.target.value),
+                    placeholder: "例如：D:\\工程资料\\滨江酒店中央空调",
+                    autoComplete: "off",
+                    spellCheck: false,
+                    autoCapitalize: "off",
+                    required: true,
+                    disabled: submitting,
+                    "aria-invalid": errors.directory ? true : void 0,
+                    "aria-describedby": errors.directory ? `${dirHintId} ${dirErrorId}` : dirHintId
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: dirHintId, className: "ntfhjs-pl-hint", children: "请填写绝对路径。不存在的目录将自动创建；已有目录仅绑定到本项目，不会改动其中的文件。" }),
+                errors.directory ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { id: dirErrorId, className: "ntfhjs-pl-field-error", role: "alert", children: errors.directory }) : null
+              ] }),
+              errors.form ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { id: `${baseId}-form-error`, className: "ntfhjs-pl-form-error", role: "alert", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("strong", { children: "创建失败" }),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: errors.form }),
+                errors.code ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("span", { className: "ntfhjs-pl-error-code", children: [
+                  "错误码：",
+                  errors.code
+                ] }) : null
+              ] }) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-sr-only", role: "status", "aria-live": "polite", children: submitting ? "正在创建项目，请稍候…" : "" }),
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "ntfhjs-pl-dialog-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ntfhjs-pl-btn ntfhjs-pl-btn--ghost",
+                    onClick: requestClose,
+                    disabled: submitting,
+                    children: "取消"
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                  "button",
+                  {
+                    type: "submit",
+                    className: "ntfhjs-pl-btn ntfhjs-pl-btn--primary",
+                    disabled: submitting,
+                    "aria-disabled": submitting,
+                    children: submitting ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "ntfhjs-pl-spinner", "aria-hidden": "true" }),
+                      "正在创建…"
+                    ] }) : "创建并打开"
+                  }
+                )
+              ] })
+            ] })
+          ]
+        }
+      )
+    }
+  );
+}
+
+// src/workbench/ui/project-library/ProjectCard.tsx
+var import_jsx_runtime3 = require("react/jsx-runtime");
+var TONES = ["blue", "teal", "amber", "rose"];
+function ProjectCard({ project, index, progress, onOpen, onRetryProgress }) {
+  const tone = TONES[(index % TONES.length + TONES.length) % TONES.length] ?? "blue";
+  const state = progress ?? { status: "loading" };
+  const name = project.name;
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+    "article",
+    {
+      className: "ntfhjs-pl-card",
+      "aria-label": `项目：${name}`,
+      "data-project-id": project.id,
+      onClick: () => onOpen(project.id),
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-card-head", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: `ntfhjs-pl-tile ntfhjs-pl-tone--${tone}`, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(BuildingIcon, {}) }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-card-titles", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("h3", { className: "ntfhjs-pl-card-name", children: name }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { className: "ntfhjs-pl-dir", title: project.directory, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(FolderIcon, { className: "ntfhjs-pl-dir-icon" }),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ntfhjs-pl-dir-text", children: project.directory })
+            ] })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-progress", children: [
+          state.status === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-progress-loading", role: "status", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ntfhjs-pl-bar ntfhjs-pl-bar--pending", "aria-hidden": "true" }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { children: "正在读取阶段进度…" })
+          ] }) : null,
+          state.status === "error" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-progress-error", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-progress-error-head", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ntfhjs-pl-chip ntfhjs-pl-chip--warn", children: "进度暂不可用" }),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "ntfhjs-pl-link-btn",
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    onRetryProgress(project.id);
+                  },
+                  "aria-label": `重试读取「${name}」的阶段进度`,
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(RefreshIcon, {}),
+                    "重试"
+                  ]
+                }
+              )
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "ntfhjs-pl-progress-error-msg", children: state.message })
+          ] }) : null,
+          state.status === "ready" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(import_jsx_runtime3.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-progress-top", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ntfhjs-pl-progress-caption", children: "阶段进度" }),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "ntfhjs-pl-progress-count", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("strong", { children: state.summary.completed }),
+                " / ",
+                state.summary.total,
+                " 已完成"
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+              "div",
+              {
+                className: "ntfhjs-pl-bar",
+                role: "progressbar",
+                "aria-label": `「${name}」阶段完成度`,
+                "aria-valuemin": 0,
+                "aria-valuemax": state.summary.total,
+                "aria-valuenow": state.summary.completed,
+                "aria-valuetext": `已完成 ${state.summary.completed} / ${state.summary.total} 个阶段`,
+                children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ntfhjs-pl-bar-fill", style: { width: `${state.summary.percent}%` } })
+              }
+            ),
+            state.summary.allCompleted ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { className: "ntfhjs-pl-current ntfhjs-pl-current--done", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "ntfhjs-pl-dot", "aria-hidden": "true" }),
+              "全部 ",
+              state.summary.total,
+              " 个阶段已完成"
+            ] }) : state.summary.currentStageId ? /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { className: "ntfhjs-pl-current", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+                "span",
+                {
+                  className: `ntfhjs-pl-dot ntfhjs-pl-dot--${state.summary.currentStatus ?? "not_started"}`,
+                  "aria-hidden": "true"
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { className: "ntfhjs-pl-current-label", children: [
+                "当前阶段：",
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("strong", { children: state.summary.currentStageLabel })
+              ] }),
+              state.summary.currentStatus ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: `ntfhjs-pl-chip ntfhjs-pl-chip--${state.summary.currentStatus}`, children: stageStatusLabel(state.summary.currentStatus) }) : null
+            ] }) : null
+          ] }) : null
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-card-foot", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("div", { className: "ntfhjs-pl-times", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { title: project.createdAt, children: [
+              "创建于 ",
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("time", { dateTime: project.createdAt, children: formatDateTime(project.createdAt) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("span", { title: project.updatedAt, children: [
+              "最近修改 ",
+              /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("time", { dateTime: project.updatedAt, children: formatDateTime(project.updatedAt) })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ntfhjs-pl-open-btn",
+              onClick: (event) => {
+                event.stopPropagation();
+                onOpen(project.id);
+              },
+              "aria-label": `打开项目「${name}」`,
+              children: [
+                "打开项目",
+                /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ArrowRightIcon, {})
+              ]
+            }
+          )
+        ] })
+      ]
+    }
+  );
+}
+
+// src/workbench/ui/project-library/useProjectLibrary.ts
+var import_react2 = require("react");
+function uniqueById(projects) {
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const project of projects) {
+    if (!project || typeof project.id !== "string" || seen.has(project.id)) continue;
+    seen.add(project.id);
+    result.push(project);
+  }
+  return result;
+}
+function useProjectLibrary(api) {
+  const [list, setList] = (0, import_react2.useState)({ status: "loading" });
+  const [progress, setProgress] = (0, import_react2.useState)({});
+  const mountedRef = (0, import_react2.useRef)(true);
+  const listRef = (0, import_react2.useRef)(list);
+  listRef.current = list;
+  const listSeqRef = (0, import_react2.useRef)(0);
+  const progressSeqRef = (0, import_react2.useRef)(/* @__PURE__ */ new Map());
+  const bumpAllProgress = (0, import_react2.useCallback)(() => {
+    for (const [projectId, seq] of progressSeqRef.current) {
+      progressSeqRef.current.set(projectId, seq + 1);
+    }
+  }, []);
+  const loadProgress = (0, import_react2.useCallback)(
+    (projectId) => {
+      const seq = (progressSeqRef.current.get(projectId) ?? 0) + 1;
+      progressSeqRef.current.set(projectId, seq);
+      setProgress((prev) => ({ ...prev, [projectId]: { status: "loading" } }));
+      void Promise.resolve().then(() => api.getProgress(projectId)).then((view) => {
+        if (!mountedRef.current || progressSeqRef.current.get(projectId) !== seq) return;
+        if (!view || view.projectId !== projectId) {
+          setProgress((prev) => ({
+            ...prev,
+            [projectId]: {
+              status: "error",
+              message: "返回的阶段进度不属于当前项目，已忽略该结果。",
+              code: null
+            }
+          }));
+          return;
+        }
+        const summary = summarizeProgress(view);
+        setProgress((prev) => ({
+          ...prev,
+          [projectId]: { status: "ready", summary, updatedAt: view.updatedAt }
+        }));
+      }).catch((error) => {
+        if (!mountedRef.current || progressSeqRef.current.get(projectId) !== seq) return;
+        const described = describeError(error, "读取该项目的阶段进度失败，请重试。");
+        setProgress((prev) => ({
+          ...prev,
+          [projectId]: { status: "error", message: described.message, code: described.code }
+        }));
+      });
+    },
+    [api]
+  );
+  const loadList = (0, import_react2.useCallback)(() => {
+    const seq = ++listSeqRef.current;
+    bumpAllProgress();
+    setList({ status: "loading" });
+    setProgress({});
+    void Promise.resolve().then(() => api.listProjects()).then((projects) => {
+      if (!mountedRef.current || listSeqRef.current !== seq) return;
+      if (!Array.isArray(projects)) throw new Error("项目列表返回格式无效。");
+      const unique = uniqueById(projects);
+      setList({ status: "ready", projects: unique });
+      for (const project of unique) loadProgress(project.id);
+    }).catch((error) => {
+      if (!mountedRef.current || listSeqRef.current !== seq) return;
+      const described = describeError(error, "读取项目列表失败，请稍后重试。");
+      setList({ status: "error", message: described.message, code: described.code });
+      setProgress({});
+    });
+  }, [api, bumpAllProgress, loadProgress]);
+  (0, import_react2.useEffect)(() => {
+    mountedRef.current = true;
+    loadList();
+    return () => {
+      mountedRef.current = false;
+      listSeqRef.current += 1;
+      bumpAllProgress();
+    };
+  }, [loadList, bumpAllProgress]);
+  const retryProgress = (0, import_react2.useCallback)(
+    (projectId) => {
+      loadProgress(projectId);
+    },
+    [loadProgress]
+  );
+  const createProject = (0, import_react2.useCallback)(
+    async (input) => {
+      const created = await api.createProject(input);
+      if (!mountedRef.current) return created;
+      if (listRef.current.status === "loading") {
+        loadList();
+        return created;
+      }
+      listSeqRef.current += 1;
+      setList((prev) => {
+        const existing = prev.status === "ready" ? prev.projects : [];
+        const next = existing.some((project) => project.id === created.id) ? existing.map((project) => project.id === created.id ? created : project) : [...existing, created];
+        return { status: "ready", projects: next };
+      });
+      loadProgress(created.id);
+      return created;
+    },
+    [api, loadList, loadProgress]
+  );
+  return { list, progress, reloadList: loadList, retryProgress, createProject };
+}
+
+// src/workbench/ui/project-library/styles.ts
+var PROJECT_LIBRARY_CSS = `
+.ntfhjs-pl {
+  --pl-accent: var(--dsw-alias-brand-primary, #2f76e8);
+  --pl-teal: #159a9c;
+  --pl-text: var(--dsw-alias-label-primary, CanvasText);
+  --pl-text-2: var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent));
+  --pl-text-3: var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 55%, transparent));
+  --pl-surface: var(--dsw-alias-bg-layer-1, color-mix(in srgb, CanvasText 2%, transparent));
+  --pl-surface-2: var(--dsw-alias-bg-layer-2, color-mix(in srgb, CanvasText 4%, transparent));
+  --pl-border: var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  --pl-border-strong: color-mix(in srgb, var(--pl-text) 24%, transparent);
+  --pl-accent-soft: color-mix(in srgb, var(--pl-accent) 12%, transparent);
+  --pl-accent-line: color-mix(in srgb, var(--pl-accent) 34%, transparent);
+  --pl-danger: color-mix(in srgb, #d94a4a 58%, var(--pl-text));
+  --pl-warn: color-mix(in srgb, #e08a1a 62%, var(--pl-text));
+  --pl-success: color-mix(in srgb, #12a06a 62%, var(--pl-text));
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  color: var(--pl-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+.ntfhjs-pl *,
+.ntfhjs-pl *::before,
+.ntfhjs-pl *::after { box-sizing: border-box; }
+.ntfhjs-pl :where(h1, h2, h3, p, ul, ol) { margin: 0; }
+.ntfhjs-pl :where(ul, ol) { list-style: none; padding: 0; }
+.ntfhjs-pl :where(button, input) { font: inherit; }
+.ntfhjs-pl :where(button) { color: inherit; }
+
+.ntfhjs-pl-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 1180px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: clamp(20px, 3vw, 36px) clamp(16px, 3vw, 36px) 44px;
+}
+
+/* ---------- 页头 ---------- */
+.ntfhjs-pl-hero {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 24px;
+  padding: clamp(20px, 3vw, 32px);
+  padding-left: clamp(24px, 3.4vw, 38px);
+  border-radius: 22px;
+  border: 1px solid var(--pl-border);
+  background:
+    radial-gradient(120% 150% at 100% 0%, var(--pl-accent-soft) 0%, transparent 58%),
+    linear-gradient(135deg, var(--pl-surface) 0%, var(--pl-surface-2) 100%);
+  overflow: hidden;
+}
+.ntfhjs-pl-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--pl-accent), var(--pl-teal));
+}
+.ntfhjs-pl-hero-copy {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ntfhjs-pl-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--pl-accent);
+}
+.ntfhjs-pl-eyebrow-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 4px var(--pl-accent-soft);
+}
+.ntfhjs-pl-title {
+  font-size: clamp(28px, 3.6vw, 38px);
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--pl-text);
+}
+.ntfhjs-pl-lede {
+  max-width: 640px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--pl-text-2);
+  overflow-wrap: anywhere;
+}
+.ntfhjs-pl-hero-action {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+.ntfhjs-pl-hero-note {
+  padding-left: 4px;
+  font-size: 12px;
+  color: var(--pl-text-3);
+}
+
+/* ---------- 按钮 ---------- */
+.ntfhjs-pl .ntfhjs-pl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 160ms ease, transform 120ms ease, filter 150ms ease;
+}
+.ntfhjs-pl .ntfhjs-pl-btn svg { flex: none; width: 17px; height: 17px; }
+.ntfhjs-pl .ntfhjs-pl-btn:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
+.ntfhjs-pl .ntfhjs-pl-btn:active:not(:disabled) { transform: translateY(1px); }
+.ntfhjs-pl .ntfhjs-pl-btn:disabled { cursor: not-allowed; opacity: 0.66; }
+.ntfhjs-pl .ntfhjs-pl-btn--primary {
+  color: #fff;
+  background: linear-gradient(135deg, #2f7bf0 0%, #1d9aa1 100%);
+  box-shadow: 0 8px 18px -8px rgba(35, 110, 230, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.ntfhjs-pl .ntfhjs-pl-btn--primary:hover:not(:disabled) {
+  box-shadow: 0 11px 24px -9px rgba(35, 110, 230, 0.74), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  filter: saturate(1.06);
+}
+.ntfhjs-pl .ntfhjs-pl-btn--ghost {
+  color: var(--pl-text-2);
+  background: transparent;
+  border-color: var(--pl-border);
+}
+.ntfhjs-pl .ntfhjs-pl-btn--ghost:hover:not(:disabled) {
+  color: var(--pl-text);
+  background: var(--pl-surface-2);
+  border-color: var(--pl-border-strong);
+}
+.ntfhjs-pl .ntfhjs-pl-btn--outline {
+  color: var(--pl-text);
+  background: var(--pl-surface);
+  border-color: var(--pl-border-strong);
+}
+.ntfhjs-pl .ntfhjs-pl-btn--outline:hover:not(:disabled) { background: var(--pl-surface-2); }
+.ntfhjs-pl .ntfhjs-pl-btn--hero,
+.ntfhjs-pl .ntfhjs-pl-btn--lg {
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+.ntfhjs-pl .ntfhjs-pl-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pl-accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.ntfhjs-pl .ntfhjs-pl-link-btn:hover { text-decoration: underline; }
+.ntfhjs-pl .ntfhjs-pl-link-btn:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
+.ntfhjs-pl .ntfhjs-pl-link-btn svg { width: 13px; height: 13px; flex: none; }
+.ntfhjs-pl .ntfhjs-pl-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pl-accent);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, gap 140ms ease;
+}
+.ntfhjs-pl .ntfhjs-pl-open-btn:hover { gap: 8px; background: var(--pl-accent-soft); border-color: var(--pl-accent-line); }
+.ntfhjs-pl .ntfhjs-pl-open-btn:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
+.ntfhjs-pl .ntfhjs-pl-open-btn svg { width: 15px; height: 15px; flex: none; }
+
+/* ---------- mock 提示 ---------- */
+.ntfhjs-pl-mock {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, #e6a23c 42%, var(--pl-border));
+  background: color-mix(in srgb, #e6a23c 11%, var(--pl-surface));
+  color: var(--pl-warn);
+}
+.ntfhjs-pl-mock-icon { flex: none; display: inline-flex; margin-top: 2px; }
+.ntfhjs-pl-mock-icon svg { width: 17px; height: 17px; }
+.ntfhjs-pl-mock p {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--pl-text-2);
+  overflow-wrap: anywhere;
+}
+.ntfhjs-pl-mock strong { margin-right: 8px; font-weight: 700; color: var(--pl-text); }
+
+/* ---------- 内容区 / 列表 ---------- */
+.ntfhjs-pl-content { min-width: 0; }
+.ntfhjs-pl-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  padding: 0 2px;
+}
+.ntfhjs-pl-list-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--pl-text); }
+.ntfhjs-pl-count { font-size: 12px; color: var(--pl-text-3); font-variant-numeric: tabular-nums; }
+.ntfhjs-pl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+.ntfhjs-pl-grid-item { display: flex; min-width: 0; }
+.ntfhjs-pl-grid-item > * { flex: 1 1 auto; }
+
+/* ---------- 项目卡片 ---------- */
+.ntfhjs-pl-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid var(--pl-border);
+  background: linear-gradient(180deg, var(--pl-surface-2) 0%, var(--pl-surface) 100%);
+  box-shadow: 0 1px 2px rgba(15, 35, 70, 0.04), 0 10px 28px -22px rgba(25, 60, 120, 0.35);
+  color: var(--pl-text);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: border-color 160ms ease, box-shadow 180ms ease, transform 160ms ease;
+}
+.ntfhjs-pl-card:hover {
+  border-color: var(--pl-accent-line);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px -22px rgba(25, 60, 120, 0.5);
+}
+.ntfhjs-pl-card:focus-within { border-color: var(--pl-accent-line); }
+.ntfhjs-pl-card-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.ntfhjs-pl-tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+}
+.ntfhjs-pl-tile svg { width: 22px; height: 22px; }
+.ntfhjs-pl-tone--blue {
+  color: color-mix(in srgb, #3b82f6 68%, var(--pl-text));
+  background: color-mix(in srgb, #3b82f6 12%, transparent);
+  border-color: color-mix(in srgb, #3b82f6 24%, transparent);
+}
+.ntfhjs-pl-tone--teal {
+  color: color-mix(in srgb, #14a39f 68%, var(--pl-text));
+  background: color-mix(in srgb, #14b8b0 12%, transparent);
+  border-color: color-mix(in srgb, #14b8b0 24%, transparent);
+}
+.ntfhjs-pl-tone--amber {
+  color: color-mix(in srgb, #e59a1a 68%, var(--pl-text));
+  background: color-mix(in srgb, #e59a1a 12%, transparent);
+  border-color: color-mix(in srgb, #e59a1a 26%, transparent);
+}
+.ntfhjs-pl-tone--rose {
+  color: color-mix(in srgb, #e0607a 66%, var(--pl-text));
+  background: color-mix(in srgb, #e0607a 12%, transparent);
+  border-color: color-mix(in srgb, #e0607a 24%, transparent);
+}
+.ntfhjs-pl-card-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ntfhjs-pl-card-name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--pl-text);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.ntfhjs-pl-dir { display: flex; align-items: flex-start; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.55; color: var(--pl-text-3); }
+.ntfhjs-pl-dir-icon { flex: none; width: 13px !important; height: 13px !important; margin-top: 2px; }
+.ntfhjs-pl-dir-text {
+  min-width: 0;
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* ---------- 卡片内进度 ---------- */
+.ntfhjs-pl-progress {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--pl-text) 7%, transparent);
+  background: color-mix(in srgb, var(--pl-text) 4%, transparent);
+}
+.ntfhjs-pl-progress-loading { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; color: var(--pl-text-3); }
+.ntfhjs-pl-bar {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pl-text) 10%, transparent);
+  overflow: hidden;
+}
+.ntfhjs-pl-progress-loading .ntfhjs-pl-bar--pending {
+  flex: none;
+  width: 56px;
+  height: 6px;
+  background: color-mix(in srgb, var(--pl-text) 14%, transparent);
+  animation: ntfhjs-pl-pulse 1.4s ease-in-out infinite;
+}
+.ntfhjs-pl-bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2f7bf0 0%, #1d9aa1 100%);
+  transition: width 240ms ease;
+}
+.ntfhjs-pl-progress-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
+.ntfhjs-pl-progress-caption { font-size: 12px; color: var(--pl-text-3); }
+.ntfhjs-pl-progress-count { font-size: 12px; color: var(--pl-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ntfhjs-pl-progress-count strong { font-size: 15px; font-weight: 700; color: var(--pl-text); }
+.ntfhjs-pl-current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--pl-text-2);
+  overflow-wrap: anywhere;
+}
+.ntfhjs-pl-current strong { color: var(--pl-text); font-weight: 600; }
+.ntfhjs-pl-current--done { color: var(--pl-success); font-weight: 600; }
+.ntfhjs-pl-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--pl-text-3); }
+.ntfhjs-pl-dot--in_progress { background: var(--pl-accent); box-shadow: 0 0 0 3px var(--pl-accent-soft); }
+.ntfhjs-pl-dot--waiting_user,
+.ntfhjs-pl-dot--not_started { background: var(--pl-warn); }
+.ntfhjs-pl-dot--not_started { background: var(--pl-text-3); box-shadow: none; }
+.ntfhjs-pl-dot--blocked { background: var(--pl-danger); }
+.ntfhjs-pl-dot--completed { background: var(--pl-success); }
+.ntfhjs-pl-current--done .ntfhjs-pl-dot { background: var(--pl-success); }
+.ntfhjs-pl-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.ntfhjs-pl-chip--warn,
+.ntfhjs-pl-chip--waiting_user {
+  color: var(--pl-warn);
+  background: color-mix(in srgb, var(--pl-warn) 11%, transparent);
+  border-color: color-mix(in srgb, var(--pl-warn) 28%, transparent);
+}
+.ntfhjs-pl-chip--in_progress { color: var(--pl-accent); background: var(--pl-accent-soft); border-color: var(--pl-accent-line); }
+.ntfhjs-pl-chip--blocked { color: var(--pl-danger); background: color-mix(in srgb, var(--pl-danger) 11%, transparent); border-color: color-mix(in srgb, var(--pl-danger) 28%, transparent); }
+.ntfhjs-pl-chip--not_started { color: var(--pl-text-2); background: var(--pl-surface-2); border-color: var(--pl-border); }
+.ntfhjs-pl-chip--completed { color: var(--pl-success); background: color-mix(in srgb, var(--pl-success) 11%, transparent); border-color: color-mix(in srgb, var(--pl-success) 28%, transparent); }
+.ntfhjs-pl-progress-error { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ntfhjs-pl-progress-error-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 8px; }
+.ntfhjs-pl-progress-error-msg { font-size: 12px; line-height: 1.55; color: var(--pl-text-2); overflow-wrap: anywhere; }
+
+.ntfhjs-pl-card-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px dashed var(--pl-border);
+}
+.ntfhjs-pl-times { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11.5px; line-height: 1.55; color: var(--pl-text-3); font-variant-numeric: tabular-nums; }
+.ntfhjs-pl-times span { overflow-wrap: anywhere; }
+
+/* ---------- 骨架 ---------- */
+.ntfhjs-pl-skeleton {
+  display: block;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pl-text) 10%, transparent);
+  animation: ntfhjs-pl-pulse 1.4s ease-in-out infinite;
+}
+.ntfhjs-pl-loading .ntfhjs-pl-list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.ntfhjs-pl-skeleton--title { width: 128px; height: 22px; }
+.ntfhjs-pl-skeleton--count { width: 76px; height: 14px; }
+.ntfhjs-pl-skeleton--tile { flex: none; width: 44px; height: 44px; border-radius: 13px; }
+.ntfhjs-pl-skeleton--name { width: min(70%, 190px); height: 18px; }
+.ntfhjs-pl-skeleton--dir { width: 86%; height: 12px; }
+.ntfhjs-pl-skeleton--bar { width: 100%; height: 32px; border-radius: 10px; }
+.ntfhjs-pl-skeleton--meta { width: 62%; height: 14px; }
+.ntfhjs-pl-card--skeleton { cursor: default; }
+.ntfhjs-pl-card--skeleton:hover { transform: none; box-shadow: none; border-color: var(--pl-border); }
+
+/* ---------- 空态 / 错误态 ---------- */
+.ntfhjs-pl-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(28px, 5vw, 52px) clamp(16px, 3vw, 36px);
+  border-radius: 20px;
+  border: 1px solid var(--pl-border);
+  background: linear-gradient(180deg, var(--pl-surface-2) 0%, var(--pl-surface) 100%);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.ntfhjs-pl-state--error { border-color: color-mix(in srgb, var(--pl-danger) 32%, var(--pl-border)); }
+.ntfhjs-pl-state-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+}
+.ntfhjs-pl-state-icon svg { width: 30px; height: 30px; }
+.ntfhjs-pl-state-icon--empty { color: var(--pl-accent); background: var(--pl-accent-soft); border-color: var(--pl-accent-line); }
+.ntfhjs-pl-state-icon--error { color: var(--pl-danger); background: color-mix(in srgb, var(--pl-danger) 11%, transparent); border-color: color-mix(in srgb, var(--pl-danger) 26%, transparent); }
+.ntfhjs-pl-state-alert { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.ntfhjs-pl-state-title { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.4; color: var(--pl-text); }
+.ntfhjs-pl-state-text { max-width: 520px; font-size: 13.5px; line-height: 1.75; color: var(--pl-text-2); }
+.ntfhjs-pl .ntfhjs-pl-empty-steps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 2px 0 6px; }
+.ntfhjs-pl-empty-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pl-border);
+  background: var(--pl-surface-2);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--pl-text-2);
+}
+.ntfhjs-pl-empty-steps li::before { content: ""; flex: none; width: 5px; height: 5px; border-radius: 999px; background: var(--pl-accent); }
+.ntfhjs-pl-empty-note { max-width: 460px; font-size: 12px; line-height: 1.65; color: var(--pl-text-3); }
+.ntfhjs-pl-error-code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--pl-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 新建弹窗 ---------- */
+.ntfhjs-pl-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: color-mix(in srgb, #08172b 55%, transparent);
+  animation: ntfhjs-pl-fade-in 140ms ease-out;
+}
+.ntfhjs-pl-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: clamp(20px, 3vw, 28px);
+  border-radius: 22px;
+  border: 1px solid var(--pl-border-strong);
+  background: var(--dsw-alias-bg-base, Canvas);
+  color: var(--pl-text);
+  box-shadow: 0 30px 70px -20px rgba(5, 20, 45, 0.55), 0 2px 8px rgba(5, 20, 45, 0.12);
+  animation: ntfhjs-pl-pop-in 160ms ease-out;
+}
+.ntfhjs-pl-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ntfhjs-pl-dialog-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ntfhjs-pl-dialog-title { font-size: 21px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; color: var(--pl-text); }
+.ntfhjs-pl-dialog-desc { margin-top: -8px; font-size: 13px; line-height: 1.7; color: var(--pl-text-2); overflow-wrap: anywhere; }
+.ntfhjs-pl .ntfhjs-pl-icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pl-text-3);
+  cursor: pointer;
+}
+.ntfhjs-pl .ntfhjs-pl-icon-btn:hover:not(:disabled) { color: var(--pl-text); background: var(--pl-surface-2); }
+.ntfhjs-pl .ntfhjs-pl-icon-btn:focus-visible { outline: 2px solid var(--pl-accent); outline-offset: 2px; }
+.ntfhjs-pl .ntfhjs-pl-icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ntfhjs-pl .ntfhjs-pl-icon-btn svg { width: 18px; height: 18px; }
+.ntfhjs-pl-form { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+.ntfhjs-pl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ntfhjs-pl-label { display: inline-flex; align-items: baseline; gap: 3px; font-size: 13px; font-weight: 650; line-height: 1.5; color: var(--pl-text); }
+.ntfhjs-pl-req { color: var(--pl-danger); }
+.ntfhjs-pl-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 11px;
+  border: 1px solid var(--pl-border-strong);
+  background: var(--dsw-alias-bg-layer-1, color-mix(in srgb, CanvasText 2%, transparent));
+  color: var(--pl-text);
+  font-size: 14px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.ntfhjs-pl-input::placeholder { color: var(--pl-text-3); opacity: 0.85; }
+.ntfhjs-pl-input:hover:not(:disabled) { border-color: var(--pl-accent-line); }
+.ntfhjs-pl-input:focus { border-color: var(--pl-accent); box-shadow: 0 0 0 3px var(--pl-accent-soft); }
+.ntfhjs-pl-input[aria-invalid="true"] { border-color: var(--pl-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pl-danger) 12%, transparent); }
+.ntfhjs-pl-input:disabled { opacity: 0.66; cursor: not-allowed; }
+.ntfhjs-pl-hint { font-size: 12px; line-height: 1.65; color: var(--pl-text-3); overflow-wrap: anywhere; }
+.ntfhjs-pl-field-error {
+  display: flex;
+  align-items: flex-start;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.55;
+  color: var(--pl-danger);
+  overflow-wrap: anywhere;
+}
+.ntfhjs-pl-form-error {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--pl-danger) 34%, transparent);
+  background: color-mix(in srgb, var(--pl-danger) 9%, transparent);
+  color: var(--pl-danger);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ntfhjs-pl-form-error strong { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+.ntfhjs-pl-form-error .ntfhjs-pl-error-code { color: inherit; opacity: 0.8; }
+.ntfhjs-pl-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding-top: 4px; }
+.ntfhjs-pl-dialog-actions .ntfhjs-pl-btn { min-width: 96px; }
+.ntfhjs-pl-spinner {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.42);
+  border-top-color: #fff;
+  animation: ntfhjs-pl-spin 700ms linear infinite;
+}
+.ntfhjs-pl-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes ntfhjs-pl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes ntfhjs-pl-spin { to { transform: rotate(360deg); } }
+@keyframes ntfhjs-pl-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ntfhjs-pl-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+
+/* ---------- 窄窗口 ---------- */
+@media (max-width: 640px) {
+  .ntfhjs-pl-shell { gap: 16px; padding: 16px 12px 32px; }
+  .ntfhjs-pl-hero { gap: 16px; padding: 18px 16px 18px 22px; border-radius: 18px; }
+  .ntfhjs-pl-hero-action { width: 100%; }
+  .ntfhjs-pl .ntfhjs-pl-btn--hero { width: 100%; }
+  .ntfhjs-pl-hero-note { padding-left: 2px; }
+  .ntfhjs-pl-grid { gap: 14px; }
+  .ntfhjs-pl-card { gap: 14px; padding: 16px; border-radius: 16px; }
+  .ntfhjs-pl-card-foot { align-items: stretch; }
+  .ntfhjs-pl .ntfhjs-pl-open-btn { width: 100%; justify-content: center; border-color: var(--pl-border); }
+  .ntfhjs-pl-overlay { align-items: flex-end; padding: 12px; }
+  .ntfhjs-pl-dialog { max-height: calc(100vh - 24px); padding: 20px 16px; border-radius: 18px; }
+  .ntfhjs-pl-dialog-actions { flex-direction: column-reverse; }
+  .ntfhjs-pl-dialog-actions .ntfhjs-pl-btn { width: 100%; }
+}
+@media (max-width: 380px) {
+  .ntfhjs-pl-shell { padding-left: 10px; padding-right: 10px; }
+  .ntfhjs-pl-hero { padding: 16px 12px 16px 18px; }
+  .ntfhjs-pl-card { padding: 14px; }
+  .ntfhjs-pl-state { padding: 24px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ntfhjs-pl *, .ntfhjs-pl *::before, .ntfhjs-pl *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .ntfhjs-pl-card:hover { transform: none; }
+}
+`;
+
+// src/workbench/ui/project-library/ProjectLibrary.tsx
+var import_jsx_runtime4 = require("react/jsx-runtime");
+function LibraryLoading() {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-loading", role: "status", "aria-live": "polite", "aria-busy": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-sr-only", children: "正在读取项目列表…" }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-list-head", "aria-hidden": "true", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--title" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--count" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "ntfhjs-pl-grid", "aria-hidden": "true", children: [0, 1, 2].map((index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-card ntfhjs-pl-card--skeleton", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-card-head", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--tile" }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-card-titles", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--name" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--dir" })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--bar" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-skeleton ntfhjs-pl-skeleton--meta" })
+    ] }, index)) })
+  ] });
+}
+function LibraryEmpty({ onNew }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-state ntfhjs-pl-state--empty", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-state-icon ntfhjs-pl-state-icon--empty", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(PlusIcon, { width: 30, height: 30 }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { className: "ntfhjs-pl-state-title", children: "还没有项目" }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ntfhjs-pl-state-text", children: "新建一个负荷计算项目，填写名称并绑定工程目录，就可以按八个阶段推进，直到生成简略表与工程计算书。" }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("ol", { className: "ntfhjs-pl-empty-steps", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { children: "填写项目名称" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { children: "绑定或自动创建独立目录" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { children: "按八个阶段逐步计算" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { type: "button", className: "ntfhjs-pl-btn ntfhjs-pl-btn--primary ntfhjs-pl-btn--lg", onClick: onNew, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(PlusIcon, {}),
+      "新建项目"
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ntfhjs-pl-empty-note", children: "不存在的目录会自动创建；已有目录只做绑定，不会改动其中的文件。" })
+  ] });
+}
+function LibraryError({ message, code, onRetry }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-state ntfhjs-pl-state--error", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-state-icon ntfhjs-pl-state-icon--error", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AlertIcon, { width: 30, height: 30 }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-state-alert", role: "alert", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { className: "ntfhjs-pl-state-title", children: "项目列表读取失败" }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ntfhjs-pl-state-text", children: message }),
+      code ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("p", { className: "ntfhjs-pl-error-code", children: [
+        "错误码：",
+        code
+      ] }) : null
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("button", { type: "button", className: "ntfhjs-pl-btn ntfhjs-pl-btn--outline", onClick: onRetry, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(RefreshIcon, {}),
+      "重试"
+    ] })
+  ] });
+}
+function ProjectLibrary({ api, onOpenProject, className }) {
+  const { list, progress, reloadList, retryProgress, createProject } = useProjectLibrary(api);
+  const [dialogOpen, setDialogOpen] = (0, import_react3.useState)(false);
+  const triggerRef = (0, import_react3.useRef)(null);
+  const baseId = (0, import_react3.useId)();
+  const titleId = `${baseId}-title`;
+  const listTitleId = `${baseId}-list-title`;
+  const openNewProject = (0, import_react3.useCallback)((event) => {
+    triggerRef.current = event.currentTarget;
+    setDialogOpen(true);
+  }, []);
+  const handleOpenProject = (0, import_react3.useCallback)(
+    (projectId) => {
+      onOpenProject?.(projectId);
+    },
+    [onOpenProject]
+  );
+  const closeDialog = (0, import_react3.useCallback)(() => {
+    setDialogOpen(false);
+    const trigger = triggerRef.current;
+    triggerRef.current = null;
+    if (trigger && trigger.isConnected) trigger.focus();
+  }, []);
+  const handleCreate = (0, import_react3.useCallback)(
+    async (input) => {
+      const created = await createProject(input);
+      setDialogOpen(false);
+      triggerRef.current = null;
+      onOpenProject?.(created.id);
+      return created;
+    },
+    [createProject, onOpenProject]
+  );
+  const mock = api.mode === "mock";
+  const mockDetail = mock ? mockNoticeDetail(api) : "";
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: className ? `ntfhjs-pl ${className}` : "ntfhjs-pl", "aria-labelledby": titleId, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("style", { children: PROJECT_LIBRARY_CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-shell", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("header", { className: "ntfhjs-pl-hero", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-hero-copy", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("p", { className: "ntfhjs-pl-eyebrow", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-eyebrow-dot", "aria-hidden": "true" }),
+            "暖通空调负荷计算工作台"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h1", { id: titleId, className: "ntfhjs-pl-title", children: "项目库" }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "ntfhjs-pl-lede", children: "从图纸到工程计算书，每个项目都在独立目录中推进八个阶段。选择一个项目继续， 或新建项目开始。" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-hero-action", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ntfhjs-pl-btn ntfhjs-pl-btn--primary ntfhjs-pl-btn--hero",
+              onClick: openNewProject,
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(PlusIcon, {}),
+                "新建项目"
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-hero-note", children: "独立目录 · 八步推进 · 随时继续" })
+        ] })
+      ] }),
+      mock ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-mock", role: "note", "aria-label": MOCK_BADGE_TEXT, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "ntfhjs-pl-mock-icon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(InfoIcon, {}) }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("p", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: MOCK_BADGE_TEXT }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: mockDetail })
+        ] })
+      ] }) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-content", children: [
+        list.status === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LibraryLoading, {}) : null,
+        list.status === "error" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LibraryError, { message: list.message, code: list.code, onRetry: reloadList }) : null,
+        list.status === "ready" && list.projects.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(LibraryEmpty, { onNew: openNewProject }) : null,
+        list.status === "ready" && list.projects.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "ntfhjs-pl-list", "aria-labelledby": listTitleId, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "ntfhjs-pl-list-head", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h2", { id: listTitleId, className: "ntfhjs-pl-list-title", children: "我的项目" }),
+            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("span", { className: "ntfhjs-pl-count", children: [
+              "共 ",
+              list.projects.length,
+              " 个项目"
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("ul", { className: "ntfhjs-pl-grid", children: list.projects.map((project, index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { className: "ntfhjs-pl-grid-item", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            ProjectCard,
+            {
+              project,
+              index,
+              progress: progress[project.id],
+              onOpen: handleOpenProject,
+              onRetryProgress: retryProgress
+            }
+          ) }, project.id)) })
+        ] }) : null
+      ] })
+    ] }),
+    dialogOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(NewProjectDialog, { onCreate: handleCreate, onCancel: closeDialog }) : null
+  ] });
+}
+
+// src/workbench/ui/workflow/workflow-guide.tsx
+var import_react4 = require("react");
+var import_react_dom = require("react-dom");
+
+// src/workbench/ui/workflow/clipboard.ts
+function legacyCopy(text) {
+  if (typeof document === "undefined" || !document.body) {
+    throw new Error("当前环境不支持剪贴板写入。");
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.setAttribute("aria-hidden", "true");
+  textarea.tabIndex = -1;
+  textarea.style.position = "fixed";
+  textarea.style.top = "-9999px";
+  textarea.style.left = "-9999px";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    if (typeof document.execCommand !== "function" || !document.execCommand("copy")) {
+      throw new Error("浏览器没有允许写入剪贴板，请选中提示词正文后手动复制。");
+    }
+  } finally {
+    textarea.remove();
+  }
+}
+async function copyPromptText(text, copyText) {
+  if (!text.trim()) throw new Error("提示词正文为空，没有可复制的内容。");
+  if (copyText) {
+    await copyText(text);
+    return;
+  }
+  if (typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch (error) {
+      try {
+        legacyCopy(text);
+        return;
+      } catch {
+        throw error instanceof Error ? error : new Error("浏览器没有允许写入剪贴板，请选中提示词正文后手动复制。");
+      }
+    }
+  }
+  legacyCopy(text);
+}
+function describeError2(error, fallback) {
+  if (isWorkbenchError(error) && error.message.trim()) return error.message;
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (typeof error === "string" && error.trim()) return error;
+  return fallback;
+}
+
+// src/workbench/ui/workflow/view-model.ts
+var STAGE_STATUS_LABELS2 = {
+  not_started: "未开始",
+  in_progress: "进行中",
+  waiting_user: "等待用户补充",
+  completed: "已完成",
+  blocked: "有问题"
+};
+function stageStatusLabel2(status) {
+  return STAGE_STATUS_LABELS2[status];
+}
+function stageOrdinal(index) {
+  return String(index + 1).padStart(2, "0");
+}
+function fallbackStageTitle(index) {
+  return `阶段 ${stageOrdinal(index)}`;
+}
+function completionEvidence(stage) {
+  if (stage.status !== "completed") return null;
+  if (stage.source === "user") {
+    return {
+      kind: "manual",
+      label: "人工确认",
+      detail: "由用户手工确认完成，不代表工具已验证产物。"
+    };
+  }
+  if (stage.source === "agent") {
+    const total = stage.artifacts.length;
+    const verified = stage.artifacts.filter((artifact) => artifact.verified).length;
+    if (total > 0 && verified === total) {
+      return {
+        kind: "verified",
+        label: "产物已验证",
+        detail: `登记的 ${total} 项产物均已验证。`
+      };
+    }
+    if (verified > 0) {
+      return {
+        kind: "partial",
+        label: "产物部分已验证",
+        detail: `已登记 ${total} 项产物，其中 ${verified} 项已验证。`
+      };
+    }
+    return {
+      kind: "unverified",
+      label: "产物尚未验证",
+      detail: total > 0 ? `已登记 ${total} 项产物，尚无已验证记录。` : "Agent 登记完成，但没有可核实的产物记录。"
+    };
+  }
+  return {
+    kind: "unknown",
+    label: "完成依据未注明",
+    detail: "该阶段已完成，但没有注明是人工确认还是 Agent 产物验证。"
+  };
+}
+function attentionReason(stage) {
+  if (stage.status !== "waiting_user" && stage.status !== "blocked") return null;
+  const note = stage.note.trim();
+  return note || "未提供具体原因，请查看项目资料或联系负责人。";
+}
+
+// src/workbench/ui/workflow/styles.ts
+var WORKFLOW_STYLES = `
+.ntf-wf,
+.ntf-wf-dialog {
+  --wf-text: var(--dsw-alias-label-primary, CanvasText);
+  --wf-secondary: var(--dsw-alias-label-secondary, color-mix(in srgb, var(--wf-text) 68%, transparent));
+  --wf-tertiary: var(--dsw-alias-label-tertiary, color-mix(in srgb, var(--wf-text) 52%, transparent));
+  --wf-surface: var(--dsw-alias-bg-layer-1, Canvas);
+  --wf-border: var(--dsw-alias-border-tertiary, color-mix(in srgb, var(--wf-text) 16%, transparent));
+  --wf-blue: #1769c2;
+  --wf-blue-ink: color-mix(in srgb, #1769c2 68%, var(--wf-text));
+  --wf-blue-soft: color-mix(in srgb, #1769c2 11%, transparent);
+  --wf-blue-border: color-mix(in srgb, #1769c2 31%, transparent);
+  --wf-good: #15803d;
+  --wf-good-ink: color-mix(in srgb, #16a34a 64%, var(--wf-text));
+  --wf-good-soft: color-mix(in srgb, #22c55e 13%, transparent);
+  --wf-good-border: color-mix(in srgb, #22c55e 32%, transparent);
+  --wf-warn-ink: color-mix(in srgb, #d97706 66%, var(--wf-text));
+  --wf-warn-soft: color-mix(in srgb, #f59e0b 14%, transparent);
+  --wf-warn-border: color-mix(in srgb, #f59e0b 36%, transparent);
+  --wf-bad-ink: color-mix(in srgb, #dc2626 66%, var(--wf-text));
+  --wf-bad-soft: color-mix(in srgb, #ef4444 12%, transparent);
+  --wf-bad-border: color-mix(in srgb, #ef4444 32%, transparent);
+  --wf-shadow: 0 18px 45px -34px rgba(15, 35, 65, .42), 0 2px 5px -4px rgba(15, 35, 65, .18);
+  color: var(--wf-text);
+}
+
+.ntf-wf,
+.ntf-wf *,
+.ntf-wf *::before,
+.ntf-wf *::after,
+.ntf-wf-dialog,
+.ntf-wf-dialog *,
+.ntf-wf-dialog *::before,
+.ntf-wf-dialog *::after {
+  box-sizing: border-box;
+}
+
+.ntf-wf {
+  container-type: inline-size;
+  container-name: ntf-wf;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 2px 2px 26px;
+  color: var(--wf-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.ntf-wf button,
+.ntf-wf textarea,
+.ntf-wf-dialog button,
+.ntf-wf-dialog textarea {
+  font-family: inherit;
+}
+
+.ntf-wf-icon {
+  display: inline-block;
+  flex: 0 0 auto;
+  vertical-align: middle;
+}
+
+.ntf-wf-visuallyHidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.ntf-wf-eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--wf-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: .06em;
+}
+
+.ntf-wf-eyebrowMark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wf-blue);
+  box-shadow: 0 0 0 4px var(--wf-blue-soft);
+}
+
+.ntf-wf-card {
+  background: var(--wf-surface);
+  border: 1px solid var(--wf-border);
+  border-radius: 18px;
+  box-shadow: var(--wf-shadow);
+}
+
+/* ── 模拟数据提示 ─────────────────────────────────────────── */
+.ntf-wf-mockBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border: 1px solid var(--wf-warn-border);
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.65;
+}
+
+.ntf-wf-mockBanner .ntf-wf-icon {
+  margin-top: 2px;
+}
+
+/* ── 项目头部 ─────────────────────────────────────────────── */
+.ntf-wf-hero {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 22px;
+  overflow: hidden;
+  padding: 24px 26px;
+  border: 1px solid var(--wf-border);
+  border-radius: 20px;
+  background:
+    radial-gradient(110% 170% at 100% 0%, var(--wf-blue-soft), transparent 58%),
+    linear-gradient(135deg, color-mix(in srgb, var(--wf-blue) 6%, var(--wf-surface)), var(--wf-surface) 56%);
+  box-shadow: var(--wf-shadow);
+}
+
+.ntf-wf-hero::after {
+  content: "";
+  position: absolute;
+  top: -104px;
+  right: -74px;
+  width: 230px;
+  height: 230px;
+  border-radius: 50%;
+  border: 34px solid color-mix(in srgb, var(--wf-blue) 6%, transparent);
+  pointer-events: none;
+}
+
+.ntf-wf-heroMain,
+.ntf-wf-heroSummary {
+  position: relative;
+  z-index: 1;
+}
+
+.ntf-wf-heroMain {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.ntf-wf-projectName {
+  margin: 8px 0 8px;
+  color: var(--wf-text);
+  font-size: clamp(24px, 3.1vw, 32px);
+  font-weight: 720;
+  line-height: 1.28;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-directory {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--wf-secondary);
+  font-size: 12.5px;
+  line-height: 1.65;
+  min-width: 0;
+}
+
+.ntf-wf-directory .ntf-wf-icon {
+  margin-top: 3px;
+}
+
+.ntf-wf-directory span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ntf-wf-heroSummary {
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 430px;
+  min-width: min(100%, 370px);
+  overflow: hidden;
+  border: 1px solid var(--wf-border);
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--wf-surface) 82%, transparent);
+}
+
+.ntf-wf-heroCurrent {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+.ntf-wf-summaryLabel {
+  color: var(--wf-tertiary);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: .06em;
+}
+
+.ntf-wf-heroStageLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 9px;
+  min-width: 0;
+}
+
+.ntf-wf-heroOrdinal {
+  display: inline-flex;
+  padding: 2px 8px;
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border: 1px solid var(--wf-blue-border);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ntf-wf-heroStageTitle {
+  color: var(--wf-text);
+  font-size: 17px;
+  font-weight: 720;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-heroCount {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  min-width: 108px;
+  padding: 14px 18px;
+  border-left: 1px solid var(--wf-border);
+  background: color-mix(in srgb, var(--wf-blue) 4%, transparent);
+}
+
+.ntf-wf-heroCountValue {
+  color: var(--wf-secondary);
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.ntf-wf-heroCountValue strong {
+  color: var(--wf-blue-ink);
+  font-size: 31px;
+  font-weight: 740;
+  letter-spacing: -.03em;
+}
+
+.ntf-wf-heroCountLabel {
+  color: var(--wf-secondary);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+/* ── 状态标签 ─────────────────────────────────────────────── */
+.ntf-wf-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.55;
+  white-space: normal;
+  text-align: left;
+}
+
+.ntf-wf-status::before {
+  content: "";
+  display: block;
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .9;
+}
+
+.ntf-wf-status--not_started {
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 5%, transparent);
+  border-color: var(--wf-border);
+}
+
+.ntf-wf-status--in_progress {
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border-color: var(--wf-blue-border);
+}
+
+.ntf-wf-status--waiting_user {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border-color: var(--wf-warn-border);
+}
+
+.ntf-wf-status--completed {
+  color: var(--wf-good-ink);
+  background: var(--wf-good-soft);
+  border-color: var(--wf-good-border);
+}
+
+.ntf-wf-status--blocked {
+  color: var(--wf-bad-ink);
+  background: var(--wf-bad-soft);
+  border-color: var(--wf-bad-border);
+}
+
+/* ── 通用按钮 ─────────────────────────────────────────────── */
+.ntf-wf-btnPrimary,
+.ntf-wf-btnSecondary {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease, filter .16s ease;
+}
+
+.ntf-wf-btnPrimary {
+  color: #fff;
+  background: linear-gradient(135deg, #125ea8 0%, #0f6e88 100%);
+  border-color: rgba(255, 255, 255, .14);
+  box-shadow: 0 7px 16px -9px rgba(12, 84, 150, .8);
+}
+
+.ntf-wf-btnPrimary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.ntf-wf-btnPrimary:active:not(:disabled) {
+  transform: translateY(0);
+  filter: brightness(.97);
+}
+
+.ntf-wf-btnSecondary {
+  color: var(--wf-text);
+  background: color-mix(in srgb, var(--wf-surface) 88%, transparent);
+  border-color: var(--wf-border);
+}
+
+.ntf-wf-btnSecondary:hover:not(:disabled) {
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border-color: var(--wf-blue-border);
+}
+
+.ntf-wf-btnPrimary:focus-visible,
+.ntf-wf-btnSecondary:focus-visible,
+.ntf-wf-iconBtn:focus-visible,
+.ntf-wf-closeLink:focus-visible,
+.ntf-wf-step:focus-visible,
+.ntf-wf-promptPre:focus-visible {
+  outline: 3px solid color-mix(in srgb, #38bdf8 65%, transparent);
+  outline-offset: 2px;
+}
+
+.ntf-wf-btnPrimary:disabled,
+.ntf-wf-btnSecondary:disabled {
+  opacity: .54;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+  filter: none;
+}
+
+.ntf-wf-btnSmall {
+  min-height: 34px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.ntf-wf-btnSpinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(255, 255, 255, .36);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: ntf-wf-spin .8s linear infinite;
+}
+
+.ntf-wf-btnSecondary .ntf-wf-btnSpinner {
+  border-color: color-mix(in srgb, var(--wf-text) 22%, transparent);
+  border-top-color: var(--wf-blue);
+}
+
+.ntf-wf-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border: 2px solid color-mix(in srgb, var(--wf-blue) 22%, transparent);
+  border-top-color: var(--wf-blue);
+  border-radius: 50%;
+  animation: ntf-wf-spin .8s linear infinite;
+}
+
+/* ── 推荐提示词主卡片 ─────────────────────────────────────── */
+.ntf-wf-promptCard {
+  position: relative;
+  overflow: hidden;
+  padding: 23px 24px;
+  border-color: var(--wf-blue-border);
+  box-shadow: 0 24px 55px -38px rgba(21, 103, 190, .62), var(--wf-shadow);
+}
+
+.ntf-wf-promptCard::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1769c2 0%, #1594b6 58%, #7dd3fc 100%);
+}
+
+.ntf-wf-promptCard::after {
+  content: "";
+  position: absolute;
+  top: -104px;
+  right: -70px;
+  z-index: 0;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--wf-blue-soft), transparent 70%);
+  pointer-events: none;
+}
+
+.ntf-wf-promptCard > * {
+  position: relative;
+  z-index: 1;
+}
+
+.ntf-wf-promptHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.ntf-wf-promptHeadingText {
+  flex: 1 1 290px;
+  min-width: 0;
+}
+
+.ntf-wf-promptKicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--wf-blue-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: .015em;
+}
+
+.ntf-wf-stageRange {
+  display: inline-flex;
+  padding: 2px 8px;
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 4%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.ntf-wf-promptTitle {
+  margin: 7px 0 6px;
+  color: var(--wf-text);
+  font-size: clamp(20px, 2.6vw, 24px);
+  font-weight: 730;
+  line-height: 1.36;
+  letter-spacing: -.012em;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-promptApplicability {
+  max-width: 74ch;
+  margin: 0;
+  color: var(--wf-secondary);
+  font-size: 13px;
+  line-height: 1.72;
+}
+
+.ntf-wf-promptContext {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 9px 11px;
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 4%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.68;
+}
+
+.ntf-wf-promptContext--in_progress {
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border-color: var(--wf-blue-border);
+}
+
+.ntf-wf-promptContext--waiting_user {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border-color: var(--wf-warn-border);
+}
+
+.ntf-wf-promptContext--blocked {
+  color: var(--wf-bad-ink);
+  background: var(--wf-bad-soft);
+  border-color: var(--wf-bad-border);
+}
+
+.ntf-wf-promptContextLabel {
+  flex: 0 0 auto;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ntf-wf-promptContextText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ntf-wf-promptBody {
+  margin-top: 17px;
+}
+
+.ntf-wf-bodyLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: var(--wf-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: .035em;
+}
+
+.ntf-wf-plainTag {
+  color: var(--wf-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .03em;
+}
+
+.ntf-wf-promptPre {
+  max-height: 360px;
+  margin: 0;
+  padding: 16px 18px;
+  overflow: auto;
+  color: var(--wf-text);
+  background: color-mix(in srgb, var(--wf-blue) 3.5%, var(--wf-surface));
+  border: 1px solid var(--wf-border);
+  border-radius: 13px;
+  font-family: ui-monospace, "Cascadia Code", "Microsoft YaHei UI", "PingFang SC", Consolas, monospace;
+  font-size: 13.5px;
+  line-height: 1.88;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  tab-size: 2;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--wf-text) 25%, transparent) transparent;
+}
+
+.ntf-wf-promptFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+}
+
+.ntf-wf-promptFooter--compact {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 11px;
+}
+
+.ntf-wf-promptFooter--compact .ntf-wf-btnSecondary {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.ntf-wf-copyFeedback {
+  flex: 1 1 230px;
+  min-width: 0;
+  color: var(--wf-secondary);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-copySuccess,
+.ntf-wf-copyError {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.ntf-wf-copySuccess {
+  color: var(--wf-good-ink);
+}
+
+.ntf-wf-copyError {
+  color: var(--wf-bad-ink);
+}
+
+.ntf-wf-copySuccess .ntf-wf-icon,
+.ntf-wf-copyError .ntf-wf-icon {
+  margin-top: 3px;
+}
+
+/* ── 提示词读取中 / 无正文 ────────────────────────────────── */
+.ntf-wf-promptState {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 15px 16px;
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 3.5%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.72;
+}
+
+.ntf-wf-promptState--compact {
+  margin-top: 0;
+  padding: 12px;
+}
+
+.ntf-wf-promptState > div {
+  min-width: 0;
+}
+
+.ntf-wf-promptState .ntf-wf-spinner {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+}
+
+.ntf-wf-promptStateIcon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--wf-warn-ink);
+}
+
+.ntf-wf-promptStateTitle {
+  margin: 0;
+  color: var(--wf-text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-promptStateMessage {
+  margin: 4px 0 0;
+  color: var(--wf-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-promptState .ntf-wf-btnSecondary {
+  margin-top: 10px;
+}
+
+/* ── 已完成收尾提示 ───────────────────────────────────────── */
+.ntf-wf-finished {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 23px 25px;
+  border-color: var(--wf-good-border);
+  background:
+    radial-gradient(100% 150% at 100% 0%, var(--wf-good-soft), transparent 56%),
+    var(--wf-surface);
+}
+
+.ntf-wf-finishedIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: #fff;
+  background: linear-gradient(145deg, #16a34a, #0f766e);
+  border-radius: 15px;
+  box-shadow: 0 8px 18px -9px rgba(15, 118, 110, .7);
+}
+
+.ntf-wf-finished .ntf-wf-eyebrow {
+  color: var(--wf-good-ink);
+}
+
+.ntf-wf-finishedTitle {
+  margin: 3px 0 5px;
+  color: var(--wf-text);
+  font-size: 22px;
+  font-weight: 720;
+  line-height: 1.4;
+}
+
+.ntf-wf-finishedText {
+  margin: 0;
+  color: var(--wf-secondary);
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+
+/* ── 人工确认入口 ─────────────────────────────────────────── */
+.ntf-wf-manualCard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  background: color-mix(in srgb, var(--wf-surface) 86%, transparent);
+  border-style: dashed;
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.ntf-wf-manualIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border: 1px solid var(--wf-blue-border);
+  border-radius: 12px;
+}
+
+.ntf-wf-manualText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ntf-wf-manualTitle {
+  margin: 0;
+  color: var(--wf-text);
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.ntf-wf-manualDesc {
+  margin: 4px 0 0;
+  color: var(--wf-secondary);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.ntf-wf-manualWarn {
+  margin: 6px 0 0;
+  color: var(--wf-bad-ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.65;
+}
+
+.ntf-wf-manualButton {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+/* ── 八阶段进度 ───────────────────────────────────────────── */
+.ntf-wf-stepsCard {
+  padding: 20px 22px 22px;
+}
+
+.ntf-wf-panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 20px;
+  margin-bottom: 14px;
+}
+
+.ntf-wf-panelTitle {
+  margin: 3px 0 0;
+  color: var(--wf-text);
+  font-size: 18px;
+  font-weight: 720;
+  line-height: 1.4;
+}
+
+.ntf-wf-panelHint {
+  color: var(--wf-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.ntf-wf-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ntf-wf-stepItem {
+  display: flex;
+  min-width: 0;
+}
+
+.ntf-wf-step {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--wf-text);
+  background: color-mix(in srgb, var(--wf-surface) 86%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 13px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.ntf-wf-step:not(.ntf-wf-step--current):hover {
+  background: color-mix(in srgb, var(--wf-blue) 4%, var(--wf-surface));
+  border-color: var(--wf-blue-border);
+  box-shadow: 0 8px 18px -16px rgba(23, 105, 194, .5);
+  transform: translateY(-1px);
+}
+
+.ntf-wf-step--expanded {
+  background: color-mix(in srgb, var(--wf-blue) 5%, var(--wf-surface));
+  border-color: var(--wf-blue-border);
+}
+
+.ntf-wf-step--current {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--wf-blue) 10%, var(--wf-surface)), var(--wf-surface));
+  border-color: color-mix(in srgb, var(--wf-blue) 52%, var(--wf-border));
+  box-shadow: inset 3px 0 0 var(--wf-blue), 0 8px 20px -18px rgba(23, 105, 194, .55);
+  cursor: default;
+}
+
+.ntf-wf-stepHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 8px;
+  width: 100%;
+}
+
+.ntf-wf-stepLead {
+  display: flex;
+  flex: 1 1 140px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ntf-wf-stepNumber {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 29px;
+  height: 29px;
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 5%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ntf-wf-step[data-status="completed"] .ntf-wf-stepNumber {
+  color: var(--wf-good-ink);
+  background: var(--wf-good-soft);
+  border-color: var(--wf-good-border);
+}
+
+.ntf-wf-step[data-status="waiting_user"] .ntf-wf-stepNumber {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border-color: var(--wf-warn-border);
+}
+
+.ntf-wf-step[data-status="blocked"] .ntf-wf-stepNumber {
+  color: var(--wf-bad-ink);
+  background: var(--wf-bad-soft);
+  border-color: var(--wf-bad-border);
+}
+
+.ntf-wf-step[data-status="in_progress"] .ntf-wf-stepNumber {
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border-color: var(--wf-blue-border);
+}
+
+.ntf-wf-step--current .ntf-wf-stepNumber {
+  color: #fff;
+  background: linear-gradient(145deg, #1a73c9, #12569a);
+  border-color: transparent;
+  box-shadow: 0 4px 10px -5px rgba(23, 105, 194, .8);
+}
+
+.ntf-wf-stepTitle {
+  min-width: 0;
+  color: var(--wf-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-step--current .ntf-wf-stepTitle {
+  font-size: 14.5px;
+}
+
+.ntf-wf-stepHead .ntf-wf-status {
+  flex: 0 0 auto;
+}
+
+.ntf-wf-stepMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.ntf-wf-currentTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border: 1px solid var(--wf-blue-border);
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+.ntf-wf-evidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 4%, transparent);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-evidence--verified {
+  color: var(--wf-good-ink);
+  background: var(--wf-good-soft);
+  border-color: var(--wf-good-border);
+}
+
+.ntf-wf-evidence--manual {
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border-color: var(--wf-blue-border);
+}
+
+.ntf-wf-evidence--partial,
+.ntf-wf-evidence--unverified {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border-color: var(--wf-warn-border);
+}
+
+.ntf-wf-stepAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  color: var(--wf-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.ntf-wf-step:not(.ntf-wf-step--current):hover .ntf-wf-stepAction {
+  color: var(--wf-blue-ink);
+}
+
+.ntf-wf-chevron {
+  display: inline-flex;
+  transition: transform .18s ease;
+}
+
+.ntf-wf-chevron--open {
+  transform: rotate(180deg);
+}
+
+.ntf-wf-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.68;
+}
+
+.ntf-wf-reason--waiting_user {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border-color: var(--wf-warn-border);
+}
+
+.ntf-wf-reason--blocked {
+  color: var(--wf-bad-ink);
+  background: var(--wf-bad-soft);
+  border-color: var(--wf-bad-border);
+}
+
+.ntf-wf-reasonLabel {
+  flex: 0 0 auto;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ntf-wf-reasonText {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-stepNote {
+  color: var(--wf-secondary);
+  font-size: 12px;
+  line-height: 1.68;
+  overflow-wrap: anywhere;
+}
+
+/* ── 展开的非当前阶段详情 ─────────────────────────────────── */
+.ntf-wf-stageDetail {
+  margin-top: 14px;
+  padding: 16px 18px 18px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--wf-blue) 5.5%, var(--wf-surface)), var(--wf-surface) 58%);
+  border: 1px solid var(--wf-blue-border);
+  border-radius: 15px;
+  animation: ntf-wf-detailIn .18s ease-out;
+}
+
+.ntf-wf-detailTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ntf-wf-detailKicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  color: var(--wf-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.6;
+  letter-spacing: .01em;
+}
+
+.ntf-wf-notCurrentTag {
+  display: inline-flex;
+  padding: 1px 7px;
+  color: var(--wf-tertiary);
+  background: color-mix(in srgb, var(--wf-text) 3%, transparent);
+  border: 1px dashed var(--wf-border);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.ntf-wf-detailTitle {
+  margin: 5px 0 0;
+  color: var(--wf-text);
+  font-size: 17px;
+  font-weight: 720;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-closeLink {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 5px 8px;
+  color: var(--wf-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.ntf-wf-closeLink:hover {
+  color: var(--wf-text);
+  background: color-mix(in srgb, var(--wf-text) 5%, transparent);
+  border-color: var(--wf-border);
+}
+
+.ntf-wf-detailGrid {
+  display: grid;
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.1fr);
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.ntf-wf-detailInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ntf-wf-blockLabel {
+  margin-bottom: 6px;
+  color: var(--wf-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: .03em;
+}
+
+.ntf-wf-evidenceDetail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.ntf-wf-detailNote {
+  margin: 0;
+  color: var(--wf-secondary);
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-detailNote--main {
+  margin-top: 8px;
+  color: var(--wf-text);
+}
+
+.ntf-wf-emptyText {
+  margin: 0;
+  color: var(--wf-tertiary);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.ntf-wf-artifacts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ntf-wf-artifact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 5px 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--wf-surface) 66%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 10px;
+}
+
+.ntf-wf-artifactBadge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.6;
+}
+
+.ntf-wf-artifactBadge--verified {
+  color: var(--wf-good-ink);
+  background: var(--wf-good-soft);
+  border-color: var(--wf-good-border);
+}
+
+.ntf-wf-artifactBadge--unverified {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+  border-color: var(--wf-warn-border);
+}
+
+.ntf-wf-artifactLabel {
+  min-width: 0;
+  color: var(--wf-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-artifactPath {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--wf-secondary);
+  font-family: ui-monospace, Consolas, "Cascadia Code", monospace;
+  font-size: 11.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ntf-wf-promptPanel {
+  min-width: 0;
+  padding: 14px;
+  background: color-mix(in srgb, var(--wf-surface) 64%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 14px;
+}
+
+.ntf-wf-promptPanelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+  margin-bottom: 10px;
+}
+
+.ntf-wf-promptPanelTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wf-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.ntf-wf-promptPanelHint {
+  color: var(--wf-tertiary);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.ntf-wf-promptPanel .ntf-wf-promptBody {
+  margin-top: 0;
+}
+
+.ntf-wf-promptPanel .ntf-wf-promptPre {
+  max-height: 255px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.82;
+}
+
+/* ── 加载 / 失败 / 异常状态 ───────────────────────────────── */
+.ntf-wf-stateCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 24px 26px;
+}
+
+.ntf-wf-stateIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+
+.ntf-wf-stateIcon--loading {
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+}
+
+.ntf-wf-stateIcon--error {
+  color: var(--wf-bad-ink);
+  background: var(--wf-bad-soft);
+}
+
+.ntf-wf-stateIcon--notice {
+  color: var(--wf-warn-ink);
+  background: var(--wf-warn-soft);
+}
+
+.ntf-wf-stateCopy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ntf-wf-stateTitle {
+  margin: 0;
+  color: var(--wf-text);
+  font-size: 19px;
+  font-weight: 720;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-stateProject {
+  margin: 6px 0 0;
+  color: var(--wf-text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-stateMessage {
+  max-width: 72ch;
+  margin: 6px 0 0;
+  color: var(--wf-secondary);
+  font-size: 13.5px;
+  line-height: 1.78;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-stateActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ── 人工确认对话框 ───────────────────────────────────────── */
+.ntf-wf-modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 14, 28, .62);
+  backdrop-filter: blur(4px);
+  animation: ntf-wf-fadeIn .16s ease-out;
+  overscroll-behavior: contain;
+}
+
+.ntf-wf-dialog {
+  position: relative;
+  width: min(590px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 24px 24px 20px;
+  color: var(--wf-text);
+  background: var(--wf-surface);
+  border: 1px solid var(--wf-border);
+  border-radius: 20px;
+  outline: none;
+  box-shadow: 0 32px 90px -24px rgba(2, 6, 23, .68), 0 4px 12px -6px rgba(2, 6, 23, .25);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: left;
+  animation: ntf-wf-modalIn .18s ease-out;
+  scrollbar-width: thin;
+}
+
+.ntf-wf-dialogTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ntf-wf-dialogIcon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  color: var(--wf-blue-ink);
+  background: var(--wf-blue-soft);
+  border: 1px solid var(--wf-blue-border);
+  border-radius: 12px;
+}
+
+.ntf-wf-dialogTopText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ntf-wf-dialogTitle {
+  margin: 2px 0 0;
+  color: var(--wf-text);
+  font-size: 21px;
+  font-weight: 720;
+  line-height: 1.4;
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-iconBtn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -2px -4px 0 auto;
+  padding: 0;
+  color: var(--wf-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.ntf-wf-iconBtn:hover:not(:disabled) {
+  color: var(--wf-text);
+  background: color-mix(in srgb, var(--wf-text) 6%, transparent);
+  border-color: var(--wf-border);
+}
+
+.ntf-wf-iconBtn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.ntf-wf-dialogStage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 11px 13px;
+  background: var(--wf-blue-soft);
+  border: 1px solid var(--wf-blue-border);
+  border-radius: 12px;
+}
+
+.ntf-wf-dialogOrdinal {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  color: #fff;
+  background: linear-gradient(145deg, #1a73c9, #12569a);
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ntf-wf-dialogStageLabel {
+  color: var(--wf-secondary);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.ntf-wf-dialogStageTitle {
+  margin-top: 1px;
+  color: var(--wf-text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-dialogLead {
+  margin: 15px 0 0;
+  color: var(--wf-text);
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+
+.ntf-wf-dialogInfo {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 11px 12px;
+  color: var(--wf-secondary);
+  background: color-mix(in srgb, var(--wf-text) 4%, transparent);
+  border: 1px solid var(--wf-border);
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.72;
+}
+
+.ntf-wf-dialogInfo .ntf-wf-icon {
+  margin-top: 2px;
+  color: var(--wf-blue-ink);
+}
+
+.ntf-wf-dialogInfo p {
+  min-width: 0;
+  margin: 0;
+}
+
+.ntf-wf-dialogForm {
+  margin-top: 15px;
+}
+
+.ntf-wf-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--wf-text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.65;
+  cursor: pointer;
+}
+
+.ntf-wf-check input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  accent-color: #1769c2;
+  cursor: pointer;
+}
+
+.ntf-wf-check--disabled {
+  cursor: progress;
+  opacity: .8;
+}
+
+.ntf-wf-check input:focus-visible {
+  outline: 3px solid color-mix(in srgb, #38bdf8 65%, transparent);
+  outline-offset: 2px;
+}
+
+.ntf-wf-fieldLabel {
+  display: block;
+  margin-top: 14px;
+  color: var(--wf-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.ntf-wf-optional {
+  margin-left: 4px;
+  color: var(--wf-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.ntf-wf-textarea {
+  display: block;
+  width: 100%;
+  min-height: 88px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  resize: vertical;
+  color: var(--wf-text);
+  background: color-mix(in srgb, var(--wf-text) 3%, var(--wf-surface));
+  border: 1px solid var(--wf-border);
+  border-radius: 11px;
+  outline: none;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.72;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.ntf-wf-textarea::placeholder {
+  color: var(--wf-tertiary);
+  opacity: 1;
+}
+
+.ntf-wf-textarea:focus {
+  border-color: var(--wf-blue);
+  box-shadow: 0 0 0 3px var(--wf-blue-soft);
+}
+
+.ntf-wf-textarea:focus-visible {
+  outline: 2px solid transparent;
+}
+
+.ntf-wf-textarea:disabled {
+  opacity: .66;
+  cursor: progress;
+}
+
+.ntf-wf-fieldHint {
+  margin: 5px 0 0;
+  color: var(--wf-tertiary);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.ntf-wf-dialogError {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  color: var(--wf-bad-ink);
+  background: var(--wf-bad-soft);
+  border: 1px solid var(--wf-bad-border);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.ntf-wf-dialogError .ntf-wf-icon {
+  margin-top: 2px;
+}
+
+.ntf-wf-dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+/* ── 容器自适应 ───────────────────────────────────────────── */
+@container ntf-wf (min-width: 900px) {
+  .ntf-wf-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container ntf-wf (max-width: 900px) {
+  .ntf-wf-hero {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* 纵向排列时 flex-basis 会变成高度基准，不能沿用桌面端的 320px 宽度基准。 */
+  .ntf-wf-heroMain {
+    flex: 0 0 auto;
+  }
+
+  .ntf-wf-heroSummary {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .ntf-wf-detailGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container ntf-wf (max-width: 640px) {
+  .ntf-wf-hero {
+    padding: 20px 18px;
+  }
+
+  .ntf-wf-promptCard {
+    padding: 20px 17px;
+  }
+
+  .ntf-wf-stepsCard {
+    padding: 18px 15px 18px;
+  }
+
+  .ntf-wf-stageDetail {
+    padding: 15px 13px;
+  }
+
+  .ntf-wf-manualCard {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 15px 16px;
+  }
+
+  .ntf-wf-manualButton {
+    flex: 1 1 100%;
+  }
+
+  .ntf-wf-promptFooter--current {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* 同上：复制反馈改为纵向排列后按内容取高，不保留桌面端的 230px 横向基准。 */
+  .ntf-wf-promptFooter--current .ntf-wf-copyFeedback {
+    flex: 0 0 auto;
+  }
+
+  .ntf-wf-promptFooter--current .ntf-wf-btnPrimary {
+    width: 100%;
+  }
+
+  .ntf-wf-stateCard {
+    padding: 20px 18px;
+  }
+}
+
+@container ntf-wf (max-width: 470px) {
+  .ntf-wf-heroSummary {
+    flex-direction: column;
+  }
+
+  .ntf-wf-heroCount {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 8px;
+    min-width: 0;
+    padding: 9px 15px;
+    border-top: 1px solid var(--wf-border);
+    border-left: 0;
+  }
+
+  .ntf-wf-heroCountValue strong {
+    font-size: 23px;
+  }
+
+  .ntf-wf-heroStageTitle {
+    font-size: 15.5px;
+  }
+
+  .ntf-wf-finished {
+    padding: 18px 16px;
+  }
+
+  .ntf-wf-stateCard {
+    gap: 12px;
+  }
+}
+
+@keyframes ntf-wf-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ntf-wf-detailIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ntf-wf-fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ntf-wf-modalIn {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 520px) {
+  .ntf-wf-modalOverlay {
+    align-items: flex-end;
+    padding: 10px;
+  }
+
+  .ntf-wf-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 20px);
+    padding: 20px 17px 17px;
+    border-radius: 18px;
+  }
+
+  .ntf-wf-dialogActions > button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ntf-wf *,
+  .ntf-wf *::before,
+  .ntf-wf *::after,
+  .ntf-wf-dialog,
+  .ntf-wf-dialog * {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+`;
+
+// src/workbench/ui/workflow/workflow-guide.tsx
+var import_jsx_runtime5 = require("react/jsx-runtime");
+function IconClipboard({ size = 18 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("rect", { x: "8", y: "8", width: "12", height: "12", rx: "2" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M16 8V6a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" })
+  ] });
+}
+function IconCheck({ size = 16 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Svg, { size, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "m20 6-11 11-5-5" }) });
+}
+function IconAlert({ size = 17 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "m10.3 4.7-7.5 13a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3l-7.5-13a2 2 0 0 0-3.4 0Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M12 9v4" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M12 17h.01" })
+  ] });
+}
+function IconInfo({ size = 17 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("circle", { cx: "12", cy: "12", r: "9" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M12 11v5" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M12 8h.01" })
+  ] });
+}
+function IconUserCheck({ size = 19 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("circle", { cx: "9", cy: "7", r: "4" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "m16 11 2 2 4-4" })
+  ] });
+}
+function IconShield({ size = 18 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "m9 12 2 2 4-4" })
+  ] });
+}
+function IconChevron({ size = 15 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Svg, { size, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "m6 9 6 6 6-6" }) });
+}
+function IconRefresh({ size = 16 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M3 12a9 9 0 0 1 15-6.7L21 8" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M21 3v5h-5" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M21 12a9 9 0 0 1-15 6.7L3 16" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M3 21v-5h5" })
+  ] });
+}
+function IconX({ size = 18 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(Svg, { size, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "m18 6-12 12" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M6 6l12 12" })
+  ] });
+}
+function IconFolder({ size = 14 }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Svg, { size, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("path", { d: "M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" }) });
+}
+function Svg({ size, children }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    "svg",
+    {
+      className: "ntf-wf-icon",
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "1.8",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      focusable: "false",
+      children
+    }
+  );
+}
+function WorkflowFrame({ isMock, children }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "ntf-wf", "aria-label": "项目流程进度与推荐提示词", "data-ntfhjs-workflow": "07", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("style", { children: WORKFLOW_STYLES }),
+    isMock ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-mockBanner", role: "note", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconInfo, { size: 18 }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "模拟数据（非真实工程）：以下内容仅用于界面检查，不会读取或写入本机工程文件。" })
+    ] }) : null,
+    children
+  ] });
+}
+function StatePanel({
+  tone,
+  title,
+  message,
+  projectName,
+  busy,
+  children
+}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-card ntf-wf-stateCard", role: tone === "error" ? "alert" : "status", "aria-busy": busy, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: `ntf-wf-stateIcon ntf-wf-stateIcon--${tone}`, "aria-hidden": "true", children: tone === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-spinner" }) : tone === "error" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconAlert, { size: 22 }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconInfo, { size: 22 }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-stateCopy", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { className: "ntf-wf-stateTitle", children: title }),
+      projectName ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { className: "ntf-wf-stateProject", children: [
+        "项目：",
+        projectName
+      ] }) : null,
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-stateMessage", children: message }),
+      children ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-stateActions", children }) : null
+    ] })
+  ] });
+}
+function WorkflowHero({
+  project,
+  currentStage,
+  currentIndex,
+  total,
+  finished,
+  completedCount,
+  currentTitle
+}) {
+  const totalLabel = stageOrdinal(Math.max(0, total - 1));
+  const statusText = finished ? "流程已完成" : currentStage ? stageStatusLabel2(currentStage.status) : "当前阶段信息缺失";
+  const statusTone = finished ? "completed" : currentStage ? currentStage.status : "blocked";
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("header", { className: "ntf-wf-hero", "data-workflow-header": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-heroMain", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-eyebrow", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-eyebrowMark", "aria-hidden": "true" }),
+        "项目工作台",
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { "aria-hidden": "true", children: "/" }),
+        "流程进度"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { className: "ntf-wf-projectName", children: project.name }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("p", { className: "ntf-wf-directory", title: project.directory, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconFolder, {}),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: project.directory.trim() || "未提供工程目录" })
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-heroSummary", "aria-label": "当前阶段与完成数量摘要", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-heroCurrent", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-summaryLabel", children: finished ? "流程状态" : "当前阶段" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-heroStageLine", children: [
+          !finished && currentStage ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-heroOrdinal", children: [
+            "阶段 ",
+            stageOrdinal(currentIndex),
+            " / ",
+            totalLabel
+          ] }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-heroStageTitle", children: finished ? "全部阶段已完成" : currentStage ? currentTitle : "无法识别当前阶段" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: `ntf-wf-status ntf-wf-status--${statusTone}`, children: statusText })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+        "div",
+        {
+          className: "ntf-wf-heroCount",
+          role: "status",
+          "aria-label": `已完成 ${completedCount} / ${total} 个阶段`,
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-heroCountValue", "aria-hidden": "true", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("strong", { children: completedCount }),
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+                " / ",
+                total
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-heroCountLabel", "aria-hidden": "true", children: "阶段已完成" })
+          ]
+        }
+      )
+    ] })
+  ] });
+}
+function EvidenceBadge({
+  label,
+  kind,
+  detail
+}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: `ntf-wf-evidence ntf-wf-evidence--${kind}`, title: detail, children: [
+    kind === "verified" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconShield, { size: 14 }) : kind === "manual" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconUserCheck, { size: 14 }) : kind === "unknown" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconInfo, { size: 14 }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconAlert, { size: 13 }),
+    label
+  ] });
+}
+function StatusBadge({ stage }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: `ntf-wf-status ntf-wf-status--${stage.status}`, children: stageStatusLabel2(stage.status) });
+}
+function promptTitle(entry, index) {
+  if (entry?.status === "ready") {
+    const title = entry.prompt.title.trim();
+    if (title) return title;
+  }
+  return fallbackStageTitle(index);
+}
+function StageContextNote({ stage }) {
+  const note = attentionReason(stage) ?? stage.note.trim();
+  if (!note || stage.status === "not_started") return null;
+  const label = stage.status === "blocked" ? "阻塞原因" : stage.status === "waiting_user" ? "等待原因" : stage.status === "in_progress" ? "当前进展" : "阶段备注";
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `ntf-wf-promptContext ntf-wf-promptContext--${stage.status}`, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-promptContextLabel", children: label }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-promptContextText", children: note })
+  ] });
+}
+function usePromptCopy(text, copyText) {
+  const [state, setState] = (0, import_react4.useState)({ status: "idle" });
+  const mountedRef = (0, import_react4.useRef)(true);
+  const inFlightRef = (0, import_react4.useRef)(false);
+  const runIdRef = (0, import_react4.useRef)(0);
+  (0, import_react4.useEffect)(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  (0, import_react4.useEffect)(() => {
+    runIdRef.current += 1;
+    inFlightRef.current = false;
+    setState({ status: "idle" });
+  }, [text, copyText]);
+  const copy = (0, import_react4.useCallback)(async () => {
+    if (inFlightRef.current || !text.trim()) return;
+    inFlightRef.current = true;
+    const runId = runIdRef.current;
+    setState({ status: "copying" });
+    try {
+      await copyPromptText(text, copyText);
+      if (mountedRef.current && runId === runIdRef.current) setState({ status: "success" });
+    } catch (error) {
+      if (mountedRef.current && runId === runIdRef.current) {
+        setState({
+          status: "error",
+          message: describeError2(error, "浏览器未能写入剪贴板，请选中正文后手动复制。")
+        });
+      }
+    } finally {
+      if (runId === runIdRef.current) inFlightRef.current = false;
+    }
+  }, [text, copyText]);
+  return { state, copy };
+}
+function CopyFeedback({ state }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+    "div",
+    {
+      className: `ntf-wf-copyFeedback ntf-wf-copyFeedback--${state.status}`,
+      role: "status",
+      "aria-live": state.status === "error" ? "assertive" : "polite",
+      children: state.status === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-copyHint", children: "只复制纯文本，不会自动发送或执行任何操作。" }) : state.status === "copying" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "正在写入剪贴板…" }) : state.status === "success" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-copySuccess", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconCheck, { size: 15 }),
+        "已复制到剪贴板"
+      ] }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-copyError", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconAlert, { size: 15 }),
+        "复制失败：",
+        state.message
+      ] })
+    }
+  );
+}
+function PromptReady({
+  prompt,
+  copyText,
+  variant
+}) {
+  const { state, copy } = usePromptCopy(prompt.text, copyText);
+  const buttonLabel = variant === "current" ? "复制提示词" : "复制此阶段提示词";
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-promptBody", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-bodyLabelRow", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "提示词正文" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-plainTag", children: "纯文本" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "pre",
+        {
+          className: `ntf-wf-promptPre ntf-wf-promptPre--${variant}`,
+          tabIndex: 0,
+          "aria-label": variant === "current" ? "当前阶段提示词正文" : "该阶段提示词正文",
+          children: prompt.text
+        }
+      )
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `ntf-wf-promptFooter ntf-wf-promptFooter--${variant}`, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(CopyFeedback, { state }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+        "button",
+        {
+          type: "button",
+          className: variant === "current" ? "ntf-wf-btnPrimary" : "ntf-wf-btnSecondary",
+          onClick: () => void copy(),
+          disabled: state.status === "copying" || !prompt.text.trim(),
+          "aria-busy": state.status === "copying",
+          children: [
+            state.status === "copying" ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-btnSpinner", "aria-hidden": "true" }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconClipboard, { size: 17 }),
+            buttonLabel
+          ]
+        }
+      )
+    ] })
+  ] });
+}
+function PromptUnavailable({
+  variant,
+  loading,
+  message,
+  onRetry
+}) {
+  if (loading) {
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `ntf-wf-promptState ntf-wf-promptState--${variant}`, role: "status", "aria-live": "polite", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-spinner", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-promptStateTitle", children: variant === "current" ? "正在读取当前阶段的推荐提示词…" : "正在读取该阶段的提示词…" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-promptStateMessage", children: "请稍候，界面会按工作台返回的结果展示正文。" })
+      ] })
+    ] });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: `ntf-wf-promptState ntf-wf-promptState--${variant}`, role: "status", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-promptStateIcon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconAlert, { size: 19 }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-promptStateTitle", children: variant === "current" ? "暂时没有可用的推荐提示词" : "该阶段暂时没有可显示的提示词" }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-promptStateMessage", children: message || "接口没有返回提示词正文，请稍后重试。" }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", className: "ntf-wf-btnSecondary ntf-wf-btnSmall", onClick: onRetry, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconRefresh, { size: 15 }),
+        "重新读取提示词"
+      ] })
+    ] })
+  ] });
+}
+function CurrentPromptCard({
+  headingId,
+  stage,
+  stageIndex,
+  total,
+  title,
+  entry,
+  copyText,
+  onRetry
+}) {
+  const ready = entry?.status === "ready" ? entry.prompt : void 0;
+  const loading = entry === void 0 || entry.status === "loading";
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    "section",
+    {
+      className: "ntf-wf-card ntf-wf-promptCard",
+      "aria-labelledby": headingId,
+      "aria-busy": loading || void 0,
+      "data-current-prompt": "true",
+      "data-stage-id": stage.id,
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-promptHeading", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-promptHeadingText", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-promptKicker", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconClipboard, { size: 16 }),
+              "当前阶段 · 推荐提示词",
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-stageRange", children: [
+                "阶段 ",
+                stageOrdinal(stageIndex),
+                " / ",
+                stageOrdinal(Math.max(0, total - 1))
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { id: headingId, className: "ntf-wf-promptTitle", children: ready ? ready.title.trim() || title : title }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-promptApplicability", children: "适用于当前阶段。复制后粘贴给此项目的 Agent；工作台不会自动发送或执行，也不会改动工程文件。" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(StatusBadge, { stage })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(StageContextNote, { stage }),
+        ready && ready.text.trim() ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(PromptReady, { prompt: ready, copyText, variant: "current" }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          PromptUnavailable,
+          {
+            variant: "current",
+            loading,
+            message: entry?.status === "unavailable" ? entry.message : void 0,
+            onRetry
+          }
+        )
+      ]
+    }
+  );
+}
+function FinishedPanel({ headingId }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "ntf-wf-card ntf-wf-finished", role: "status", "aria-labelledby": headingId, "data-workflow-finished": "true", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-finishedIcon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconCheck, { size: 26 }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-eyebrow", children: "流程已完成" }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { id: headingId, className: "ntf-wf-finishedTitle", children: "流程已完成" }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-finishedText", children: "八个阶段都已完成，不再显示空的推荐提示词。你可以查看各阶段的完成依据与产物记录。" })
+    ] })
+  ] });
+}
+function ManualConfirmSection({
+  headingId,
+  helpId,
+  stage,
+  supported,
+  onOpen
+}) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    "section",
+    {
+      className: "ntf-wf-card ntf-wf-manualCard",
+      "aria-labelledby": headingId,
+      "data-manual-section": stage.id,
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-manualIcon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconUserCheck, { size: 21 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-manualText", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { id: headingId, className: "ntf-wf-manualTitle", children: "已自行完成这一阶段？" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { id: helpId, className: "ntf-wf-manualDesc", children: "如果 Agent 暂时无法自动登记，而你已亲自完成，可以在这里提交人工确认。人工确认只表示由你手工确认，不会被当成产物已验证，也不会自动完成后面的阶段。" }),
+          !supported ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-manualWarn", role: "note", children: "当前工作台后端未提供人工确认操作，因此此功能暂不可用。" }) : null
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "ntf-wf-btnSecondary ntf-wf-manualButton",
+            onClick: onOpen,
+            disabled: !supported,
+            "aria-describedby": helpId,
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconUserCheck, { size: 17 }),
+              "手动确认此阶段"
+            ]
+          }
+        )
+      ]
+    }
+  );
+}
+function Artifacts({ stage }) {
+  if (stage.artifacts.length === 0) {
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-emptyText", children: "该阶段没有登记产物项目。" });
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("ul", { className: "ntf-wf-artifacts", "aria-label": "阶段产物记录", children: stage.artifacts.map((artifact, index) => /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("li", { className: "ntf-wf-artifact", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: `ntf-wf-artifactBadge ntf-wf-artifactBadge--${artifact.verified ? "verified" : "unverified"}`, children: artifact.verified ? "已验证" : "未核实" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-artifactLabel", children: artifact.label?.trim() || "未命名产物" }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("code", { className: "ntf-wf-artifactPath", children: artifact.path })
+  ] }, `${artifact.path}-${index}`)) });
+}
+function StageDetail({
+  stage,
+  stageIndex,
+  total,
+  title,
+  entry,
+  detailId,
+  prompts,
+  onClose,
+  onRetryPrompt,
+  copyText
+}) {
+  const evidence = completionEvidence(stage);
+  const loading = entry === void 0 || entry.status === "loading";
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { id: detailId, className: "ntf-wf-stageDetail", "aria-label": `阶段 ${stageOrdinal(stageIndex)} ${title} 的详情`, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-detailTop", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-detailKicker", children: [
+          "阶段 ",
+          stageOrdinal(stageIndex),
+          " / ",
+          stageOrdinal(Math.max(0, total - 1)),
+          " · ",
+          stageStatusLabel2(stage.status),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-notCurrentTag", children: "非当前阶段" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h4", { className: "ntf-wf-detailTitle", children: prompts[stage.id]?.status === "ready" ? promptTitle(prompts[stage.id], stageIndex) : title })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", className: "ntf-wf-closeLink", onClick: onClose, "aria-label": "收起阶段详情", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconX, { size: 16 }),
+        "收起"
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-detailGrid", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-detailInfo", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-detailBlock", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-blockLabel", children: "进度与完成依据" }),
+          evidence ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-evidenceDetail", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(EvidenceBadge, { label: evidence.label, kind: evidence.kind, detail: evidence.detail }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-detailNote", children: evidence.detail })
+          ] }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "ntf-wf-detailNote ntf-wf-detailNote--main", children: stage.note.trim() || (stage.status === "not_started" ? "尚未开始这一阶段。" : "暂无补充说明。") })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-detailBlock", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-blockLabel", children: "产物记录" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Artifacts, { stage })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-promptPanel", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-promptPanelHead", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-promptPanelTitle", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconClipboard, { size: 16 }),
+            "阶段提示词"
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-promptPanelHint", children: "非当前默认推荐，仅供查看" })
+        ] }),
+        entry?.status === "ready" && entry.prompt.text.trim() ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(PromptReady, { prompt: entry.prompt, copyText, variant: "compact" }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+          PromptUnavailable,
+          {
+            variant: "compact",
+            loading,
+            message: entry?.status === "unavailable" ? entry.message : void 0,
+            onRetry: () => onRetryPrompt(stage.id)
+          }
+        )
+      ] })
+    ] })
+  ] });
+}
+function ProgressPanel({
+  stages,
+  prompts,
+  currentStageId,
+  expandedStageId,
+  expandedStage,
+  expandedIndex,
+  detailId,
+  headingId,
+  onToggle,
+  onRetryPrompt,
+  onCloseDetail,
+  copyText
+}) {
+  const total = stages.length;
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "ntf-wf-card ntf-wf-stepsCard", "aria-labelledby": headingId, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-panelHead", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-eyebrow", children: "全流程" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h3", { id: headingId, className: "ntf-wf-panelTitle", children: "八阶段进度" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-panelHint", children: "点选非当前阶段，可展开查看说明与提示词" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("ol", { className: "ntf-wf-steps", "aria-label": "八个阶段的流程进度", children: stages.map((stage, index) => {
+      const isCurrent = stage.id === currentStageId;
+      const isExpanded = !isCurrent && stage.id === expandedStageId;
+      const title = promptTitle(prompts[stage.id], index);
+      const evidence = completionEvidence(stage);
+      const reason = attentionReason(stage);
+      const note = stage.note.trim();
+      const classes = [
+        "ntf-wf-step",
+        isCurrent ? "ntf-wf-step--current" : "",
+        isExpanded ? "ntf-wf-step--expanded" : ""
+      ].filter(Boolean).join(" ");
+      const body = /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-stepHead", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-stepLead", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-stepNumber", "aria-hidden": "true", children: stageOrdinal(index) }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-stepTitle", children: title })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(StatusBadge, { stage })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-stepMeta", children: [
+          isCurrent ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-currentTag", children: "当前阶段" }) : null,
+          evidence ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(EvidenceBadge, { label: evidence.label, kind: evidence.kind, detail: evidence.detail }) : null,
+          !isCurrent ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: "ntf-wf-stepAction", "aria-hidden": "true", children: [
+            isExpanded ? "收起提示词" : "查看提示词",
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: `ntf-wf-chevron${isExpanded ? " ntf-wf-chevron--open" : ""}`, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconChevron, { size: 14 }) })
+          ] }) : null
+        ] }),
+        reason ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { className: `ntf-wf-reason ntf-wf-reason--${stage.status}`, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-reasonLabel", children: stage.status === "blocked" ? "阻塞原因" : "等待原因" }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-reasonText", children: reason })
+        ] }) : stage.status === "in_progress" && note ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-stepNote", children: note }) : null
+      ] });
+      return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("li", { className: "ntf-wf-stepItem", children: isCurrent ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "div",
+        {
+          className: classes,
+          "data-stage-id": stage.id,
+          "data-status": stage.status,
+          "data-current": "true",
+          "aria-current": "step",
+          children: body
+        }
+      ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "button",
+        {
+          type: "button",
+          className: classes,
+          "data-stage-id": stage.id,
+          "data-status": stage.status,
+          "aria-expanded": isExpanded,
+          "aria-controls": detailId,
+          onClick: () => onToggle(stage.id),
+          children: body
+        }
+      ) }, stage.id);
+    }) }),
+    expandedStage ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      StageDetail,
+      {
+        stage: expandedStage,
+        stageIndex: expandedIndex,
+        total,
+        title: promptTitle(prompts[expandedStage.id], expandedIndex),
+        entry: prompts[expandedStage.id],
+        detailId,
+        prompts,
+        onClose: onCloseDetail,
+        onRetryPrompt,
+        copyText
+      }
+    ) : null
+  ] });
+}
+function ManualConfirmDialog({
+  stageId,
+  stageTitle,
+  ordinal,
+  total,
+  onCancel,
+  onConfirm
+}) {
+  const titleId = (0, import_react4.useId)();
+  const descriptionId = (0, import_react4.useId)();
+  const infoId = (0, import_react4.useId)();
+  const noteId = (0, import_react4.useId)();
+  const noteHintId = (0, import_react4.useId)();
+  const errorId = (0, import_react4.useId)();
+  const dialogRef = (0, import_react4.useRef)(null);
+  const openerRef = (0, import_react4.useRef)(null);
+  const callbacksRef = (0, import_react4.useRef)({ onCancel, onConfirm });
+  callbacksRef.current = { onCancel, onConfirm };
+  const [checked, setChecked] = (0, import_react4.useState)(false);
+  const [note, setNote] = (0, import_react4.useState)("");
+  const [submitting, setSubmitting] = (0, import_react4.useState)(false);
+  const [error, setError] = (0, import_react4.useState)(null);
+  const submittingRef = (0, import_react4.useRef)(false);
+  const mountedRef = (0, import_react4.useRef)(true);
+  (0, import_react4.useEffect)(() => {
+    mountedRef.current = true;
+    openerRef.current = document.activeElement;
+    dialogRef.current?.focus({ preventScroll: true });
+    const handleKeyDown = (event) => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (event.key === "Escape") {
+        if (submittingRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        callbacksRef.current.onCancel();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(
+        dialog.querySelectorAll(
+          'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || active === dialog || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      mountedRef.current = false;
+      document.removeEventListener("keydown", handleKeyDown, true);
+      const opener = openerRef.current;
+      if (opener && typeof opener.focus === "function" && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  const requestCancel = () => {
+    if (submittingRef.current) return;
+    callbacksRef.current.onCancel();
+  };
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!checked || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await callbacksRef.current.onConfirm(note.trim());
+      if (mountedRef.current) setSubmitting(false);
+    } catch (submitError) {
+      if (mountedRef.current) {
+        setError(describeError2(submitError, "人工确认未能提交，请稍后重试。"));
+        setSubmitting(false);
+      }
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+  const handleOverlayPointerDown = (event) => {
+    if (event.target === event.currentTarget) requestCancel();
+  };
+  const modal = /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-modalOverlay", onMouseDown: handleOverlayPointerDown, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+    "div",
+    {
+      ref: dialogRef,
+      className: "ntf-wf-dialog",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-labelledby": titleId,
+      "aria-describedby": `${descriptionId} ${infoId}`,
+      tabIndex: -1,
+      "data-manual-confirm-dialog": stageId,
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-dialogTop", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-dialogIcon", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconUserCheck, { size: 22 }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-dialogTopText", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-eyebrow", children: "人工确认" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h2", { id: titleId, className: "ntf-wf-dialogTitle", children: "手动确认此阶段" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ntf-wf-iconBtn",
+              onClick: requestCancel,
+              disabled: submitting,
+              "aria-label": "关闭人工确认对话框",
+              children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconX, { size: 18 })
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-dialogStage", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-dialogOrdinal", "aria-hidden": "true", children: stageOrdinal(ordinal) }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-dialogStageLabel", children: [
+              "将标记为“已完成”的阶段 · 共 ",
+              stageOrdinal(Math.max(0, total - 1)),
+              " 个阶段"
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "ntf-wf-dialogStageTitle", children: stageTitle })
+          ] })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { id: descriptionId, className: "ntf-wf-dialogLead", children: "确认后，工作台会把这一阶段标记为“已完成”，完成来源记为“人工确认”。" }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { id: infoId, className: "ntf-wf-dialogInfo", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconShield, { size: 19 }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { children: "人工确认只表示你已自行核对该阶段。它不会把任何产物标记为“已验证”，也不会自动确认后续阶段。" })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("form", { className: "ntf-wf-dialogForm", onSubmit: (event) => void handleSubmit(event), noValidate: true, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { className: `ntf-wf-check${submitting ? " ntf-wf-check--disabled" : ""}`, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+              "input",
+              {
+                type: "checkbox",
+                checked,
+                onChange: (event) => setChecked(event.target.checked),
+                disabled: submitting
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: "我已手动确认此阶段完成" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("label", { htmlFor: noteId, className: "ntf-wf-fieldLabel", children: [
+            "确认说明 ",
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-optional", children: "选填" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+            "textarea",
+            {
+              id: noteId,
+              className: "ntf-wf-textarea",
+              value: note,
+              onChange: (event) => setNote(event.target.value),
+              disabled: submitting,
+              rows: 3,
+              placeholder: "例如：我已人工核对房间清单，可以进入下一阶段。",
+              "aria-describedby": `${noteHintId}${error ? ` ${errorId}` : ""}`
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { id: noteHintId, className: "ntf-wf-fieldHint", children: "可填写核对依据或备注；留空时不会提交空说明。" }),
+          error ? /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { id: errorId, className: "ntf-wf-dialogError", role: "alert", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconAlert, { size: 17 }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("span", { children: [
+              "提交失败：",
+              error
+            ] })
+          ] }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "ntf-wf-dialogActions", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("button", { type: "button", className: "ntf-wf-btnSecondary", onClick: requestCancel, disabled: submitting, children: "取消" }),
+            /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "submit", className: "ntf-wf-btnPrimary", disabled: !checked || submitting, "aria-busy": submitting, children: [
+              submitting ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-btnSpinner", "aria-hidden": "true" }) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconUserCheck, { size: 17 }),
+              submitting ? "正在提交…" : "确认已完成"
+            ] })
+          ] })
+        ] })
+      ]
+    }
+  ) });
+  return (0, import_react_dom.createPortal)(modal, document.body);
+}
+function WorkflowGuide(props) {
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(WorkflowGuideInstance, { ...props }, props.projectId);
+}
+function WorkflowGuideInstance({ api, projectId, copyText }) {
+  const uid = (0, import_react4.useId)();
+  const [load, setLoad] = (0, import_react4.useState)({ status: "loading" });
+  const [prompts, setPrompts] = (0, import_react4.useState)({});
+  const [expandedStageId, setExpandedStageId] = (0, import_react4.useState)(null);
+  const [dialogStageId, setDialogStageId] = (0, import_react4.useState)(null);
+  const [reloadKey, setReloadKey] = (0, import_react4.useState)(0);
+  const [announcement, setAnnouncement] = (0, import_react4.useState)("");
+  const aliveRef = (0, import_react4.useRef)(true);
+  const loadGenerationRef = (0, import_react4.useRef)(0);
+  const promptRequestRef = (0, import_react4.useRef)({});
+  const contextRef = (0, import_react4.useRef)({ api, projectId });
+  if (contextRef.current.api !== api || contextRef.current.projectId !== projectId) {
+    contextRef.current = { api, projectId };
+  }
+  (0, import_react4.useEffect)(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+  const loadPrompt = (0, import_react4.useCallback)(
+    async (stageId) => {
+      if (!aliveRef.current) return;
+      const requestId = (promptRequestRef.current[stageId] ?? 0) + 1;
+      promptRequestRef.current[stageId] = requestId;
+      setPrompts((previous) => ({ ...previous, [stageId]: { status: "loading" } }));
+      try {
+        const prompt = await api.getPrompt(projectId, stageId);
+        if (!aliveRef.current || promptRequestRef.current[stageId] !== requestId) return;
+        if (!prompt || typeof prompt.text !== "string" || !prompt.text.trim()) {
+          setPrompts((previous) => ({
+            ...previous,
+            [stageId]: { status: "unavailable", message: "接口没有返回可用的提示词正文，请稍后重试。" }
+          }));
+          return;
+        }
+        if (prompt.stageId !== stageId) {
+          setPrompts((previous) => ({
+            ...previous,
+            [stageId]: { status: "unavailable", message: "读取到的提示词不属于这一阶段，请重新读取。" }
+          }));
+          return;
+        }
+        setPrompts((previous) => ({ ...previous, [stageId]: { status: "ready", prompt } }));
+      } catch (error) {
+        if (!aliveRef.current || promptRequestRef.current[stageId] !== requestId) return;
+        setPrompts((previous) => ({
+          ...previous,
+          [stageId]: {
+            status: "unavailable",
+            message: describeError2(error, "未能读取这一阶段的提示词，请稍后重试。")
+          }
+        }));
+      }
+    },
+    [api, projectId]
+  );
+  (0, import_react4.useEffect)(() => {
+    let cancelled = false;
+    const generation = ++loadGenerationRef.current;
+    for (const key of Object.keys(promptRequestRef.current)) {
+      const stageId = key;
+      promptRequestRef.current[stageId] = (promptRequestRef.current[stageId] ?? 0) + 1;
+    }
+    setLoad({ status: "loading" });
+    setPrompts({});
+    setExpandedStageId(null);
+    setDialogStageId(null);
+    setAnnouncement("");
+    void (async () => {
+      const [projectResult, progressResult] = await Promise.allSettled([
+        api.getProject(projectId),
+        api.getProgress(projectId)
+      ]);
+      if (cancelled || !aliveRef.current || generation !== loadGenerationRef.current) return;
+      if (projectResult.status === "rejected" || progressResult.status === "rejected") {
+        const failure = projectResult.status === "rejected" ? projectResult.reason : progressResult.status === "rejected" ? progressResult.reason : void 0;
+        const kind = isWorkbenchError(failure) && failure.code === "PROJECT_NOT_FOUND" ? "not_found" : projectResult.status === "rejected" ? "project_failed" : "progress_failed";
+        const fallback = kind === "not_found" ? "找不到该工程。" : kind === "project_failed" ? "无法读取项目资料，请稍后重试。" : "无法读取阶段进度，请稍后重试。";
+        setLoad({
+          status: "error",
+          kind,
+          message: describeError2(failure, fallback),
+          ...projectResult.status === "fulfilled" ? { project: projectResult.value } : {}
+        });
+        return;
+      }
+      const project2 = projectResult.value;
+      const progress2 = progressResult.value;
+      if (project2.id !== projectId || progress2.projectId !== projectId) {
+        setLoad({
+          status: "error",
+          kind: "progress_failed",
+          message: "读到的项目资料或进度不属于当前项目，请重新加载。"
+        });
+        return;
+      }
+      setLoad({ status: "ready", project: project2, progress: progress2 });
+      for (const stage of progress2.stages) {
+        void loadPrompt(stage.id);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, projectId, reloadKey, loadPrompt]);
+  const currentStageId = load.status === "ready" ? load.progress.currentStageId : null;
+  (0, import_react4.useEffect)(() => {
+    if (load.status !== "ready" || !currentStageId) return;
+    if (prompts[currentStageId]) return;
+    void loadPrompt(currentStageId);
+  }, [load.status, currentStageId, prompts, loadPrompt]);
+  const handleToggleStage = (0, import_react4.useCallback)((stageId) => {
+    setExpandedStageId((previous) => previous === stageId ? null : stageId);
+  }, []);
+  const handleRetryPrompt = (0, import_react4.useCallback)(
+    (stageId) => {
+      void loadPrompt(stageId);
+    },
+    [loadPrompt]
+  );
+  const handleConfirmManual = (0, import_react4.useCallback)(
+    async (note) => {
+      if (!dialogStageId) return;
+      const context = contextRef.current;
+      const generation = loadGenerationRef.current;
+      const trimmedNote = note.trim();
+      const response = await api.reportStage({
+        projectId,
+        stageId: dialogStageId,
+        status: "completed",
+        source: "user",
+        ...trimmedNote ? { note: trimmedNote } : {}
+      });
+      if (!aliveRef.current || contextRef.current !== context || generation !== loadGenerationRef.current) return;
+      if (!response || response.projectId !== projectId) {
+        throw new Error("工作台返回了其他项目的进度，界面未更新，请重新加载后重试。");
+      }
+      setLoad((previous) => {
+        if (previous.status !== "ready" || previous.project.id !== projectId) return previous;
+        return { ...previous, progress: response };
+      });
+      setDialogStageId(null);
+      setExpandedStageId(null);
+      setAnnouncement("已提交人工确认，流程进度已按工作台返回的结果更新。");
+    },
+    [api, dialogStageId, projectId]
+  );
+  if (load.status === "loading") {
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(WorkflowFrame, { isMock: api.mode === "mock", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      StatePanel,
+      {
+        tone: "loading",
+        busy: true,
+        title: "正在加载项目进度…",
+        message: "正在读取项目资料、八个阶段的进度与推荐提示词。"
+      }
+    ) });
+  }
+  if (load.status === "error") {
+    return /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(WorkflowFrame, { isMock: api.mode === "mock", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { "data-workflow-error": load.kind, children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      StatePanel,
+      {
+        tone: "error",
+        title: load.kind === "not_found" ? "找不到这个项目" : load.kind === "progress_failed" ? "进度读取失败" : "项目资料读取失败",
+        projectName: load.project?.name,
+        message: load.message,
+        children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", className: "ntf-wf-btnSecondary", onClick: () => setReloadKey((value) => value + 1), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconRefresh, { size: 16 }),
+          "重新加载"
+        ] })
+      }
+    ) }) });
+  }
+  const { project, progress } = load;
+  const stages = progress.stages;
+  const total = stages.length;
+  const finished = progress.currentStageId === null;
+  const completedCount = stages.filter((stage) => stage.status === "completed").length;
+  const currentIndex = finished ? -1 : stages.findIndex((stage) => stage.id === progress.currentStageId);
+  const currentStage = currentIndex >= 0 ? stages[currentIndex] : void 0;
+  const currentTitle = currentStage ? promptTitle(prompts[currentStage.id], currentIndex) : "";
+  const manualSupported = typeof api.reportStage === "function";
+  const expandedIndex = expandedStageId ? stages.findIndex((stage) => stage.id === expandedStageId) : -1;
+  const expandedStage = expandedIndex >= 0 && expandedStageId !== progress.currentStageId ? stages[expandedIndex] : void 0;
+  const dialogIndex = dialogStageId ? stages.findIndex((stage) => stage.id === dialogStageId) : -1;
+  const dialogStage = dialogIndex >= 0 && dialogStageId === progress.currentStageId ? stages[dialogIndex] : void 0;
+  const dialogTitle = dialogStage ? promptTitle(prompts[dialogStage.id], dialogIndex) : "";
+  const stepsTitleId = `${uid}-steps-title`;
+  const currentPromptTitleId = `${uid}-current-prompt-title`;
+  const finishedTitleId = `${uid}-finished-title`;
+  const manualHeadingId = `${uid}-manual-heading`;
+  const manualHelpId = `${uid}-manual-help`;
+  const detailId = `${uid}-stage-detail`;
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(WorkflowFrame, { isMock: api.mode === "mock", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      WorkflowHero,
+      {
+        project,
+        currentStage,
+        currentIndex,
+        total,
+        finished,
+        completedCount,
+        currentTitle
+      }
+    ),
+    finished ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(FinishedPanel, { headingId: finishedTitleId }) : currentStage ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      CurrentPromptCard,
+      {
+        headingId: currentPromptTitleId,
+        stage: currentStage,
+        stageIndex: currentIndex,
+        total,
+        title: currentTitle,
+        entry: prompts[currentStage.id],
+        copyText,
+        onRetry: () => void loadPrompt(currentStage.id)
+      }
+    ) : /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { "data-workflow-invalid-current": "true", children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      StatePanel,
+      {
+        tone: "notice",
+        title: "当前阶段信息不完整",
+        message: "工作台返回的当前阶段不在阶段列表中，因此没有展示推荐提示词。请重新加载进度。",
+        children: /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("button", { type: "button", className: "ntf-wf-btnSecondary", onClick: () => setReloadKey((value) => value + 1), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(IconRefresh, { size: 16 }),
+          "重新加载"
+        ] })
+      }
+    ) }),
+    !finished && currentStage ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      ManualConfirmSection,
+      {
+        headingId: manualHeadingId,
+        helpId: manualHelpId,
+        stage: currentStage,
+        supported: manualSupported,
+        onOpen: () => {
+          setAnnouncement("");
+          setDialogStageId(currentStage.id);
+        }
+      }
+    ) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      ProgressPanel,
+      {
+        stages,
+        prompts,
+        currentStageId: progress.currentStageId,
+        expandedStageId,
+        expandedStage,
+        expandedIndex,
+        detailId,
+        headingId: stepsTitleId,
+        onToggle: handleToggleStage,
+        onRetryPrompt: handleRetryPrompt,
+        onCloseDetail: () => setExpandedStageId(null),
+        copyText
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "ntf-wf-visuallyHidden", role: "status", "aria-live": "polite", children: announcement }),
+    dialogStage && dialogStageId ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+      ManualConfirmDialog,
+      {
+        stageId: dialogStageId,
+        stageTitle: dialogTitle,
+        ordinal: dialogIndex,
+        total,
+        onCancel: () => setDialogStageId(null),
+        onConfirm: handleConfirmManual
+      },
+      dialogStageId
+    ) : null
+  ] });
+}
+
+// src/workbench/ui/results/ResultsPanel.tsx
+var import_react7 = require("react");
+
+// src/workbench/ui/results/format.ts
+var NULL_PLACEHOLDER = "—";
+var textCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+var formatterCache = /* @__PURE__ */ new Map();
+function normalizedPrecision(precision) {
+  if (typeof precision !== "number" || !Number.isFinite(precision) || precision < 0) return null;
+  return Math.min(20, Math.trunc(precision));
+}
+function numberFormatter(precision) {
+  let formatter = formatterCache.get(precision);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", {
+      useGrouping: true,
+      minimumFractionDigits: precision,
+      maximumFractionDigits: precision
+    });
+    formatterCache.set(precision, formatter);
+  }
+  return formatter;
+}
+function isNumericColumn(column) {
+  return column.kind === "number" || column.kind === "integer";
+}
+function formatSummaryCell(value, column) {
+  if (value === null || value === void 0) return NULL_PLACEHOLDER;
+  if (typeof value === "string") return value;
+  if (typeof value === "number") {
+    if (!column.kind || column.kind === "text") return String(value);
+    if (!Number.isFinite(value)) return String(value);
+    const precision = normalizedPrecision(column.precision);
+    if (precision === null) return String(value === 0 ? 0 : value);
+    return numberFormatter(precision).format(value === 0 ? 0 : value);
+  }
+  return String(value);
+}
+function columnAccessibleName(column) {
+  return column.unit ? `${column.label}（${column.unit}）` : column.label;
+}
+function compareSummaryValues(left, right, column) {
+  const leftValue = left === void 0 ? null : left;
+  const rightValue = right === void 0 ? null : right;
+  if (column.kind !== "text" && typeof leftValue === "number" && typeof rightValue === "number") {
+    if (Number.isNaN(leftValue) || Number.isNaN(rightValue)) {
+      return textCollator.compare(String(leftValue), String(rightValue));
+    }
+    return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+  }
+  const leftText = leftValue === null ? "" : String(leftValue);
+  const rightText = rightValue === null ? "" : String(rightValue);
+  const compared = textCollator.compare(leftText, rightText);
+  if (compared !== 0) return compared;
+  return leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
+}
+function isBlankCell(value) {
+  return value === null || value === void 0;
+}
+function sortSummaryRows(rows, columns, sort) {
+  const copy = rows.slice();
+  if (!sort) return copy;
+  const column = columns.find((candidate) => candidate.key === sort.key);
+  if (!column) return copy;
+  const direction = sort.direction === "desc" ? -1 : 1;
+  return copy.map((row, index) => ({ row, index })).sort((left, right) => {
+    const leftCell = left.row.values[column.key];
+    const rightCell = right.row.values[column.key];
+    const leftBlank = isBlankCell(leftCell);
+    const rightBlank = isBlankCell(rightCell);
+    if (leftBlank && rightBlank) return left.index - right.index;
+    if (leftBlank) return 1;
+    if (rightBlank) return -1;
+    const compared = compareSummaryValues(leftCell, rightCell, column);
+    if (compared !== 0) return compared * direction;
+    return left.index - right.index;
+  }).map((entry) => entry.row);
+}
+function filterSummaryRows(rows, columns, query) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows.slice();
+  return rows.filter((row) => {
+    if (row.label.toLowerCase().includes(needle)) return true;
+    if (row.roomId.toLowerCase().includes(needle)) return true;
+    return columns.some(
+      (column) => formatSummaryCell(row.values[column.key], column).toLowerCase().includes(needle)
+    );
+  });
+}
+function isAbsoluteDirectoryPath(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^[A-Za-z]:[\\/]/.test(trimmed)) return true;
+  if (trimmed.startsWith("\\\\")) return true;
+  if (trimmed.startsWith("//")) return true;
+  if (trimmed.startsWith("/")) return true;
+  return false;
+}
+function describeSheetState(state) {
+  if (!state) return { label: "状态未返回", tone: "neutral" };
+  const detail = state.reason && state.reason.trim() ? state.reason : void 0;
+  const toneByState = {
+    current: "success",
+    needs_generation: "info",
+    stale: "warning",
+    unavailable: "danger"
+  };
+  switch (state.state) {
+    case "current":
+      return { label: "已有计算书，可复用", tone: "success", detail };
+    case "needs_generation":
+      return { label: "待生成", tone: "info", detail };
+    case "stale":
+      return { label: "已过期，需重新生成", tone: "warning", detail };
+    case "unavailable":
+      return { label: "不可用", tone: "danger", detail };
+    default:
+      return {
+        label: "状态未知",
+        tone: toneByState[state.state] ?? "neutral",
+        detail: detail ?? `未识别的状态：${String(state.state)}`
+      };
+  }
+}
+function describeJobItemStatus(status) {
+  switch (status) {
+    case "queued":
+      return { label: "等待中", tone: "neutral" };
+    case "running":
+      return { label: "生成中…", tone: "info" };
+    case "succeeded":
+      return { label: "成功", tone: "success" };
+    case "failed":
+      return { label: "失败", tone: "danger" };
+    default:
+      return { label: "状态未知", tone: "neutral" };
+  }
+}
+function describeJobStatus(status) {
+  switch (status) {
+    case "running":
+      return { label: "正在生成…", tone: "info" };
+    case "completed":
+      return { label: "全部成功", tone: "success" };
+    case "completed_with_errors":
+      return { label: "部分失败", tone: "warning" };
+    case "failed":
+      return { label: "生成失败", tone: "danger" };
+    default:
+      return { label: "状态未知", tone: "neutral" };
+  }
+}
+function isTerminalJobStatus(status) {
+  return status === "completed" || status === "completed_with_errors" || status === "failed";
+}
+function formatTimestamp(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+function errorMessageOf(error) {
+  if (error && typeof error === "object") {
+    const candidate = error;
+    const message = typeof candidate.message === "string" && candidate.message.trim() ? candidate.message : typeof candidate.code === "string" && candidate.code ? `操作失败（${candidate.code}）` : "操作失败：未返回可读原因。";
+    return typeof candidate.code === "string" && candidate.code ? { message, code: candidate.code } : { message };
+  }
+  if (typeof error === "string" && error) return { message: error };
+  return { message: "操作失败：未返回可读原因。" };
+}
+
+// src/workbench/ui/results/theme.ts
+var tokens = {
+  labelPrimary: "var(--dsw-alias-label-primary, CanvasText)",
+  labelSecondary: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))",
+  labelTertiary: "var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 52%, transparent))",
+  cardBackground: "var(--dsw-alias-bg-layer-2, color-mix(in srgb, CanvasText 4%, transparent))",
+  elevatedBackground: "var(--dsw-alias-bg-layer-3, color-mix(in srgb, CanvasText 7%, transparent))",
+  softBorder: "var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent))",
+  brand: "var(--dsw-alias-brand-primary, #2f76e8)",
+  onBrand: "#ffffff"
+};
+var toneColor = {
+  neutral: "#7a8aa3",
+  info: "#2f76e8",
+  success: "#1c9a6b",
+  warning: "#d18a28",
+  danger: "#d25050"
+};
+var toneSurface = {
+  neutral: "color-mix(in srgb, #7a8aa3 14%, transparent)",
+  info: "color-mix(in srgb, #2f76e8 14%, transparent)",
+  success: "color-mix(in srgb, #1c9a6b 14%, transparent)",
+  warning: "color-mix(in srgb, #d18a28 16%, transparent)",
+  danger: "color-mix(in srgb, #d25050 14%, transparent)"
+};
+var resultsCss = `
+.ntfhjs-results :is(button, input):focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #2f76e8);
+  outline-offset: 2px;
+}
+.ntfhjs-results button { font-family: inherit; }
+.ntfhjs-card {
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, CanvasText 4%, transparent));
+}
+.ntfhjs-btn {
+  font: inherit;
+  line-height: 1.5;
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  padding: 5px 12px;
+  color: var(--dsw-alias-label-primary, CanvasText);
+  background: transparent;
+  white-space: nowrap;
+}
+.ntfhjs-btn:hover:not(:disabled) {
+  border-color: var(--dsw-alias-brand-primary, #2f76e8);
+}
+.ntfhjs-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ntfhjs-btn-primary {
+  background: var(--dsw-alias-brand-primary, #2f76e8);
+  border-color: transparent;
+  color: #ffffff;
+}
+.ntfhjs-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  border-color: transparent;
+}
+.ntfhjs-link {
+  font: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--dsw-alias-brand-primary, #2f76e8);
+  text-decoration: underline;
+  text-align: left;
+  white-space: nowrap;
+}
+.ntfhjs-input {
+  font: inherit;
+  color: var(--dsw-alias-label-primary, CanvasText);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  border-radius: 6px;
+  padding: 5px 10px;
+  min-width: 0;
+}
+.ntfhjs-input::placeholder { color: var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 52%, transparent)); }
+.ntfhjs-table-wrap {
+  overflow: auto;
+  max-height: 440px;
+  border: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  border-radius: 8px;
+}
+.ntfhjs-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.ntfhjs-table th, .ntfhjs-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+  white-space: nowrap;
+  text-align: left;
+}
+.ntfhjs-table th { font-weight: 600; color: var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent)); }
+.ntfhjs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--dsw-alias-bg-layer-2, Canvas);
+  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent));
+}
+.ntfhjs-table tbody tr:hover { background: color-mix(in srgb, CanvasText 4%, transparent); }
+.ntfhjs-table tbody tr:last-child td { border-bottom: none; }
+.ntfhjs-table th.ntfhjs-num, .ntfhjs-table td.ntfhjs-num { text-align: right; }
+.ntfhjs-table td.ntfhjs-null { color: var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 52%, transparent)); }
+.ntfhjs-table tfoot td {
+  font-weight: 600;
+  background: color-mix(in srgb, CanvasText 3%, transparent);
+}
+.ntfhjs-table th.ntfhjs-check-cell, .ntfhjs-table td.ntfhjs-check-cell {
+  width: 36px;
+  padding-left: 10px;
+  padding-right: 4px;
+  text-align: center;
+  vertical-align: top;
+}
+.ntfhjs-table input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--dsw-alias-brand-primary, #2f76e8);
+  cursor: pointer;
+}
+.ntfhjs-table input[type="checkbox"]:disabled { cursor: not-allowed; }
+.ntfhjs-sort {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.ntfhjs-sort:hover { color: var(--dsw-alias-label-primary, CanvasText); }
+.ntfhjs-sort .ntfhjs-sort-icon { font-size: 10px; opacity: 0.55; }
+.ntfhjs-sort[data-active="true"] .ntfhjs-sort-icon { opacity: 1; color: var(--dsw-alias-brand-primary, #2f76e8); }
+@media (prefers-reduced-motion: no-preference) {
+  .ntfhjs-btn { transition: border-color 120ms ease, filter 120ms ease; }
+}
+`;
+
+// src/workbench/ui/results/shared.tsx
+var import_jsx_runtime6 = require("react/jsx-runtime");
+function ToneBadge({ display, title }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    "span",
+    {
+      title: title ?? display.detail,
+      style: {
+        display: "inline-block",
+        padding: "1px 9px",
+        borderRadius: 999,
+        fontSize: 12,
+        lineHeight: 1.6,
+        whiteSpace: "nowrap",
+        color: toneColor[display.tone],
+        background: toneSurface[display.tone],
+        border: `1px solid color-mix(in srgb, ${toneColor[display.tone]} 35%, transparent)`
+      },
+      children: display.label
+    }
+  );
+}
+function cardStyle(extra) {
+  return {
+    border: `1px solid ${tokens.softBorder}`,
+    borderRadius: 10,
+    background: tokens.cardBackground,
+    padding: "14px 16px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 10,
+    minWidth: 0,
+    ...extra
+  };
+}
+function SectionTitle({ children, right }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+    "div",
+    {
+      style: {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        flexWrap: "wrap"
+      },
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children }),
+        right ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }, children: right }) : null
+      ]
+    }
+  );
+}
+var TONE_BORDER = {
+  neutral: tokens.softBorder,
+  info: "color-mix(in srgb, #2f76e8 35%, transparent)",
+  warning: "color-mix(in srgb, #d18a28 45%, transparent)",
+  danger: "color-mix(in srgb, #d25050 40%, transparent)",
+  success: "color-mix(in srgb, #1c9a6b 40%, transparent)"
+};
+function Notice({
+  tone,
+  children
+}) {
+  const isAlert = tone === "danger";
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    "div",
+    {
+      role: isAlert ? "alert" : "status",
+      style: {
+        border: `1px solid ${TONE_BORDER[tone]}`,
+        background: toneSurface[tone],
+        borderRadius: 8,
+        padding: "9px 12px",
+        fontSize: 13,
+        lineHeight: 1.6,
+        color: isAlert ? toneColor.danger : tokens.labelPrimary,
+        overflowWrap: "anywhere"
+      },
+      children
+    }
+  );
+}
+function ErrorDetails({ error, what }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(Notice, { tone: "danger", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime6.jsx)("strong", { children: what }),
+    error.code ? `（${error.code}）` : "",
+    "：",
+    error.message
+  ] });
+}
+function mutedText(extra) {
+  return { color: tokens.labelSecondary, fontSize: 13, lineHeight: 1.6, margin: 0, ...extra };
+}
+function EmptyHint({ children }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
+    "div",
+    {
+      style: {
+        border: `1px dashed ${tokens.softBorder}`,
+        borderRadius: 8,
+        padding: "18px 16px",
+        color: tokens.labelSecondary,
+        fontSize: 13,
+        lineHeight: 1.7,
+        textAlign: "center"
+      },
+      children
+    }
+  );
+}
+
+// src/workbench/ui/results/SummaryTable.tsx
+var import_react5 = require("react");
+var import_jsx_runtime7 = require("react/jsx-runtime");
+var DEFAULT_PAGE_SIZE = 50;
+function cellText(value, column) {
+  return formatSummaryCell(value, column);
+}
+function SummaryTable({
+  table,
+  pageSize = DEFAULT_PAGE_SIZE,
+  query: controlledQuery,
+  onQueryChange,
+  sort: controlledSort,
+  onSortChange,
+  selection
+}) {
+  const [internalSort, setInternalSort] = (0, import_react5.useState)(null);
+  const [internalQuery, setInternalQuery] = (0, import_react5.useState)("");
+  const [page, setPage] = (0, import_react5.useState)(0);
+  const sort = controlledSort !== void 0 ? controlledSort : internalSort;
+  const query = controlledQuery !== void 0 ? controlledQuery : internalQuery;
+  const columns = table.columns;
+  const safePageSize = Math.max(1, Math.floor(pageSize) || DEFAULT_PAGE_SIZE);
+  const visibleRows = (0, import_react5.useMemo)(
+    () => sortSummaryRows(filterSummaryRows(table.rows, columns, query), columns, sort),
+    [table.rows, columns, sort, query]
+  );
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / safePageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const start = currentPage * safePageSize;
+  const pageRows = visibleRows.slice(start, start + safePageSize);
+  const applyQuery = (next) => {
+    if (controlledQuery === void 0) setInternalQuery(next);
+    onQueryChange?.(next);
+    setPage(0);
+  };
+  const applySort = (next) => {
+    if (controlledSort === void 0) setInternalSort(next);
+    onSortChange?.(next);
+    setPage(0);
+  };
+  const toggleSort = (key) => {
+    const next = sort && sort.key === key ? { key, direction: sort.direction === "asc" ? "desc" : "asc" } : { key, direction: "asc" };
+    applySort(next);
+  };
+  const hasFilter = query.trim().length > 0;
+  const selectableVisibleIds = (0, import_react5.useMemo)(
+    () => selection ? visibleRows.filter((row) => selection.canSelect(row.roomId)).map((row) => row.roomId) : [],
+    [selection, visibleRows]
+  );
+  const selectedVisibleCount = (0, import_react5.useMemo)(
+    () => selection ? selectableVisibleIds.filter((id) => selection.selectedIds.has(id)).length : 0,
+    [selectableVisibleIds, selection]
+  );
+  const headerChecked = selectableVisibleIds.length > 0 && selectedVisibleCount === selectableVisibleIds.length;
+  const headerIndeterminate = selectedVisibleCount > 0 && !headerChecked;
+  const selectionDisabled = selection ? Boolean(selection.disabled) : true;
+  const headerDisabled = selectionDisabled || !selection || selectableVisibleIds.length === 0;
+  const headerLabel = !selection ? "" : selectableVisibleIds.length === 0 ? "当前筛选结果中没有可生成计算书的房间" : headerChecked ? `取消全选当前筛选结果中的 ${selectableVisibleIds.length} 间可生成房间` : `全选当前筛选结果中的 ${selectableVisibleIds.length} 间可生成房间`;
+  const columnCount = columns.length + (selection ? 1 : 0);
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+      "div",
+      {
+        style: {
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 10,
+          fontSize: 13
+        },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { style: { display: "flex", alignItems: "center", gap: 6, flex: "1 1 260px", minWidth: 0 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))", whiteSpace: "nowrap" }, children: "筛选" }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+              "input",
+              {
+                className: "ntfhjs-input",
+                type: "search",
+                value: query,
+                onChange: (event) => applyQuery(event.target.value),
+                placeholder: "按房间名称、编号或任一列内容筛选",
+                "aria-label": "筛选简略表房间",
+                style: { flex: 1, minWidth: 120 }
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+            "span",
+            {
+              "aria-live": "polite",
+              "data-testid": "summary-status-line",
+              style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))", whiteSpace: "nowrap" },
+              children: [
+                "共 ",
+                table.rows.length,
+                " 个房间",
+                hasFilter ? ` · 筛选后 ${visibleRows.length} 个` : "",
+                sort ? ` · 已按「${columns.find((c) => c.key === sort.key)?.label ?? sort.key}」${sort.direction === "asc" ? "升序" : "降序"}` : " · 未排序"
+              ]
+            }
+          ),
+          hasFilter || sort ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ntfhjs-btn",
+              onClick: () => {
+                applyQuery("");
+                applySort(null);
+              },
+              children: "清除筛选与排序"
+            }
+          ) : null
+        ]
+      }
+    ),
+    selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { style: mutedText({ margin: 0, fontSize: 12 }), "data-testid": "selection-hint", children: [
+      "表头复选框只作用于当前筛选结果（",
+      visibleRows.length,
+      " 间，其中 ",
+      selectableVisibleIds.length,
+      " 间可生成），不会取消筛选之外已选的房间；单行复选框只切换该房间。当前筛选结果中已选 ",
+      selectedVisibleCount,
+      " 间。"
+    ] }) : null,
+    table.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(EmptyHint, { children: "简略表已就绪，但源表中没有任何房间行。" }) : visibleRows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(EmptyHint, { children: [
+      "没有符合「",
+      query.trim(),
+      "」的房间。",
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "ntfhjs-link",
+          onClick: () => applyQuery(""),
+          style: { marginLeft: 8 },
+          children: "清除筛选"
+        }
+      )
+    ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "ntfhjs-table-wrap", tabIndex: 0, role: "region", "aria-label": "简略表（可滚动）", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("table", { className: "ntfhjs-table", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("caption", { style: { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }, children: [
+        "空调负荷计算简略表：",
+        table.rows.length,
+        " 个房间，",
+        columns.length,
+        " 个数据列",
+        table.totals ? "，含源表提供的合计行" : "，源表未提供合计行"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { children: [
+        selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "col", className: "ntfhjs-check-cell", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+          "input",
+          {
+            type: "checkbox",
+            "data-testid": "summary-select-all",
+            checked: headerChecked,
+            disabled: headerDisabled,
+            "aria-label": headerLabel,
+            title: `${headerLabel}。只作用于当前筛选结果，不影响筛选之外已选的房间。`,
+            ref: (element) => {
+              if (element) element.indeterminate = headerIndeterminate;
+            },
+            onChange: () => {
+              if (selectionDisabled || !selection) return;
+              selection.onSetSelected(selectableVisibleIds, !headerChecked);
+            }
+          }
+        ) }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "col", children: "房间" }),
+        columns.map((column) => {
+          const active = sort?.key === column.key;
+          const ariaSort = active ? sort?.direction === "asc" ? "ascending" : "descending" : "none";
+          return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "col", className: isNumericColumn(column) ? "ntfhjs-num" : void 0, "aria-sort": ariaSort, children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "ntfhjs-sort",
+              onClick: () => toggleSort(column.key),
+              "data-active": active,
+              title: `按「${column.label}」排序`,
+              "aria-label": `按「${columnAccessibleName(column)}」排序${active ? `，当前${sort?.direction === "asc" ? "升序" : "降序"}` : ""}`,
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { children: [
+                  column.label,
+                  column.unit ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: { fontWeight: 400, opacity: 0.85 }, children: [
+                    "（",
+                    column.unit,
+                    "）"
+                  ] }) : null
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "ntfhjs-sort-icon", "aria-hidden": "true", children: active ? sort?.direction === "asc" ? "▲" : "▼" : "↕" })
+              ]
+            }
+          ) }, column.key);
+        })
+      ] }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("tbody", { children: pageRows.map((row, index) => {
+        const rowSelectable = selection ? selection.canSelect(row.roomId) : false;
+        const rowChecked = Boolean(selection && selection.selectedIds.has(row.roomId) && rowSelectable);
+        return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { "data-testid": "summary-row", "data-room-id": row.roomId, children: [
+          selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { className: "ntfhjs-check-cell", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            "input",
+            {
+              type: "checkbox",
+              "data-testid": "summary-row-checkbox",
+              checked: rowChecked,
+              disabled: selectionDisabled || !rowSelectable,
+              "aria-label": `选择房间：${row.label}${rowSelectable ? "" : "（该房间当前不可生成计算书）"}`,
+              onChange: () => selection.onToggle(row.roomId)
+            }
+          ) }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "row", style: { fontWeight: 500, color: "var(--dsw-alias-label-primary, CanvasText)" }, children: row.label }),
+          columns.map((column) => {
+            const value = row.values[column.key];
+            const text = cellText(value, column);
+            const isNull = value === null || value === void 0;
+            return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+              "td",
+              {
+                className: `${isNumericColumn(column) ? "ntfhjs-num" : ""}${isNull ? " ntfhjs-null" : ""}`.trim() || void 0,
+                title: isNull ? `源表未给出该值（${NULL_PLACEHOLDER}），不代表 0` : void 0,
+                "data-key": column.key,
+                "data-row-index": start + index,
+                children: text
+              },
+              column.key
+            );
+          })
+        ] }, row.roomId);
+      }) }),
+      table.totals ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("tfoot", { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { "data-testid": "summary-totals", children: [
+        selection ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { className: "ntfhjs-check-cell", "aria-hidden": "true" }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { scope: "row", children: "合计" }),
+        columns.map((column) => {
+          const value = table.totals ? table.totals[column.key] : void 0;
+          const isNull = value === null || value === void 0;
+          return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            "td",
+            {
+              className: `${isNumericColumn(column) ? "ntfhjs-num" : ""}${isNull ? " ntfhjs-null" : ""}`.trim() || void 0,
+              title: isNull ? "源表合计行未给出该值（—），不代表 0" : "合计行来自源表，未在前端重新计算",
+              "data-key": column.key,
+              children: formatSummaryCell(value, column)
+            },
+            column.key
+          );
+        })
+      ] }) }) : null
+    ] }) }),
+    visibleRows.length > safePageSize ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "ntfhjs-btn",
+          onClick: () => setPage(Math.max(0, currentPage - 1)),
+          disabled: currentPage <= 0,
+          children: "上一页"
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { style: { color: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))" }, children: [
+        "第 ",
+        currentPage + 1,
+        " / ",
+        pageCount,
+        " 页 · 显示第 ",
+        start + 1,
+        "–",
+        Math.min(start + safePageSize, visibleRows.length),
+        " 行，共 ",
+        visibleRows.length,
+        " 行"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "ntfhjs-btn",
+          onClick: () => setPage(Math.min(pageCount - 1, currentPage + 1)),
+          disabled: currentPage >= pageCount - 1,
+          children: "下一页"
+        }
+      )
+    ] }) : null,
+    /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("p", { style: mutedText({ overflowWrap: "anywhere" }), children: [
+      "简略表来源：",
+      table.source.file,
+      " · 更新于 ",
+      formatTimestamp(table.source.modifiedAt),
+      "。排序、筛选与分页只影响显示，不修改源表中任何数值。"
+    ] })
+  ] });
+}
+var SummaryTable_default = SummaryTable;
+
+// src/workbench/ui/results/RoomSheetsPanel.tsx
+var import_react6 = require("react");
+var import_jsx_runtime8 = require("react/jsx-runtime");
+function jobStatusBadge(job) {
+  const status = job.status;
+  if (status === "starting") return { label: "正在启动生成任务…", tone: "info" };
+  if (status === "start_failed") return { label: "生成任务启动失败", tone: "danger", detail: job.error?.message };
+  if (status === "poll_error") return { label: "任务状态查询失败", tone: "danger", detail: job.error?.message };
+  return describeJobStatus(status);
+}
+function RoomSheetsPanel(props) {
+  const { api, projectId, table, states, selection, generating, job } = props;
+  const [openingPath, setOpeningPath] = (0, import_react6.useState)(null);
+  const liveRef = (0, import_react6.useRef)(true);
+  const tableAtRender = (0, import_react6.useRef)(table);
+  tableAtRender.current = table;
+  (0, import_react6.useEffect)(
+    () => () => {
+      liveRef.current = false;
+    },
+    []
+  );
+  const statesReady = states.phase === "ready";
+  const mismatched = states.phase === "ready" && states.fingerprint !== table.fingerprint;
+  const stateOf = (roomId) => states.phase === "ready" && !mismatched ? states.byRoom.get(roomId) : void 0;
+  const selectableIds = (0, import_react6.useMemo)(
+    () => table.rows.filter((row) => {
+      const state = states.phase === "ready" && states.fingerprint === table.fingerprint ? states.byRoom.get(row.roomId) : void 0;
+      return state !== void 0 && state.state !== "unavailable";
+    }).map((row) => row.roomId),
+    [table, states]
+  );
+  const selectableSet = (0, import_react6.useMemo)(() => new Set(selectableIds), [selectableIds]);
+  const selectedRows = table.rows.filter((row) => selection.has(row.roomId) && selectableSet.has(row.roomId));
+  const selectionLocked = generating || states.phase !== "ready" || mismatched;
+  const handleOpen = async (path, label) => {
+    if (openingPath) return;
+    const tableAtStart = table;
+    props.onFeedback(null);
+    setOpeningPath(path);
+    const stillCurrent = () => liveRef.current && tableAtRender.current === tableAtStart;
+    try {
+      await api.openFile({ projectId, path });
+      if (!stillCurrent()) return;
+      props.onFeedback({ tone: "success", message: `已打开「${label}」的计算书：${path}` });
+    } catch (error) {
+      if (!stillCurrent()) return;
+      const info = errorMessageOf(error);
+      props.onFeedback({
+        tone: "danger",
+        message: `无法打开「${label}」的计算书：${info.message}`,
+        ...info.code ? { code: info.code } : {}
+      });
+    } finally {
+      if (stillCurrent()) setOpeningPath(null);
+    }
+  };
+  const jobStatus = job ? jobStatusBadge(job) : null;
+  const items = job?.job?.items ?? [];
+  const itemCounts = {
+    succeeded: items.filter((item) => item.status === "succeeded").length,
+    running: items.filter((item) => item.status === "running").length,
+    queued: items.filter((item) => item.status === "queued").length,
+    failed: items.filter((item) => item.status === "failed").length
+  };
+  const hasSucceededItems = items.some((item) => item.status === "succeeded");
+  const terminal = job !== null && (job.status === "completed" || job.status === "completed_with_errors" || job.status === "failed");
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+      "div",
+      {
+        className: "ntfhjs-card",
+        style: { borderWidth: 1, borderRadius: 10, borderStyle: "solid", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            SectionTitle,
+            {
+              right: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: { color: tokens.labelSecondary }, children: [
+                  "已选 ",
+                  selectedRows.length,
+                  " 间"
+                ] }),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ntfhjs-btn",
+                    onClick: () => props.onSetSelection(selectableIds),
+                    disabled: selectionLocked || selectableIds.length === 0 || selectedRows.length === selectableIds.length,
+                    title: "全选本简略表中全部可生成的房间（不受上方筛选影响）",
+                    children: [
+                      "全选全部可用房间（",
+                      selectableIds.length,
+                      " 间）"
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ntfhjs-btn",
+                    onClick: () => props.onSetSelection([]),
+                    disabled: generating || selectedRows.length === 0,
+                    children: "清空已选"
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "ntfhjs-btn",
+                    onClick: () => props.onRefreshStates(true),
+                    disabled: states.phase === "loading" || generating,
+                    children: states.phase === "loading" ? "读取中…" : "刷新状态"
+                  }
+                )
+              ] }),
+              children: "房间计算书"
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "请在上方简略表中勾选需要出书的房间（表头复选框只全选/取消当前筛选结果，单行复选框逐间切换），再生成所选房间的计算书。标记为「已有计算书，可复用」的房间可直接打开或复用；「待生成」「已过期」的房间需要生成；「不可用」的房间不能勾选。" }),
+          props.hiddenSelectedCount && props.hiddenSelectedCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "info", children: [
+            "当前筛选隐藏了 ",
+            props.hiddenSelectedCount,
+            " 间已选房间；已选仍保留（共已选 ",
+            selectedRows.length,
+            " 间），不会因筛选而悄悄丢弃。可用「清空已选」移除，或清除筛选后查看。"
+          ] }) : null,
+          states.phase === "loading" || states.phase === "idle" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), role: "status", children: "正在读取各房间的计算书现状…" }) : null,
+          states.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ErrorDetails, { error: states.error, what: "读取房间计算书状态失败" }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => props.onRefreshStates(false), children: "重试读取状态" }) })
+          ] }) : null,
+          mismatched ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Notice, { tone: "warning", children: "房间计算书状态对应的简略表版本与当前简略表不一致，已暂停勾选与生成。请点击「刷新状态」重新读取。" }) : null,
+          statesReady && !mismatched ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+            table.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(EmptyHint, { children: "当前简略表没有任何房间，暂无可出书的房间。" }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+              "div",
+              {
+                role: "group",
+                "aria-label": "选择要生成计算书的房间",
+                style: {
+                  maxHeight: 300,
+                  overflowY: "auto",
+                  border: `1px solid ${tokens.softBorder}`,
+                  borderRadius: 8,
+                  padding: "4px 0"
+                },
+                children: table.rows.map((row) => {
+                  const state = states.byRoom.get(row.roomId);
+                  const badge = describeSheetState(state);
+                  const isUnavailable = state?.state === "unavailable";
+                  const hasRecord = state !== void 0;
+                  const openable = hasRecord && state.filePath && (state.state === "current" || state.state === "stale");
+                  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                    "div",
+                    {
+                      "data-testid": "room-sheet-row",
+                      "data-room-id": row.roomId,
+                      style: {
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 10,
+                        padding: "6px 12px",
+                        fontSize: 13,
+                        lineHeight: 1.6,
+                        opacity: isUnavailable ? 0.78 : 1
+                      },
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                          "span",
+                          {
+                            "aria-hidden": "true",
+                            style: {
+                              width: 6,
+                              height: 6,
+                              borderRadius: "50%",
+                              marginTop: 8,
+                              flexShrink: 0,
+                              background: selection.has(row.roomId) && !isUnavailable ? tokens.brand : tokens.softBorder
+                            }
+                          }
+                        ),
+                        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }, children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }, children: [
+                            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontWeight: 500, color: tokens.labelPrimary }, children: row.label }),
+                            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ToneBadge, { display: badge }),
+                            openable && state?.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                              "button",
+                              {
+                                type: "button",
+                                className: "ntfhjs-link",
+                                onClick: () => void handleOpen(state.filePath, row.label),
+                                disabled: openingPath !== null,
+                                "aria-label": `打开「${row.label}」${state.state === "stale" ? "的现有（已过期）" : "的当前"}计算书`,
+                                children: openingPath === state.filePath ? "打开中…" : state.state === "stale" ? "打开现有计算书（已过期）" : "打开当前计算书"
+                              }
+                            ) : null
+                          ] }),
+                          state?.reason ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelSecondary, overflowWrap: "anywhere" }, children: state.reason }) : null,
+                          state?.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelTertiary, overflowWrap: "anywhere" }, children: state.filePath }) : null
+                        ] })
+                      ]
+                    },
+                    row.roomId
+                  );
+                })
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "ntfhjs-btn ntfhjs-btn-primary",
+                  onClick: () => props.onGenerate(),
+                  disabled: generating || selectionLocked || selectedRows.length === 0,
+                  children: generating ? "正在生成所选房间的计算书…" : `生成所选房间计算书（${selectedRows.length} 间）`
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelSecondary }, children: "只对已勾选的房间发起生成；不会改动未勾选的房间。" })
+            ] })
+          ] }) : null
+        ]
+      }
+    ),
+    job && jobStatus ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+      "div",
+      {
+        className: "ntfhjs-card",
+        role: "region",
+        "aria-label": "房间计算书生成任务",
+        style: { borderWidth: 1, borderRadius: 10, borderStyle: "solid", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 },
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+            SectionTitle,
+            {
+              right: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ToneBadge, { display: jobStatus }),
+                /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 12 }, children: [
+                  "任务 ",
+                  job.jobId || "（等待分配）"
+                ] })
+              ] }),
+              children: "生成任务"
+            }
+          ),
+          job.status === "starting" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), role: "status", children: "正在提交生成请求，等待宿主返回任务编号…勾选已暂时锁定。" }) : null,
+          job.status === "start_failed" && job.error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "danger", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("strong", { children: "无法启动生成任务" }),
+              job.error.code ? `（${job.error.code}）` : "",
+              "：",
+              job.error.message
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText({ margin: 0 }), children: "本次没有创建可查询的生成任务。请根据上面的原因处理后，再点击「生成所选房间计算书」重试；当前勾选保持不变。" })
+          ] }) : null,
+          job.status === "poll_error" && job.error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "warning", children: [
+              "查询任务状态失败：",
+              job.error.code ? `（${job.error.code}）` : "",
+              job.error.message,
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("br", {}),
+              "已保留当前显示的上一次任务状态；任务可能仍在后台运行，结果尚未确认。请重试查询。"
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => props.onRetryPoll(), children: "重试查询任务状态" }) })
+          ] }) : null,
+          job.job ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(import_jsx_runtime8.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { fontSize: 13, color: tokens.labelSecondary, display: "flex", flexWrap: "wrap", gap: "2px 16px" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+                "开始于 ",
+                formatTimestamp(job.job.startedAt)
+              ] }),
+              job.job.finishedAt ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+                "结束于 ",
+                formatTimestamp(job.job.finishedAt)
+              ] }) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("span", { children: [
+                "成功 ",
+                itemCounts.succeeded,
+                " · 生成中 ",
+                itemCounts.running,
+                " · 等待 ",
+                itemCounts.queued,
+                " · 失败 ",
+                itemCounts.failed
+              ] })
+            ] }),
+            terminal && job.status === "completed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "info", children: [
+              "生成任务已完成：全部 ",
+              itemCounts.succeeded,
+              " 间房间的计算书已成功生成。"
+            ] }) : null,
+            terminal && job.status === "completed_with_errors" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "warning", children: [
+              "生成任务已结束，但有 ",
+              itemCounts.failed,
+              " 间房间失败（成功 ",
+              itemCounts.succeeded,
+              " 间）。失败原因见下方明细；可重新生成失败房间，或仅导出成功的房间。"
+            ] }) : null,
+            terminal && job.status === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(Notice, { tone: "danger", children: [
+              "生成任务失败：",
+              itemCounts.failed,
+              " 间房间均未成功。失败原因见下方明细，请处理后重试。"
+            ] }) : null,
+            items.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "任务详情中没有返回房间条目。" }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+              "div",
+              {
+                style: {
+                  border: `1px solid ${tokens.softBorder}`,
+                  borderRadius: 8,
+                  overflow: "hidden"
+                },
+                children: items.map((item, index) => {
+                  const badge = describeJobItemStatus(item.status);
+                  const itemOpenable = item.status === "succeeded" && Boolean(item.filePath);
+                  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                    "div",
+                    {
+                      "data-testid": "sheet-job-item",
+                      "data-room-id": item.roomId,
+                      "data-status": item.status,
+                      style: {
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 10,
+                        padding: "8px 12px",
+                        fontSize: 13,
+                        lineHeight: 1.6,
+                        borderTop: index === 0 ? "none" : `1px solid ${tokens.softBorder}`,
+                        flexWrap: "wrap"
+                      },
+                      children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontWeight: 500, minWidth: 80, flex: "1 1 120px", color: tokens.labelPrimary }, children: item.roomLabel || item.roomId }),
+                        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(ToneBadge, { display: badge }),
+                        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 2, flex: "2 1 220px", minWidth: 0 }, children: [
+                          item.status === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { color: "var(--dsw-alias-label-primary, CanvasText)", overflowWrap: "anywhere" }, children: item.message && item.message.trim() ? `失败原因：${item.message}` : "失败原因：后端未提供原因。" }) : item.message && item.message.trim() ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { color: tokens.labelSecondary, overflowWrap: "anywhere" }, children: item.message }) : null,
+                          item.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { style: { fontSize: 12, color: tokens.labelTertiary, overflowWrap: "anywhere" }, children: item.filePath }) : null
+                        ] }),
+                        itemOpenable && item.filePath ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                          "button",
+                          {
+                            type: "button",
+                            className: "ntfhjs-link",
+                            onClick: () => void handleOpen(item.filePath, item.roomLabel || item.roomId),
+                            disabled: openingPath !== null,
+                            "aria-label": `打开「${item.roomLabel || item.roomId}」新生成的计算书`,
+                            children: openingPath === item.filePath ? "打开中…" : "打开计算书"
+                          }
+                        ) : null
+                      ]
+                    },
+                    `${item.roomId}-${index}`
+                  );
+                })
+              }
+            ),
+            terminal && hasSucceededItems ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "任务已结束，可在下方「导出房间计算书」把本次成功生成的计算书导出到您指定的目录。" }) : null
+          ] }) : job.status === "starting" || job.status === "start_failed" ? null : job.status === "running" ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), role: "status", children: "任务已提交，正在读取任务详情…" }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("p", { style: mutedText(), children: "暂未取得任务详情。" })
+        ]
+      }
+    ) : null
+  ] });
+}
+var RoomSheetsPanel_default = RoomSheetsPanel;
+
+// src/workbench/ui/results/ResultsPanel.tsx
+var import_jsx_runtime9 = require("react/jsx-runtime");
+var DEFAULT_POLL_INTERVAL_MS = 1500;
+function isJobBusy(job) {
+  return job !== null && (job.status === "starting" || job.status === "running" || job.status === "poll_error");
+}
+function isKnownJobStatus(value) {
+  return value === "running" || value === "completed" || value === "completed_with_errors" || value === "failed";
+}
+function toSummaryPhase(view) {
+  if (view && view.status === "missing") {
+    return { phase: "missing", reason: typeof view.reason === "string" && view.reason.trim() ? view.reason : null };
+  }
+  if (view && view.status === "invalid") {
+    return {
+      phase: "invalid",
+      reason: typeof view.reason === "string" && view.reason.trim() ? view.reason : "源表内容无法识别。",
+      ...view.source ? { source: view.source } : {}
+    };
+  }
+  if (view && view.status === "ready") {
+    return { phase: "ready", table: view.table };
+  }
+  return { phase: "failed", error: { message: "工作台返回了无法识别的简略表状态。", code: "UNEXPECTED_RESPONSE" } };
+}
+function ResultsPanel({ api, projectId, pollIntervalMs, pageSize }) {
+  const [summary, setSummary] = (0, import_react7.useState)({ phase: "loading" });
+  const [refreshingSummary, setRefreshingSummary] = (0, import_react7.useState)(false);
+  const [states, setStates] = (0, import_react7.useState)({ phase: "idle" });
+  const [selection, setSelection] = (0, import_react7.useState)(() => /* @__PURE__ */ new Set());
+  const [job, setJob] = (0, import_react7.useState)(null);
+  const [exportPhase, setExportPhase] = (0, import_react7.useState)({ phase: "idle" });
+  const [destination, setDestination] = (0, import_react7.useState)("");
+  const [feedback, setFeedback] = (0, import_react7.useState)(null);
+  const [exportFeedback, setExportFeedback] = (0, import_react7.useState)(null);
+  const [summaryChangedNotice, setSummaryChangedNotice] = (0, import_react7.useState)(null);
+  const [openingExportedPath, setOpeningExportedPath] = (0, import_react7.useState)(null);
+  const [pollNonce, setPollNonce] = (0, import_react7.useState)(0);
+  const [query, setQuery] = (0, import_react7.useState)("");
+  const [sort, setSort] = (0, import_react7.useState)(null);
+  const destinationId = (0, import_react7.useId)();
+  const destinationHintId = (0, import_react7.useId)();
+  const isLive = (0, import_react7.useRef)(true);
+  const projectIdRef = (0, import_react7.useRef)(projectId);
+  projectIdRef.current = projectId;
+  const tableRef = (0, import_react7.useRef)(null);
+  const jobRef = (0, import_react7.useRef)(null);
+  const jobProjectRef = (0, import_react7.useRef)("");
+  const summarySeq = (0, import_react7.useRef)(0);
+  const statesSeq = (0, import_react7.useRef)(0);
+  const jobSeq = (0, import_react7.useRef)(0);
+  const exportSeq = (0, import_react7.useRef)(0);
+  const exportingRef = (0, import_react7.useRef)(false);
+  const updateJob = (0, import_react7.useCallback)((updater) => {
+    const next = updater(jobRef.current);
+    if (next !== jobRef.current) {
+      jobRef.current = next;
+      setJob(next);
+    }
+  }, []);
+  const dropDerived = (0, import_react7.useCallback)(() => {
+    tableRef.current = null;
+    statesSeq.current += 1;
+    jobSeq.current += 1;
+    exportSeq.current += 1;
+    jobRef.current = null;
+    jobProjectRef.current = "";
+    setJob(null);
+    setStates({ phase: "idle" });
+    setSelection(/* @__PURE__ */ new Set());
+    setExportPhase({ phase: "idle" });
+    setExportFeedback(null);
+    setOpeningExportedPath(null);
+    setFeedback(null);
+    setQuery("");
+    setSort(null);
+  }, []);
+  const applyView = (0, import_react7.useCallback)(
+    (view) => {
+      if (view && view.status === "ready") {
+        const next = view.table;
+        if (!next || typeof next !== "object" || typeof next.fingerprint !== "string" || !Array.isArray(next.columns) || !Array.isArray(next.rows)) {
+          dropDerived();
+          setSummary({
+            phase: "failed",
+            error: { message: "工作台返回的简略表数据格式不正确。", code: "UNEXPECTED_RESPONSE" }
+          });
+          return;
+        }
+        const previousTable = tableRef.current;
+        if (previousTable && previousTable.fingerprint === next.fingerprint && previousTable.source?.file === next.source?.file && previousTable.source?.modifiedAt === next.source?.modifiedAt) {
+          setSummary({ phase: "ready", table: previousTable });
+          return;
+        }
+        dropDerived();
+        tableRef.current = next;
+        setSummary({ phase: "ready", table: next });
+        return;
+      }
+      dropDerived();
+      setSummary(toSummaryPhase(view));
+    },
+    [dropDerived]
+  );
+  const loadSummary = (0, import_react7.useCallback)(
+    async (manual) => {
+      const seq = ++summarySeq.current;
+      if (manual) setRefreshingSummary(true);
+      else setSummary({ phase: "loading" });
+      setFeedback(null);
+      try {
+        const view = await api.getSummary(projectId);
+        if (!isLive.current || seq !== summarySeq.current || projectIdRef.current !== projectId) return;
+        applyView(view);
+      } catch (error) {
+        if (!isLive.current || seq !== summarySeq.current || projectIdRef.current !== projectId) return;
+        dropDerived();
+        setSummary({ phase: "failed", error: errorMessageOf(error) });
+      } finally {
+        if (isLive.current && seq === summarySeq.current) setRefreshingSummary(false);
+      }
+    },
+    [api, projectId, applyView, dropDerived]
+  );
+  (0, import_react7.useEffect)(() => {
+    isLive.current = true;
+    summarySeq.current += 1;
+    dropDerived();
+    setSummaryChangedNotice(null);
+    setSummary({ phase: "loading" });
+    setRefreshingSummary(false);
+    void loadSummary(false);
+  }, [api, projectId, dropDerived, loadSummary]);
+  (0, import_react7.useEffect)(
+    () => () => {
+      isLive.current = false;
+    },
+    []
+  );
+  const loadStates = (0, import_react7.useCallback)(
+    async (table, quiet) => {
+      const seq = ++statesSeq.current;
+      if (!quiet) setFeedback(null);
+      if (tableRef.current !== table) return;
+      setStates({ phase: "loading" });
+      const roomIds = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const row of table.rows) {
+        if (!seen.has(row.roomId)) {
+          seen.add(row.roomId);
+          roomIds.push(row.roomId);
+        }
+      }
+      if (roomIds.length === 0) {
+        setStates({ phase: "ready", byRoom: /* @__PURE__ */ new Map(), fingerprint: table.fingerprint });
+        return;
+      }
+      try {
+        const result = await api.getRoomSheetStates(projectId, roomIds, table.fingerprint);
+        if (!isLive.current || seq !== statesSeq.current || tableRef.current !== table) return;
+        if (!Array.isArray(result)) {
+          setStates({ phase: "failed", error: { message: "工作台返回的房间计算书状态格式不正确。", code: "UNEXPECTED_RESPONSE" } });
+          return;
+        }
+        const byRoom = /* @__PURE__ */ new Map();
+        for (const entry of result) {
+          if (entry && typeof entry === "object" && typeof entry.roomId === "string") {
+            byRoom.set(entry.roomId, entry);
+          }
+        }
+        setStates({ phase: "ready", byRoom, fingerprint: table.fingerprint });
+      } catch (error) {
+        if (!isLive.current || seq !== statesSeq.current || tableRef.current !== table) return;
+        setStates({ phase: "failed", error: errorMessageOf(error) });
+      }
+    },
+    [api, projectId]
+  );
+  const readyTable = summary.phase === "ready" ? summary.table : null;
+  const visibleRows = (0, import_react7.useMemo)(
+    () => readyTable ? sortSummaryRows(filterSummaryRows(readyTable.rows, readyTable.columns, query), readyTable.columns, sort) : [],
+    [readyTable, query, sort]
+  );
+  const visibleRowIdSet = (0, import_react7.useMemo)(() => new Set(visibleRows.map((row) => row.roomId)), [visibleRows]);
+  const hiddenSelectedCount = (0, import_react7.useMemo)(() => {
+    if (!readyTable) return 0;
+    const allIds = new Set(readyTable.rows.map((row) => row.roomId));
+    let count = 0;
+    for (const id of selection) {
+      if (allIds.has(id) && !visibleRowIdSet.has(id)) count += 1;
+    }
+    return count;
+  }, [readyTable, selection, visibleRowIdSet]);
+  const canSelectRoom = (0, import_react7.useCallback)(
+    (roomId) => {
+      if (states.phase !== "ready" || !readyTable || states.fingerprint !== readyTable.fingerprint) return false;
+      const state = states.byRoom.get(roomId);
+      return state !== void 0 && state.state !== "unavailable";
+    },
+    [states, readyTable]
+  );
+  (0, import_react7.useEffect)(() => {
+    if (!readyTable) return;
+    void loadStates(readyTable, true);
+  }, [readyTable, loadStates]);
+  (0, import_react7.useEffect)(() => {
+    if (states.phase !== "ready" || !readyTable || states.fingerprint !== readyTable.fingerprint) return;
+    setSelection((previous) => {
+      if (previous.size === 0) return previous;
+      const allowed = /* @__PURE__ */ new Set();
+      for (const row of readyTable.rows) {
+        const state = states.byRoom.get(row.roomId);
+        if (previous.has(row.roomId) && state && state.state !== "unavailable") allowed.add(row.roomId);
+      }
+      if (allowed.size === previous.size && [...previous].every((id) => allowed.has(id))) return previous;
+      return allowed;
+    });
+  }, [states, readyTable]);
+  const refreshStates = (0, import_react7.useCallback)(
+    (quiet = false) => {
+      const table = tableRef.current;
+      if (!table) return;
+      void loadStates(table, quiet);
+    },
+    [loadStates]
+  );
+  const toggleRoom = (0, import_react7.useCallback)((roomId) => {
+    if (isJobBusy(jobRef.current)) return;
+    setSelection((previous) => {
+      const next = new Set(previous);
+      if (next.has(roomId)) next.delete(roomId);
+      else next.add(roomId);
+      return next;
+    });
+  }, []);
+  const setSelectedRooms = (0, import_react7.useCallback)((roomIds) => {
+    if (isJobBusy(jobRef.current)) return;
+    const table = tableRef.current;
+    if (!table) return;
+    const known = new Set(table.rows.map((row) => row.roomId));
+    setSelection(new Set(roomIds.filter((id) => known.has(id))));
+  }, []);
+  const setRoomsSelected = (0, import_react7.useCallback)((roomIds, selected) => {
+    if (isJobBusy(jobRef.current)) return;
+    const table = tableRef.current;
+    if (!table) return;
+    const known = new Set(table.rows.map((row) => row.roomId));
+    setSelection((previous) => {
+      const next = new Set(previous);
+      for (const id of roomIds) {
+        if (!known.has(id)) continue;
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+  const generate = (0, import_react7.useCallback)(async () => {
+    const table = tableRef.current;
+    if (!table || isJobBusy(jobRef.current)) return;
+    if (states.phase !== "ready" || states.fingerprint !== table.fingerprint) return;
+    const ids = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of table.rows) {
+      if (!selection.has(row.roomId) || seen.has(row.roomId)) continue;
+      seen.add(row.roomId);
+      const state = states.byRoom.get(row.roomId);
+      if (state && state.state !== "unavailable") ids.push(row.roomId);
+    }
+    if (ids.length === 0) return;
+    const seq = ++jobSeq.current;
+    exportSeq.current += 1;
+    exportingRef.current = false;
+    setSummaryChangedNotice(null);
+    setExportPhase({ phase: "idle" });
+    setExportFeedback(null);
+    setOpeningExportedPath(null);
+    setFeedback(null);
+    const fingerprint = table.fingerprint;
+    jobProjectRef.current = projectId;
+    updateJob(() => ({ jobId: "", status: "starting", job: null, error: null, summaryFingerprint: fingerprint }));
+    try {
+      const ref = await api.startRoomSheets({ projectId, roomIds: ids, summaryFingerprint: fingerprint });
+      if (!isLive.current || seq !== jobSeq.current || tableRef.current !== table || projectIdRef.current !== projectId) return;
+      const returnedJobId = ref && typeof ref.jobId === "string" ? ref.jobId.trim() : "";
+      if (!returnedJobId) {
+        updateJob(() => ({
+          jobId: "",
+          status: "start_failed",
+          job: null,
+          error: { message: "工作台没有返回有效的任务编号，无法查询生成结果。", code: "UNEXPECTED_RESPONSE" },
+          summaryFingerprint: fingerprint
+        }));
+        return;
+      }
+      updateJob(
+        (previous) => previous && previous.status === "starting" && previous.summaryFingerprint === fingerprint ? { ...previous, jobId: returnedJobId, status: "running" } : previous
+      );
+    } catch (error) {
+      if (!isLive.current || seq !== jobSeq.current || tableRef.current !== table || projectIdRef.current !== projectId) return;
+      const info = errorMessageOf(error);
+      updateJob(
+        (previous) => previous && previous.status === "starting" && previous.summaryFingerprint === fingerprint ? { ...previous, jobId: "", status: "start_failed", error: info } : previous
+      );
+      if (info.code === "SUMMARY_CHANGED") {
+        setSummaryChangedNotice(
+          "简略表内容已发生变化（SUMMARY_CHANGED），本次生成请求已被拒绝。已重新读取简略表并刷新各房间的计算书状态；请按最新简略表重新选择房间后再生成，旧的已选与任务结果不会沿用到新版本。"
+        );
+        void loadSummary(true);
+        refreshStates(true);
+      }
+    }
+  }, [api, projectId, selection, states, updateJob, loadSummary, refreshStates]);
+  const refreshAfterJob = (0, import_react7.useCallback)(
+    (fingerprint) => {
+      const current = tableRef.current;
+      if (!current || current.fingerprint !== fingerprint) return;
+      void loadStates(current, true);
+    },
+    [loadStates]
+  );
+  const retryPoll = (0, import_react7.useCallback)(() => {
+    updateJob(
+      (previous) => previous && previous.jobId && previous.status === "poll_error" ? { ...previous, status: "running", error: null } : previous
+    );
+    setPollNonce((value) => value + 1);
+  }, [updateJob]);
+  const jobId = job?.jobId ?? "";
+  const jobStatus = job?.status;
+  const jobFingerprint = job?.summaryFingerprint ?? "";
+  const readyFingerprint = readyTable?.fingerprint ?? "";
+  const interval = typeof pollIntervalMs === "number" && Number.isFinite(pollIntervalMs) ? Math.max(50, Math.floor(pollIntervalMs)) : DEFAULT_POLL_INTERVAL_MS;
+  (0, import_react7.useEffect)(() => {
+    if (!jobId || jobStatus !== "running" || !readyFingerprint || jobFingerprint !== readyFingerprint) return;
+    if (jobProjectRef.current !== projectId) return;
+    let cancelled = false;
+    let timer;
+    const pollOnce = async () => {
+      try {
+        const next = await api.getRoomSheetJob(jobId);
+        if (cancelled || !isLive.current) return false;
+        if (tableRef.current?.fingerprint !== jobFingerprint) return false;
+        if (!next || typeof next !== "object" || !Array.isArray(next.items) || !isKnownJobStatus(next.status)) {
+          throw new Error("任务状态响应格式不正确。");
+        }
+        if (typeof next.jobId === "string" && next.jobId && next.jobId !== jobId) {
+          throw new Error(`任务状态响应中的任务编号（${next.jobId}）与正在查询的任务（${jobId}）不一致。`);
+        }
+        if (typeof next.summaryFingerprint === "string" && next.summaryFingerprint && next.summaryFingerprint !== jobFingerprint) {
+          throw new Error("任务对应的简略表版本与当前简略表不一致，无法确认该任务的结果适用于当前简略表。");
+        }
+        const status = next.status;
+        updateJob(
+          (previous) => previous && previous.jobId === jobId && previous.summaryFingerprint === jobFingerprint && previous.status === "running" ? { jobId, status, job: next, error: null, summaryFingerprint: jobFingerprint } : previous
+        );
+        if (isTerminalJobStatus(status)) {
+          refreshAfterJob(jobFingerprint);
+          return false;
+        }
+        return true;
+      } catch (error) {
+        if (cancelled || !isLive.current) return false;
+        if (tableRef.current?.fingerprint !== jobFingerprint) return false;
+        const info = errorMessageOf(error);
+        updateJob(
+          (previous) => previous && previous.jobId === jobId && previous.summaryFingerprint === jobFingerprint ? { ...previous, status: "poll_error", error: info } : previous
+        );
+        return false;
+      }
+    };
+    const loop = async () => {
+      const again = await pollOnce();
+      if (cancelled || !again) return;
+      timer = setTimeout(() => {
+        void loop();
+      }, interval);
+    };
+    void loop();
+    return () => {
+      cancelled = true;
+      if (timer !== void 0) clearTimeout(timer);
+    };
+  }, [api, projectId, jobId, jobStatus, jobFingerprint, readyFingerprint, pollNonce, interval, refreshAfterJob, updateJob]);
+  const exportableJob = job && job.job && readyTable && job.summaryFingerprint === readyTable.fingerprint && (job.status === "completed" || job.status === "completed_with_errors") ? job.job : null;
+  const exportSucceededCount = (0, import_react7.useMemo)(
+    () => exportableJob ? exportableJob.items.filter((item) => item.status === "succeeded").length : 0,
+    [exportableJob]
+  );
+  const destinationTrimmed = destination.trim();
+  const destinationFilled = destinationTrimmed.length > 0;
+  const destinationValid = destinationFilled && isAbsoluteDirectoryPath(destinationTrimmed);
+  const destinationHint = !destinationFilled ? "请填写绝对路径的目录，例如 D:\\交回（或网络共享 \\\\服务器\\共享）。" : destinationValid ? "已填写绝对路径。导出只写入这个目录，不会覆盖已有同名文件。" : "导出目录必须是绝对路径，例如 D:\\交回（或 \\\\服务器\\共享）。";
+  const exporting = exportPhase.phase === "exporting";
+  const handleExport = async () => {
+    if (exportingRef.current) return;
+    const target = exportableJob;
+    if (!target) return;
+    const dest = destination.trim();
+    if (!dest) {
+      setExportPhase({
+        phase: "failed",
+        error: { message: "请先填写导出目录的绝对路径，例如 D:\\交回。" },
+        destination: true
+      });
+      return;
+    }
+    if (!isAbsoluteDirectoryPath(dest)) {
+      setExportPhase({
+        phase: "failed",
+        error: { message: `导出目录必须是绝对路径：「${dest}」不是绝对路径。` },
+        destination: true
+      });
+      return;
+    }
+    exportingRef.current = true;
+    const seq = ++exportSeq.current;
+    setExportPhase({ phase: "exporting" });
+    setExportFeedback(null);
+    setOpeningExportedPath(null);
+    try {
+      const result = await api.exportRoomSheets({ jobId: target.jobId, destinationDirectory: dest });
+      if (!isLive.current) return;
+      if (seq !== exportSeq.current || tableRef.current?.fingerprint !== target.summaryFingerprint || jobRef.current?.jobId !== target.jobId || projectIdRef.current !== projectId) {
+        return;
+      }
+      if (!result || typeof result !== "object" || !Array.isArray(result.files)) {
+        throw new Error("导出响应中没有有效的文件清单。");
+      }
+      setExportPhase({ phase: "done", result });
+    } catch (error) {
+      if (!isLive.current) return;
+      if (seq !== exportSeq.current || tableRef.current?.fingerprint !== target.summaryFingerprint || jobRef.current?.jobId !== target.jobId || projectIdRef.current !== projectId) {
+        return;
+      }
+      setExportPhase({ phase: "failed", error: errorMessageOf(error) });
+    } finally {
+      if (seq === exportSeq.current) exportingRef.current = false;
+    }
+  };
+  const handleOpenExported = async (path, label) => {
+    if (openingExportedPath !== null) return;
+    const openedForProject = projectId;
+    setExportFeedback(null);
+    setOpeningExportedPath(path);
+    try {
+      await api.openFile({ projectId, path });
+      if (!isLive.current || projectIdRef.current !== openedForProject) return;
+      setExportFeedback({ tone: "success", message: `已打开「${label}」的计算书：${path}` });
+    } catch (error) {
+      if (!isLive.current || projectIdRef.current !== openedForProject) return;
+      const info = errorMessageOf(error);
+      setExportFeedback({
+        tone: "danger",
+        message: `无法打开「${label}」的计算书：${info.message}`,
+        ...info.code ? { code: info.code } : {}
+      });
+    } finally {
+      if (isLive.current && projectIdRef.current === openedForProject) setOpeningExportedPath(null);
+    }
+  };
+  const generating = isJobBusy(job);
+  const mock = api.mode === "mock";
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+    "section",
+    {
+      className: "ntfhjs-results",
+      "aria-label": "结果与出书",
+      style: {
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        color: tokens.labelPrimary,
+        fontSize: 14,
+        lineHeight: 1.6,
+        minWidth: 0
+      },
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("style", { children: resultsCss }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h2", { style: { margin: 0, fontSize: 17, fontWeight: 650, color: tokens.labelPrimary }, children: "结果与出书" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "ntfhjs-btn",
+              onClick: () => void loadSummary(true),
+              disabled: summary.phase === "loading" || refreshingSummary,
+              children: refreshingSummary ? "正在刷新简略表…" : "刷新简略表"
+            }
+          )
+        ] }),
+        mock ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "warning", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "模拟数据（非真实工程）" }),
+          "：当前界面连接的是模拟工作台，「简略表」「房间计算书」「生成任务」与导出内容全部是示例数据，不代表真实工程，也不会读写您的真实文件。"
+        ] }) : null,
+        summaryChangedNotice ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { "data-testid": "summary-changed-notice", children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Notice, { tone: "warning", children: summaryChangedNotice }) }) : null,
+        summary.phase === "loading" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: cardStyle(), children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), role: "status", children: "正在读取简略表…" }) }) : null,
+        summary.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "读取简略表失败" }),
+            summary.error.code ? `（${summary.error.code}）` : "",
+            "：",
+            summary.error.message
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重试读取简略表" }) })
+        ] }) : null,
+        summary.phase === "missing" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+            "div",
+            {
+              style: {
+                border: `1px dashed ${tokens.softBorder}`,
+                borderRadius: 8,
+                padding: "18px 16px",
+                color: tokens.labelSecondary,
+                fontSize: 13,
+                lineHeight: 1.7,
+                textAlign: "center"
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { style: { color: tokens.labelPrimary, fontSize: 14 }, children: "尚未找到该工程的简略表" }),
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {}),
+                summary.reason ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+                  "后端说明：",
+                  summary.reason,
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {})
+                ] }) : null,
+                "请先在「简略表」步骤完成并保存简略表，然后点击下方按钮重新检查。"
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重新检查简略表" }) })
+        ] }) : null,
+        summary.phase === "invalid" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "简略表内容无法使用" }),
+            "：",
+            summary.reason
+          ] }),
+          summary.source ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("p", { style: mutedText({ margin: 0, overflowWrap: "anywhere" }), children: [
+            "源表：",
+            summary.source.file,
+            " · 最后修改 ",
+            formatTimestamp(summary.source.modifiedAt)
+          ] }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), children: "请修正或重新生成简略表后再刷新；在此之前不会把无法识别的内容显示成表格，也不能据此出书。" }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "ntfhjs-btn", onClick: () => void loadSummary(false), children: "重新检查简略表" }) })
+        ] }) : null,
+        readyTable ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "简略表" }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: [
+                "共 ",
+                readyTable.rows.length,
+                " 个房间 · ",
+                readyTable.columns.length,
+                " 列 · 源表更新于 ",
+                formatTimestamp(readyTable.source.modifiedAt)
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              SummaryTable_default,
+              {
+                table: readyTable,
+                pageSize,
+                query,
+                onQueryChange: setQuery,
+                sort,
+                onSortChange: setSort,
+                selection: {
+                  selectedIds: selection,
+                  canSelect: canSelectRoom,
+                  disabled: generating,
+                  onToggle: toggleRoom,
+                  onSetSelected: setRoomsSelected
+                }
+              },
+              readyTable.fingerprint
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            RoomSheetsPanel_default,
+            {
+              api,
+              projectId,
+              table: readyTable,
+              states,
+              selection,
+              hiddenSelectedCount,
+              generating,
+              job,
+              onRefreshStates: refreshStates,
+              onSetSelection: setSelectedRooms,
+              onGenerate: () => void generate(),
+              onRetryPoll: retryPoll,
+              onFeedback: setFeedback
+            }
+          ),
+          feedback ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: feedback.tone === "success" ? "success" : "danger", children: [
+            feedback.message,
+            feedback.code && feedback.tone === "danger" ? `（${feedback.code}）` : ""
+          ] }) : null,
+          exportableJob && exportSucceededCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: cardStyle(), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("h3", { style: { margin: 0, fontSize: 15, fontWeight: 650, color: tokens.labelPrimary }, children: "导出房间计算书" }),
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { style: { color: tokens.labelSecondary, fontSize: 13 }, children: [
+                "本次成功 ",
+                exportSucceededCount,
+                " 间可导出"
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0 }), children: "把本次任务成功生成的计算书导出到您指定的目录。只导出成功生成的计算书；失败或跳过的房间不会出现在结果清单里，已有同名文件不会被覆盖。" }),
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+              "form",
+              {
+                onSubmit: (event) => {
+                  event.preventDefault();
+                  void handleExport();
+                },
+                style: { display: "flex", flexDirection: "column", gap: 6 },
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("label", { htmlFor: destinationId, style: { fontSize: 13, fontWeight: 550, color: tokens.labelPrimary }, children: "导出目录（绝对路径）" }),
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }, children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                      "input",
+                      {
+                        id: destinationId,
+                        className: "ntfhjs-input",
+                        type: "text",
+                        value: destination,
+                        onChange: (event) => {
+                          setDestination(event.target.value);
+                          if (exportPhase.phase === "failed" || exportPhase.phase === "done") setExportPhase({ phase: "idle" });
+                        },
+                        placeholder: "例如 D:\\交回",
+                        disabled: exporting,
+                        spellCheck: false,
+                        autoComplete: "off",
+                        "aria-invalid": destinationFilled && !destinationValid,
+                        "aria-describedby": destinationHintId,
+                        style: { flex: "1 1 320px" }
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                      "button",
+                      {
+                        type: "submit",
+                        className: "ntfhjs-btn ntfhjs-btn-primary",
+                        disabled: exporting || !destinationValid,
+                        children: exporting ? "正在导出…" : `导出 ${exportSucceededCount} 间成功计算书`
+                      }
+                    )
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                    "p",
+                    {
+                      id: destinationHintId,
+                      style: mutedText({
+                        margin: 0,
+                        fontSize: 12,
+                        color: destinationFilled && !destinationValid ? toneColor.danger : tokens.labelSecondary
+                      }),
+                      children: destinationHint
+                    }
+                  )
+                ]
+              }
+            ),
+            exportPhase.phase === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: "danger", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("strong", { children: "导出失败" }),
+                exportPhase.error.code ? `（${exportPhase.error.code}）` : "",
+                "：",
+                exportPhase.error.message
+              ] }),
+              exportPhase.destination ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { style: mutedText({ margin: 0, fontSize: 12 }), children: "请检查「导出目录」是否按提示填写正确后重试。" }) : null
+            ] }) : null,
+            exportPhase.phase === "done" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, "data-testid": "export-result", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: exportPhase.result.files.length > 0 ? "success" : "warning", children: [
+                exportPhase.result.files.length > 0 ? `导出完成：本次实际写出 ${exportPhase.result.files.length} 个文件。` : "导出请求已完成，但本次没有写出任何文件（文件清单为空）。",
+                /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("br", {}),
+                "导出目录：",
+                exportPhase.result.directory || "（后端未返回目录）"
+              ] }),
+              exportPhase.result.files.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { style: { border: `1px solid ${tokens.softBorder}`, borderRadius: 8, overflow: "hidden" }, children: exportPhase.result.files.map((file, index) => /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+                "div",
+                {
+                  "data-testid": "export-file",
+                  "data-room-id": file.roomId,
+                  style: {
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 10,
+                    padding: "7px 12px",
+                    borderTop: index === 0 ? "none" : `1px solid ${tokens.softBorder}`,
+                    fontSize: 13,
+                    flexWrap: "wrap"
+                  },
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { fontWeight: 500, color: tokens.labelPrimary, minWidth: 70 }, children: file.roomLabel || file.roomId }),
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { style: { flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere", color: tokens.labelSecondary, fontSize: 12 }, children: file.filePath }),
+                    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "ntfhjs-link",
+                        onClick: () => void handleOpenExported(file.filePath, file.roomLabel || file.roomId),
+                        disabled: openingExportedPath !== null,
+                        "aria-label": `打开导出的「${file.roomLabel || file.roomId}」计算书`,
+                        children: openingExportedPath === file.filePath ? "打开中…" : "打开"
+                      }
+                    )
+                  ]
+                },
+                `${file.filePath}-${index}`
+              )) }) : null,
+              exportFeedback ? /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Notice, { tone: exportFeedback.tone === "success" ? "success" : "danger", children: [
+                exportFeedback.message,
+                exportFeedback.code && exportFeedback.tone === "danger" ? `（${exportFeedback.code}）` : ""
+              ] }) : null
+            ] }) : null
+          ] }) : null
+        ] }) : null
+      ]
+    }
+  );
+}
+
+// src/workbench/client/page.tsx
+var import_jsx_runtime10 = require("react/jsx-runtime");
 var defaultApi = createWorkbenchClient();
 var labelPrimary = "var(--dsw-alias-label-primary, CanvasText)";
 var labelSecondary = "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 72%, transparent))";
 var labelTertiary = "var(--dsw-alias-label-tertiary, color-mix(in srgb, CanvasText 52%, transparent))";
-var cardBackground = "var(--dsw-alias-bg-layer-2, color-mix(in srgb, CanvasText 4%, transparent))";
 var softBorder = "var(--dsw-alias-border-tertiary, color-mix(in srgb, CanvasText 14%, transparent))";
+var shellCss = `
+.ntfhjs-workbench-back {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 1px solid ${softBorder};
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, CanvasText 4%, transparent));
+  color: ${labelPrimary};
+  white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease;
+}
+.ntfhjs-workbench-back:hover {
+  border-color: var(--dsw-alias-brand-primary, #2f76e8);
+  color: var(--dsw-alias-brand-primary, #2f76e8);
+}
+.ntfhjs-workbench-back:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #2f76e8);
+  outline-offset: 2px;
+}
+`;
 function WorkbenchIcon({ size = 20 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
     "svg",
     {
       width: size,
@@ -187,183 +6629,116 @@ function WorkbenchIcon({ size = 20 }) {
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "3", y: "3", width: "18", height: "18", rx: "4" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M7.5 8h5.5M7.5 12h3M7.5 16h3" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "m14.4 12.3 1.6 1.6 3-3.2" })
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("rect", { x: "3", y: "3", width: "18", height: "18", rx: "4" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("path", { d: "M7.5 8h5.5M7.5 12h3M7.5 16h3" }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("path", { d: "m14.4 12.3 1.6 1.6 3-3.2" })
       ]
     }
   );
 }
-function BridgeBadge({ bridge }) {
-  const tone = bridge.state === "ready" ? { color: "#1c9a6b", label: "底座已连接" } : bridge.state === "waiting" ? { color: "#d18a28", label: "界面已加载 · 业务后端待接入" } : bridge.state === "error" ? { color: "#d25050", label: "底座响应异常" } : { color: "#7a8aa3", label: "正在检查工作台底座…" };
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { role: "status", "aria-live": "polite", style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 9, color: labelPrimary, fontSize: 14, fontWeight: 600 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-        "span",
-        {
-          "aria-hidden": "true",
-          style: {
-            width: 8,
-            height: 8,
-            borderRadius: 99,
-            background: tone.color,
-            boxShadow: `0 0 0 4px color-mix(in srgb, ${tone.color} 16%, transparent)`,
-            flex: "0 0 auto"
-          }
-        }
-      ),
-      tone.label
-    ] }),
-    "message" in bridge && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { color: labelTertiary, fontSize: 12.5, lineHeight: 1.65, paddingLeft: 17 }, children: bridge.message })
-  ] });
-}
 function WorkbenchPage({ api = defaultApi } = {}) {
-  const [bridge, setBridge] = (0, import_react.useState)({ state: "checking" });
-  (0, import_react.useEffect)(() => {
-    let alive = true;
-    api.listProjects().then(() => {
-      if (alive) setBridge({ state: "ready" });
-    }).catch((error) => {
-      if (!alive) return;
-      const message = isWorkbenchError(error) ? error.message : "工作台后端暂时不可用。";
-      if (isWorkbenchError(error) && error.code === "BACKEND_UNAVAILABLE") {
-        setBridge({ state: "waiting", message });
-      } else {
-        setBridge({ state: "error", message });
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [api]);
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+  const [selectedProjectId, setSelectedProjectId] = (0, import_react8.useState)(null);
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
     "div",
     {
       "data-workbench-shell": "ntfhjs.workbench",
+      "data-workbench-view": selectedProjectId === null ? "library" : "project",
       style: {
         boxSizing: "border-box",
         height: "100%",
         minHeight: 0,
         overflow: "auto",
-        padding: "clamp(22px, 4.5vw, 56px)",
         color: labelPrimary,
         background: "radial-gradient(1100px 440px at 12% -12%, color-mix(in srgb, #3579f6 13%, transparent), transparent 62%), var(--dsw-alias-bg-base, transparent)"
       },
-      children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", { style: { maxWidth: 920, margin: "0 auto", display: "flex", flexDirection: "column", gap: 26 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-          "section",
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("style", { children: shellCss }),
+        selectedProjectId === null ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("div", { "data-workbench-route": "library", style: { minHeight: "100%" }, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(ProjectLibrary, { api, onOpenProject: (projectId) => setSelectedProjectId(projectId) }) }) : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+          "div",
           {
+            "data-workbench-route": "project",
             style: {
-              border: `1px solid ${softBorder}`,
-              borderRadius: 22,
-              padding: "clamp(22px, 4vw, 40px)",
-              background: "var(--dsw-alias-bg-layer-1, color-mix(in srgb, CanvasText 2%, transparent))",
-              boxShadow: "0 18px 48px color-mix(in srgb, #172554 7%, transparent)"
+              boxSizing: "border-box",
+              width: "100%",
+              maxWidth: 1288,
+              margin: "0 auto",
+              padding: "clamp(14px, 2.2vw, 24px) clamp(10px, 2vw, 22px) 48px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+              minWidth: 0
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", alignItems: "flex-start", gap: 18, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                  "div",
-                  {
-                    "aria-hidden": "true",
-                    style: {
-                      width: 62,
-                      height: 62,
-                      borderRadius: 18,
-                      display: "grid",
-                      placeItems: "center",
-                      color: "#ffffff",
-                      background: "linear-gradient(135deg, #3279f0 0%, #1a9a9d 100%)",
-                      boxShadow: "0 10px 26px rgba(43, 120, 220, .28)",
-                      flex: "0 0 auto"
-                    },
-                    children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(WorkbenchIcon, { size: 32 })
-                  }
-                ),
-                /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { minWidth: 220, flex: "1 1 280px" }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                    "div",
-                    {
-                      style: {
-                        display: "inline-flex",
-                        alignItems: "center",
-                        padding: "4px 10px",
-                        borderRadius: 99,
-                        fontSize: 12,
-                        letterSpacing: ".08em",
-                        fontWeight: 600,
-                        color: "var(--dsw-alias-brand-primary, #2f76e8)",
-                        background: "color-mix(in srgb, #3279f0 10%, transparent)",
-                        marginBottom: 13
-                      },
-                      children: "基础底座 · 占位页"
-                    }
-                  ),
-                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", { style: { margin: 0, fontSize: "clamp(25px, 4vw, 36px)", fontWeight: 700, letterSpacing: "-.02em", lineHeight: 1.22 }, children: "负荷计算工作台" }),
-                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { style: { margin: "12px 0 0", color: labelSecondary, fontSize: 15, lineHeight: 1.75, maxWidth: 610 }, children: "从图纸准备到工程计算书的八步工作流，将在这里逐步展开。当前页面只负责确认工作台底座已经加载，并连接到宿主服务。" })
-                ] })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                "div",
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                "header",
                 {
                   style: {
-                    marginTop: 28,
-                    padding: "16px 18px",
-                    borderRadius: 14,
-                    background: cardBackground,
-                    border: `1px solid ${softBorder}`
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    padding: "0 2px",
+                    minWidth: 0
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BridgeBadge, { bridge })
-                }
-              )
-            ]
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-          "section",
-          {
-            "aria-label": "后续接入的模块",
-            style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 },
-            children: [
-              { index: "01", title: "工程库", detail: "新建与绑定工程" },
-              { index: "02", title: "八步流程", detail: "阶段指引与人工确认" },
-              { index: "03", title: "简略表与计算书", detail: "逐间计算、导出与打开" }
-            ].map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
-              "div",
-              {
-                style: {
-                  border: `1px solid ${softBorder}`,
-                  borderRadius: 15,
-                  padding: "16px 16px 15px",
-                  background: "color-mix(in srgb, CanvasText 1.5%, transparent)"
-                },
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }, children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { style: { fontSize: 11.5, fontWeight: 700, letterSpacing: ".08em", color: labelTertiary }, children: item.index }),
-                    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
-                      "span",
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "ntfhjs-workbench-back",
+                        "data-workbench-back": "library",
+                        onClick: () => setSelectedProjectId(null),
+                        "aria-label": "返回项目库",
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { "aria-hidden": "true", style: { fontSize: 15, lineHeight: 1 }, children: "←" }),
+                          "返回项目库"
+                        ]
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+                      "div",
                       {
                         style: {
-                          fontSize: 11,
-                          padding: "2px 7px",
-                          borderRadius: 99,
-                          border: `1px solid ${softBorder}`,
-                          color: labelTertiary
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          minWidth: 0,
+                          color: labelSecondary,
+                          fontSize: 13,
+                          lineHeight: 1.5
                         },
-                        children: "后续接入"
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { display: "inline-flex", color: "var(--dsw-alias-brand-primary, #2f76e8)" }, children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(WorkbenchIcon, { size: 18 }) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { color: labelPrimary, fontWeight: 600 }, children: "负荷计算工作台" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { "aria-hidden": "true", style: { color: labelTertiary }, children: "·" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { style: { color: labelTertiary }, children: "当前工程" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+                            "span",
+                            {
+                              "data-workbench-project-id": selectedProjectId,
+                              style: {
+                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+                                fontSize: 12,
+                                color: labelSecondary,
+                                maxWidth: "100%",
+                                overflowWrap: "anywhere"
+                              },
+                              children: selectedProjectId
+                            }
+                          )
+                        ]
                       }
                     )
-                  ] }),
-                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { fontSize: 15, fontWeight: 650, color: labelPrimary }, children: item.title }),
-                  /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { marginTop: 4, fontSize: 12.5, color: labelTertiary, lineHeight: 1.6 }, children: item.detail })
-                ]
-              },
-              item.index
-            ))
+                  ]
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(WorkflowGuide, { api, projectId: selectedProjectId }, `workflow:${selectedProjectId}`),
+              /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(ResultsPanel, { api, projectId: selectedProjectId }, `results:${selectedProjectId}`)
+            ]
           }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("footer", { style: { color: labelTertiary, fontSize: 12, lineHeight: 1.7, padding: "0 2px" }, children: "此页是任务 01 的底座占位页，不包含真实业务界面。后续模块接入后，这里会显示工程与负荷计算工作流。" })
-      ] })
+        )
+      ]
     }
   );
 }

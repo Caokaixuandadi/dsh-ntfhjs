@@ -2,13 +2,15 @@
 
 > 面向 02–09。先读本文件，再读任务包里的 `00_共享接口约定.md`。
 > 逻辑语义以 00 为准；**可编译的类型、方法名、错误码、路由和装配入口以本文件及 `src/workbench/contracts/` 为准**。这里的路径都相对插件仓库根目录。
+>
+> **最终交付状态（v2.1.0）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录；`dsh-ntfhjs@2.1.0` 已由 09 接通真实后端，不再是占位页/空 backend。最终真实 GUI 验收、修复、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
 
 ## 1. 这座底座现在是什么
 
-- 这是 `dsh-ntfhjs@2.0.0` 的 Web 客户端插件骨架：左侧栏新增原生入口「负荷计算工作台」，`main` 插槽打开原生页面容器。
-- 页面目前**只是一个底座状态占位页**，负责任务包 01 不实现项目存储、真实提示词、真实进度规则、Excel 读取、计算书生成或完整业务 UI。
+- 01 交付时（`dsh-ntfhjs@2.0.0`）是 Web 客户端插件骨架；v2.1.0 已把 02–08 的真实业务装进同一个原生入口与 `main` 页面容器。
+- 页面现在提供真实项目库、阶段进度/提示词/确认、简略表结果、按房间生成和导出；当前状态见验收记录，不再以 01 的占位页为准。
 - 原有 8 个技能、`ntfhjs_status` 工具、bundle/皮肤/i18n 保持原样。工作台是可选增量：只有宿主提供可注册路由的 `webServer` 时才安装。
-- 生产路径是 浏览器 → 同源 HTTP JSON RPC → Host 桥 → 02–05 的 `WorkbenchDataBackend`。01 的装配函数暂返回 `null`，所以**现在打开页面会看到「业务后端待接入」**，这是真实状态，不是错误回退到假数据。
+- 生产路径是 浏览器 → 同源 HTTP JSON RPC → Host 桥 → 02–05 的 `WorkbenchDataBackend`；v2.1.0 的 `integrateWorkbenchBackend` 已聚合真实服务。真实客户端从不回退到 mock。
 - 模拟适配器是单独的显式依赖，生产客户端和 Host 桥都不 import 它。
 
 ## 2. 目录归属（开工前先看）
@@ -173,7 +175,7 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 3. 增加 `getProject` 与 `openFile` 辅助方法；`ProjectRecord[]` 不带派生阶段字段。
 4. 错误用 `WorkbenchError.code` 的 16 个固定字面量；未知异常用 `INTERNAL_ERROR`，不泄漏细节。
 5. 新窗口刷新后窗口内登记簿为空是刻意的安全默认；不是持久化文件注册表。需要跨刷新打开时由 04/05 在下次读取时重新登记仍有效的产物。
-6. 01 的业务 backend 为 `null` 属预期未装配状态；09 负责接好，不属遗留 bug。页面目前没有完整业务功能，属 01 边界。
+6. 01 交付时业务 backend 为 `null` 属当时的未装配状态；v2.1.0 已由 09 接好。本节及下方 01 验证记录是历史边界，最终状态以 `ACCEPTANCE-09.md` 为准。
 7. HTTP 错误状态以 5.2 的冻结口径为准：**已知错误一律 HTTP 400，未知异常 HTTP 500，非 POST HTTP 405，响应体均为统一 JSON 错误信封**。不要按早期注释中的「业务错误 HTTP 200」写测试或适配器。
 
 ## 10. 真实加载验证记录（01 交付时填写）
@@ -196,3 +198,9 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 - **新增伪造探针测试**：`tests/workbench/host.test.mjs` 用只记录入参的自定义 backend 经真实 HTTP 提交 `{source:'user', verified:true, artifacts:[{verified:true,...}]}`，断言 backend 实际收到的 `source` 为 `user`、所有 `artifacts[].verified` 为 `false`，且顶层/产物中契约外字段均未透传；同时验证畸形产物在桥处返回 HTTP 400 `INVALID_INPUT` 且不调用 backend。模拟器自身的归一化保留为纵深防御，不再是公共边界的唯一保证。
 - **错误状态契约/注释/测试对齐并冻结**：`AGENT_CONTRACT.md` 5.2 与 `src/workbench/host/bridge.ts`、`src/workbench/client/transport.ts` 的注释统一为「成功 200；已知错误（含业务错误与桥校验错误）400；未知异常 500；非 POST 405；响应体统一 JSON 信封」。本次不改运行代码的 HTTP 映射（原测试和验证记录一直按 400 编写）；新增测试断言 backend 抛出 `PROJECT_NOT_FOUND` 时返回 HTTP 400 与 `{ok:false,error:{code,message}}`，既有测试继续断言未知异常 HTTP 500。
 - **回归结果**：重建 `dist/workbench` 后 `tsc --noEmit` 通过；`node --test tests/workbench/*.test.mjs` 共 **25 项全部通过**（新增 2 项）。本轮为代码、契约与测试修复，未重复真实 GUI 加载验证；页面真实加载证据仍以上方 01 交付记录为准。
+
+### 最终集成记录（2026-12-27，v2.1.0，任务 09）
+
+- 已在隔离 DSH Web 真实加载项目库/工程进度/结果页，经真实 Host 与磁盘完成新建、确认、读取真实汇总表、真实生成两间明细并导出；不是 mock 渲染结论。
+- 真正接线：`createIntegratedWorkbench` 共用同一 02 项目库、03 workflow、04 summary、05 sheets；根 `index.js` 传同一份配置给浏览器后端与 `ntfhjs_workbench_report_stage`。工作台数据根仍是插件 `dataDir`，其 `_data` 数据库路径由集成层补齐。
+- 本轮修了对话框第一阶段序号与默认数据库目录两个真实集成问题，全量自动回归 **181/181** 通过；真正 Windows 原生打开及真实模型会话触发 Agent 工具未在本轮隔离 GUI 中实跑，明确保留为未验证。详情、证据、限制与发布方式见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。

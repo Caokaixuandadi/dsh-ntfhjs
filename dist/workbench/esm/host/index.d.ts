@@ -1,4 +1,5 @@
 import type { WorkbenchDataBackend } from '../contracts/api.js';
+import { type WorkbenchIntegrationOptions } from './integration.js';
 import { WorkbenchFileRegistry, type DesktopFilesLike, type WorkbenchFileRegistration } from './registry.js';
 export interface HostLoggerLike {
     warn?(message: string, ...args: unknown[]): void;
@@ -30,6 +31,8 @@ export interface InstallWorkbenchHostOptions {
     webServer?: HostWebServerLike;
     /** 从注入作用域按次读取官方 DesktopFiles 服务；未给出时回退到 ctx 的 get/property。 */
     getDesktopFiles?: () => DesktopFilesLike | undefined;
+    /** 09 真实业务层的路径/解释器配置（来自根插件 config 与 makeLogger）。 */
+    integration?: WorkbenchIntegrationOptions;
 }
 export interface WorkbenchHostInstallation {
     readonly rpcPath: string;
@@ -45,4 +48,5 @@ export declare function getInstalledWorkbenchHost(ctx: object): WorkbenchHostIns
 export declare function installWorkbenchHost(ctx: HostContextLike, options?: InstallWorkbenchHostOptions): WorkbenchHostInstallation;
 export * from './registry.js';
 export * from './bridge.js';
-export { integrateWorkbenchBackend } from './integration.js';
+export { integrateWorkbenchBackend, ensureIntegratedWorkbench, getIntegratedWorkbench, disposeIntegratedWorkbench, createIntegratedWorkbench, registerWorkbenchReportTool, } from './integration.js';
+export type { WorkbenchIntegrationLogger, WorkbenchIntegrationOptions, WorkbenchSheetOverrides, IntegratedWorkbench, } from './integration.js';
