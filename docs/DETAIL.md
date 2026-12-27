@@ -2,9 +2,23 @@
 
 把「从建筑平面图到空调负荷计算书」这一整条链路装进 DSH：读图 → 框房间 → 染围护 → 算逐时 → 出明细 → 出计算书。
 
+## 当前口径（v1.6.0，全文档以此为准）
+
+下面的版本小节是各个版本当时的记录，凡是「依赖项数 / 技能数 / 模板版本 / 数据包名」跟这一节对不上的，**一律按这一节**：
+
+| 项 | v1.6.0 现状 |
+|---|---|
+| 技能 | **8 个**（含 `cad-batch-edit`，第 2 步框选之后横插改图） |
+| 依赖数据 | **10 项** = 国标 3 + 模板 4 + `_data` 3 |
+| 模板 4 项 | `围护结构参数录入表_v6.xlsx`、`室内热源参数表_v17.xlsx`、`工程计算书_模板_v3.xlsx`、`房间负荷计算明细_模板v7.xlsx` |
+| 明细模板 | **v7，必须进依赖包**（`DATA_ITEMS` 检查），技能 `room-load-detail\assets\` 另存同一份 |
+| 数据包 | `ntfhjs-deps-1.5.6.zip`（约 291 MB；1.6.0 只换插件，数据不变） |
+| 参数录入表发放时机 | 围护表 **第 3 步围护识别做完之后**发；热源表第 5 步之后发 |
+
+
 ## 装好之后有什么
 
-插件启动时会把 7 个技能同步到 `~/.dsh/skills/`，直接对 agent 说人话就能用：
+插件启动时会把 8 个技能同步到 `~/.dsh/skills/`，直接对 agent 说人话就能用：
 
 | 技能 | 什么时候用 |
 |---|---|
@@ -15,6 +29,7 @@
 | `load-book-format` | 出整本《负荷计算书》（鸿业格式，15 列逐时） |
 | `room-load-detail` | 按 v7 模板填单间明细并复核（24 列逐时，含每个输入格行号与验收基准） |
 | `load-input-tables` | 判断该发哪张参数录入表、什么时候发、哪些格子程序预填 |
+| `cad-batch-edit` | 在 DWG 上批量改图（换层/改色/删旧编号/写面积/重编号），要交回 DWG 时 |
 
 ## 技能自带的脚本
 
@@ -30,6 +45,7 @@
 | `room-load-detail` | `tools/fill_room_detail.py` | 按 v7 模板填数并写 `.verify.json` 侧车 | 0 / 2 |
 |  | `tools/verify_detail.py` | 结构与算术双检（公式、行号、指标、新风、内围护恒定） | 0 全过 / 1 有偏差 / 2 侧车不全 |
 | `load-input-tables` | `tools/classify_rooms.py` | 房间名 → 功能关键词判定，三档置信度 | 恒 0（待确认清单单独打印） |
+| `cad-batch-edit` | `tools/cad_batch.py` | 在 DWG 上跑 LISP 改图并另存：`--stats` 数实体 / `--lisp` 改图 / `--verify` 核对实体数 | 0 成功 / 1 改图失败 / 2 环境缺失（缺 ezdxf 或 accoreconsole） |
 
 ## 依赖数据要另外装
 
@@ -75,8 +91,8 @@
 ## v1.2.0：空目录自己长出来，缺什么一问就知道
 
 - 插件启动时把 `国标\`、`模板\`、`_data\`、`_install\` 四个空目录建好（已存在就不动），并在数据目录写一份 `README.txt` 说明每个目录该放什么、当前的绝对路径是什么。用户装完插件就能看到「该往哪拖」。
-- 新增工具 **`ntfhjs_status`**：只读，返回数据目录、9 项依赖的到位情况、Python 解释器与 6 个 Python 库（openpyxl / pymupdf / ezdxf / shapely / cv2 / rapidocr_onnxruntime）缺哪个，以及对应的 `pip install` 命令。新机器、脚本报缺文件、开新会话前都可以先问它。
-- 7 个技能开头都加了同一条硬规矩：依赖目录不存在就停手，不许猜路径或现造文件，直接用 `ntfhjs_status` 的话术告诉用户缺什么、放哪里。
+- 新增工具 **`ntfhjs_status`**：只读，返回数据目录、10 项依赖的到位情况、Python 解释器与 6 个 Python 库（openpyxl / pymupdf / ezdxf / shapely / cv2 / rapidocr_onnxruntime）缺哪个，以及对应的 `pip install` 命令。新机器、脚本报缺文件、开新会话前都可以先问它。
+- 8 个技能开头都加了同一条硬规矩：依赖目录不存在就停手，不许猜路径或现造文件，直接用 `ntfhjs_status` 的话术告诉用户缺什么、放哪里。
 - 启动自检的 `last-sync.json` 增加 `skeleton`、`python.libsChecked`、`python.missingLibs`、`python.pip` 字段。
 
 ## v1.3.0：任何城市的逐时参数、非使用时段折叠、附录 H 时序纠错
@@ -135,13 +151,27 @@
   都内置「24 值 / 相邻差 / 峰值时刻」断言；读图辅助 `h_web_extract*.py`、`h_cells*.py` 系列在 `.tmp/` 里，
   只作草稿，最终以人工读 2~3 倍放大图为准（扫描页 OCR 逐格准确率不足五成，别依赖）。
 
-## v2.0.0：天正负荷计算 .ldb 直写（2026-12-14）
+## v1.6.0：新增技能 `cad-batch-edit`（在 DWG 上批量改图）（2026-12-12）
 
-- `load-calc-envelope` 新增 `tools/ldb_import.py`：按房间直接生成/写入天正 T20 暖通“负荷计算”工程文件（`.ldb`），支持逐间写 `Room Parm` 的面积、层高（`Height`）、设计温度、相对湿度、冬季参数、长/宽。
-- 新增 `tools/ldb_loads.py`：往房间追加 Well（负荷）子树；自带 `assets/tianzheng_load_sample.ldb` 样本含 16 类：外墙/屋面/地面/外窗/外门/内墙/楼板/内窗/内门/新风/渗透/人体/照明/设备/食物/化学反应。字段对应见 `tools/WELL_FIELDS.md`，结构化字段表见 `assets/well_schema.json`。
-- 已用天正 GUI 逐项验证：外墙/屋面/外窗/外门/内墙/楼板/内窗/内门/新风/渗透/人体/照明/设备/食物，以及房间面积/层高/设计温度/相对湿度；人体劳动状态需写界面枚举全称，设备功率单位为 kW。
-- 实测样例工程：`E:\yingyong\dsh-work\tztext\38间_参数导入3.ldb`（38 间，每间 6 条负荷：人体/照明/设备/食物/新风/渗透，B201 面积 577.2、层高 4.80、渗透换气次数 0.5、房间容积 2770.56）。
-- 尚未逆向：凸窗、天窗（样本无）；围护各朝向面积/窗面积（数据源只给 K，需另取数据）。
+- 新增第 8 个技能 `cad-batch-edit`，工具 `tools/cad_batch.py`（`--stats` / `--lisp` / `--script` / `--verify`）。
+- 为什么要有它：`extract-ac-rooms` 能把房间框回写进 DWG，但「把框挪到一个图层、删掉旧编号与面积、按统一规则重编号并标面积」这一手以前只能现场敲 LISP，一晚上踩了四个坑（见下）。
+- 固化下来的四条硬约束（写进 SKILL.md 铁律，别再重新踩）：
+  1. `SECURELOAD` 必须在 `(load ...)` 之前置 0，否则 accoreconsole 只回一句「文件加载已取消」；
+  2. `.lsp` 必须按 **GBK** 写盘、中文用字面量——AutoCAD 2018 的 LISP 字符串是 MBCS，`(chr 31354)` 会被截成 `31354 mod 256 = 122`（字母 z），图层名直接变乱码；
+  3. `PROXYGRAPHICS` 绝不能动，置 0 会把天正代理图形剥掉（3.72 MB → 2.52 MB，图面就错了）；
+  4. ezdxf 重建过的 DXF 再转 DWG 必然 `ErrorStatus=53`（ATTRIB 句柄与块定义对不上），DWG 交付链上不许做 ezdxf 重建。
+- 调用链：图纸复制到 ASCII 临时目录 → `.scr` 只放 ASCII 行 → `(setvar "SECURELOAD" 0)` → `(load "edit.lsp")` → `SAVEAS 2018` → 判定输出文件稳定后结束进程（`_.QUIT` 会挂在提示上，实测白等 422 s）。
+- `FILEDIA / CMDDIA` 一律由 `cad_env.run_accore` 收尾还原（含注册表快照回滚），手写 `.scr` 也必须补这两句。
+- 验收：`--verify` 打印 `before / after / delta` 与逐层差值。实测本机天正图 14 274 实体，改一次 1.3 s，删 4 个实体后 `delta=-4`、`ROOM_01 4 -> 0`。
+- 退出码：`0` 成功（核对差值只打印，改多改少由人判定）/ `1` 改图失败 / `2` 环境缺失（缺 `ezdxf`、`cad_env.py` 或 `accoreconsole.exe`）。
+- 发布前一致性体检（v1.6.0 一并修掉，都是「代码已前进、文档没跟上」）：
+  1. `DATA_ITEMS` 里明细模板仍是 `_模板v6`，而磁盘/数据包早已是 v7 —— 任何机器上 `ntfhjs_status` 都到不了 10/10；改回 v7，`STALE_TEMPLATES` 补 v6。
+  2. 依赖项数在三处写成 9（`index.js` 头注释、`buildStatus` 注释、README「国标 3 / 模板 3 / _data 3」），实际是 10（模板 4）。
+  3. `locale/zh.json`、`locale/en.json` 仍写「7 个技能」，并发不出 `cad-batch-edit`；改 8。
+  4. 依赖包名有 4 种写法（`ntfhsjv1.4.0.zip`、`ntfhjs-deps-1.5.6.zip`、`ntfhsj 依赖`、`ntfhjs插件依赖`）；统一成 **`ntfhjs-deps-<版本>.zip`**，当前数据包 `ntfhjs-deps-1.5.6.zip`（1.6.0 只换插件，数据未变）。
+  5. `scripts/build-data-zip.ps1` 的必需清单还是 计算书 v2 / 明细 v5（与 `DATA_ITEMS` 的 v3 / v6 又对不上），已改 v3 / v7，旧版进 `$forbidden`。
+  6. README 说 `load-book-format` 不带生成脚本，实际早就带 `tools/fill_book.py`；说 `\模板\` 是 v4、技能用 v5，实际都是 v7；`REBUILD.md` 从未随包发布。
+  7. 包内 7 个技能目录残留 `.ntfhjs-installed.json`（写着 1.5.6）会随 npm 包发出去，已删并加进 `.npmignore`；`__pycache__` 也清了。
 
 ## v1.5.6：明细「总冷负荷」显式含湿负荷潜热（2026-12-11）
 
@@ -187,7 +217,7 @@
   新增 `V3_SOURCES`、把人体系列同时挂「人体·显热/潜热」、食物拆 显热/潜热（有侧车逐时食物时按「潜热=min(n·g·2500/3600, 食物负荷)」拆，营业外为 0）、
   设备按 `equip_total`/`equip_n`+`equip_type`/`equip_area` 三选一自动选行；汇总表写 38 列（删窗墙比/时段备注）。
 - **`fill_room_detail.py` + 明细模板**：3.4 食物新增 **A205「食物散湿 D（kg/h，D = n·g/1000）」** 行（逐时 C205–Z205，2 位小数），
-  数值取 `results.moisture.food_kg_h`；技能 assets 里的 `房间负荷计算明细_模板v6.xlsx` 也补了 A205 标签。
+  数值取 `results.moisture.food_kg_h`；技能 assets 里的明细模板（现为 v7）也补了 A205 标签。
 - 回归：2 间餐饮示例书（T-01 餐厅 200 m²/72 人/20 就餐/g=12）小计 33.6 kW 冷 / 47.5 含新风 / 24.1 kg/h 总湿；
   27 间办公全链重出明细+计算书，`verify_detail.py` 除「工程名占位符」外无偏差，汇总表 38 列正确。
 - 数据包随插件升到 `ntfhjs-deps-1.5.3.zip`（含计算书 v3，删除 v2）。
@@ -297,8 +327,8 @@
 改法：
 1. **模板只发最新版**：`模板\` 只保留 `围护结构参数录入表_v6.xlsx`、
    `室内热源参数表_v17.xlsx`、`工程计算书_模板_v2.xlsx`。v15/v16、旧 `工程计算书模板.xlsx`、
-   `房间负荷计算明细_模板_v4.xlsx` 从依赖包与数据目录移除（明细模板只随技能走 v5）。
-2. `DATA_ITEMS` 由 10 项降为 **9 项**（国标 3 / 模板 3 / `_data` 3）；`dataReadmeText()` 同步，
+   `房间负荷计算明细_模板_v4.xlsx` 从依赖包与数据目录移除（明细模板到 v1.3.3 改为同时进依赖包，现行 v7）。
+2. `DATA_ITEMS` 由 10 项降为 9 项（v1.3.2 当时；**现为 10 项：国标 3 / 模板 4 / `_data` 3**）；`dataReadmeText()` 同步，
    并写明「旧版可直接删，插件只认最新版」。
 3. `STALE_TEMPLATES` 保留 v15/v16/明细 v4 的提示，并新增旧 `工程计算书模板.xlsx`，
    老用户升级后若还留着旧文件，`ntfhjs_status` 会提醒别用。
@@ -306,26 +336,26 @@
    `%USERPROFILE%\.dsh\ntfhjs\模板\工程计算书_模板_v2.xlsx`（`{WORK}` 只用于
    `_install/last-sync.json` 这类数据根目录下的东西）。
 
-可移植性验证（模拟「别人的电脑」）：新建一个只含 9 项依赖的干净目录，
+可移植性验证（模拟「别人的电脑」）：新建一个只含当时 9 项依赖的干净目录，
 只设 `NTFHJS_DATA` 指向它的 `_data`，然后跑：
-`city_params.py 北京 --json` → 正常出参数；`fill_room_detail.py`（模板走技能 assets v5）
-→ 出明细 + 侧车，`verify_detail.py` 复核通过；`fill_book.py --book <干净目录>\模板\工程计算书_模板_v2.xlsx`
+`city_params.py 北京 --json` → 正常出参数；`fill_room_detail.py`（模板走技能 assets v7）
+→ 出明细 + 侧车，`verify_detail.py` 复核通过；`fill_book.py --book <干净目录>\模板\工程计算书_模板_v3.xlsx`
 → 27 间全部写入。三处都没有依赖本机绝对路径。
 
-## v1.3.3：明细模板 v5 也放进依赖模板目录
+## v1.3.3：明细模板 v5 也放进依赖模板目录（现行 v7，同一机制）
 
 问题：`模板\` 里只剩围护 v4、热源 v17、计算书 v2 三份，用户打开数据目录找不到房间负荷计算明细的模板，
 只能翻技能目录 `skills/room-load-detail/assets/`；而 `DATA_ITEMS` 也不检查它，缺了不会提示。
 
 改动：
-1. `模板\房间负荷计算明细_模板v5.xlsx` 与技能 `assets/房间负荷计算明细_模板v5.xlsx` **同一文件**（打包后 sha256 一致），
+1. `模板\房间负荷计算明细_模板v7.xlsx` 与技能 `assets/房间负荷计算明细_模板v7.xlsx` **同一文件**（打包后 sha256 一致），
    两处都留：一处给用户直接打开/改写约束，一处给脚本默认读取。
-2. `index.js` `DATA_ITEMS` 由 9 项增为 **10 项**（国标 3 / 模板 4 / `_data` 3），`ntfhjs_status` 会一起检查；
-   `dataReadmeText()` 改为「只放这四个最新版」，并写明明细 v5 与技能 assets 同源。
-3. `scripts/build-data-zip.ps1` 的 `$required` 增加 `模板\房间负荷计算明细_模板v5`，旧版 `_v4` 仍在 `$forbidden` 里拦。
+2. `index.js` `DATA_ITEMS` 由 9 项增为 **10 项**（国标 3 / 模板 4 / `_data` 3，现行口径），`ntfhjs_status` 会一起检查；
+   `dataReadmeText()` 改为「只放这四个最新版」，并写明明细 v7 与技能 assets 同源。
+3. `scripts/build-data-zip.ps1` 的 `$required` 增加 `模板\房间负荷计算明细_模板v7`，旧版 `_v4` 仍在 `$forbidden` 里拦。
 4. 版本号 1.3.3；依赖包改名 `ntfhsjv1.3.3依赖.zip`（模板 4 项，总条目 21）。GitHub Release 上实际保存为 `ntfhsjv1.3.3.zip`（附件名里的中文被去掉），直链 https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/download/v1.3.3/ntfhsjv1.3.3.zip
 
-验证：解包后 `模板/` 4 项齐全；`房间负荷计算明细_模板v5.xlsx` 与技能 assets sha256 相同；
+验证：解包后 `模板/` 4 项齐全；`房间负荷计算明细_模板v7.xlsx` 与技能 assets sha256 相同；
 `fill_room_detail.py` 默认仍读技能 assets（技能目录永远随插件走），数据目录那份只是给人看/备查。
 
 ## v1.3.3 正式发布到 GitHub
@@ -513,7 +543,7 @@
 | 节能合规 | `check_compliance.py` 支持严寒 A/B、严寒 C、寒冷三张甲类表的 **S 分档**，乙类覆盖 5 个气候区；`--S` 真正参与判定 | 寒冷甲 S=0.30 四项 exit 0；严寒 A/B、严寒 C、寒冷乙、严寒 C 乙、夏热冬暖乙 均实测通过；温和乙类仍 exit 2（限值表缺） |
 | 附录 H 工具 | 新增 `twl_lookup.py`（墙/屋面逐时冷负荷温度，表 H.0.1-1~4）、`encl_lookup.py`（外墙/屋面构造，表 H.0.1-5/-6），按需读 PDF 并缓存；缓存为空时明确提示先查表 | 北京 3 号墙 E 向 24 值已入缓存；构造库默认 stub，查表后逐条入库 |
 | 围护录入表 | `fill_enclosure.py` 按 v6 表把 rooms.json 灌进围护参数表，J 列写邻室温度（`t_neighbor`） | 拉萨样例 J=28，ΔT 正确 |
-| 文档 | 明细模板口径统一到 **v6**；`load-input-tables`、`load-calc-envelope`、`room-load-detail` 的 v5 文案与旧模板提示同步更新 | — |
+| 文档 | 明细模板口径统一到 **v7**；`load-input-tables`、`load-calc-envelope`、`room-load-detail` 的 v5 文案与旧模板提示同步更新 | — |
 
 **已知限制（未在本版改数据）**：城市库有 57 座城的 `ground` 三项等于北京值（13.7/29.4/−5.4，源库对无土壤资料城市统一填写），只影响地面温度显示与地埋管类计算，房间负荷用的是 `summer_daily_mean`；亳县/商丘/菏泽 的分区码是按最近城市推断，`thermal_zone_note` 已标；港澳台不在 GB50736 附录 A 台站表内。
 

@@ -10,3 +10,5 @@ _install/
 .pytest_cache/
 **/.DS_Store
 __pycache__
+.ntfhjs-installed.json
+**/__pycache__/

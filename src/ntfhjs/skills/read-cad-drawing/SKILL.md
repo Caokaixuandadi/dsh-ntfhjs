@@ -86,7 +86,7 @@ whenToUse: "用户发来图纸文件或问「这图里有什么」「数一下�
 ## 必须知道的坑
 - **中文文件名必挂**：libredwg 遇中文路径报 `DWG_ERR_IOERROR (4096)`。先复制成 ASCII 名再开（`dwg_dump.py` 已自动处理，用 `mkstemp` 取唯一名，两张中文图同时跑不会互相覆盖）。
 - **要 DWG 解析服务**：`dwg_dump.py` 靠 `dwg-mcp-server.exe`（默认 `%LOCALAPPDATA%\DWGMCPServer\current\`）。缺了会明确报「找不到 DWG 解析服务」并退出 2。
-- **DXF 输入会掉字**：libredwg 的 DXF 通道把中文读成 `O???[A`、图层归 0。**DXF 请先另存 DWG 再走通道 1**，别拿 DXF 读文字。
+- **别拿外来的 DXF 读文字**：本插件 `--via dxf` 是自己让 `accoreconsole` 转 DXF、再用 `ezdxf` 读，中文正常；但别人直接给的 DXF（尤其天正/鸿业导出）常把文字写成代理对象或掉字，早期 libredwg 的 DXF 通道还会读成 `O???[A`、图层归 0。**来路不明的 DXF 先另存 DWG 再走通道 1。**
 - **PDF 用 pdf_scan / pdf_read_page / pdf_render_region**（dsh-pdf-reader），先 scan 看每页画像再决定提取文本还是切图。
 - 控制台是 GBK：脚本里统一 `reconfigure(encoding="utf-8")`，否则 `m²` 之类直接崩。
 - `%%p` = ±，`%%143`/`%%144` = 上标/下标转义，别当成乱码。
