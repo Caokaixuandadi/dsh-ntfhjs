@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""verify_detail.py —— 《房间负荷计算明细》(v6) 复核器
+"""verify_detail.py —— 《房间负荷计算明细》(v7) 复核器
 
 用法：
     python verify_detail.py --dir 交付目录 [--json 复核结果.json] [--tol 0.005] [--quiet]
@@ -153,7 +153,7 @@ def check_math(room: dict, res: dict, tol: float) -> list[tuple[str, bool, str]]
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="复核 v6 房间负荷明细（结构 + 算术）")
+    ap = argparse.ArgumentParser(description="复核 v7 房间负荷明细（结构 + 算术）")
     ap.add_argument("--dir", required=True, help="fill_room_detail.py 的输出目录")
     ap.add_argument("--json", dest="json_out", help="把逐项结果写成 JSON")
     ap.add_argument("--tol", type=float, default=0.005, help="相对偏差容差，默认 0.005（0.5%%）")
