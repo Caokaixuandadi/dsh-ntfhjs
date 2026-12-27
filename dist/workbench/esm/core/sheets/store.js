@@ -62,6 +62,25 @@ export function recordShapeProblem(value) {
         verification.checks < 0) {
         return '记录字段 verification 无效';
     }
+    // 口径评估是向后兼容的追加字段：旧记录没有它们仍有效（读取时按“未评估”处理）。
+    if (value.warnings !== undefined) {
+        if (!Array.isArray(value.warnings))
+            return '记录字段 warnings 无效';
+        for (const warning of value.warnings) {
+            if (!isRecord(warning) ||
+                typeof warning.code !== 'string' ||
+                !warning.code.trim() ||
+                (warning.source !== 'input' && warning.source !== 'generator' && warning.source !== 'record') ||
+                typeof warning.message !== 'string' ||
+                !warning.message.trim() ||
+                (warning.evidence !== undefined && typeof warning.evidence !== 'string')) {
+                return '记录字段 warnings 无效';
+            }
+        }
+    }
+    if (value.needsReview !== undefined && typeof value.needsReview !== 'boolean') {
+        return '记录字段 needsReview 无效';
+    }
     return null;
 }
 /** 读取并校验来源记录 JSON；损坏/缺失分别返回 invalid / missing，不抛出。 */

@@ -4,27 +4,30 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, w
 import path from 'node:path'
 import { WorkbenchError } from '../../contracts/errors.js'
 import type {
-  ExportResult,
   ExportRoomSheetsInput,
   ProjectRecord,
-  RoomSheetState,
-  SheetJob,
-  SheetJobItem,
   SheetJobRef,
   StartRoomSheetsInput,
   SummaryView,
 } from '../../contracts/types.js'
 import type {
   RoomCatalog,
+  RoomSheetExportResultInfo,
+  RoomSheetExportedFileInfo,
+  RoomSheetJobInfo,
+  RoomSheetJobItemInfo,
   RoomInputCandidate,
+  RoomSheetReviewInfo,
   RoomSheetFileRegistration,
   RoomSheetRecord,
   RoomSheetService,
   RoomSheetServiceDependencies,
+  RoomSheetStateInfo,
   RoomSheetToolResult,
   RoomSheetToolRunner,
   RoomSheetToolchain,
   RoomSheetToolchainResolution,
+  RoomSheetWarning,
 } from './types.js'
 import {
   dedupeIds,
@@ -49,6 +52,12 @@ import {
   writeRecordAtomic,
 } from './store.js'
 import { childEnvironment, resolveRoomSheetToolchain, runToolProcess } from './toolchain.js'
+import {
+  collectRoomSheetWarnings,
+  lookupCityWinterTemps,
+  reviewInfoFromRecord,
+  reviewInfoFromWarnings,
+} from './warnings.js'
 
 type ReadySummary = Extract<SummaryView, { status: 'ready' }>
 
@@ -65,13 +74,13 @@ interface EvaluationContext {
 }
 
 type Evaluation =
-  | { kind: 'current'; state: RoomSheetState; code: string; artifactSha256: string }
-  | { kind: 'stale'; state: RoomSheetState }
-  | { kind: 'needs_generation'; state: RoomSheetState }
-  | { kind: 'unavailable'; state: RoomSheetState }
+  | { kind: 'current'; state: RoomSheetStateInfo; code: string; artifactSha256: string; review: RoomSheetReviewInfo }
+  | { kind: 'stale'; state: RoomSheetStateInfo }
+  | { kind: 'needs_generation'; state: RoomSheetStateInfo }
+  | { kind: 'unavailable'; state: RoomSheetStateInfo }
 
 interface InternalJob {
-  dto: SheetJob
+  dto: RoomSheetJobInfo
   /** 成功产出的 roomId → 房间参数编号（导出时用于复核输入未变）。 */
   codes: Map<string, string>
 }
@@ -144,7 +153,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
 
   // ───────────────────────────── 公共方法 ─────────────────────────────
 
-  async getRoomSheetStates(projectId: string, roomIds: string[], summaryFingerprint: string): Promise<RoomSheetState[]> {
+  async getRoomSheetStates(projectId: string, roomIds: string[], summaryFingerprint: string): Promise<RoomSheetStateInfo[]> {
     // 与 01 模拟适配器一致的校验顺序：工程 → 房间标识 → 简略表 → 房间归属。
     const project = await this.deps.getProject(projectId)
     const ids = dedupeIds(roomIds, '房间标识列表')
@@ -168,7 +177,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     const labels = this.labelMap(summary)
     this.validateRooms(ids, labels)
     if (this.disposed) throw new WorkbenchError('SHEET_GENERATION_FAILED', '计算书服务已停止，无法开始新的生成。')
-    const dto: SheetJob = {
+    const dto: RoomSheetJobInfo = {
       jobId: randomUUID(),
       projectId: project.id,
       summaryFingerprint: summary.table.fingerprint,
@@ -198,14 +207,14 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     return { jobId: dto.jobId }
   }
 
-  async getRoomSheetJob(jobId: string): Promise<SheetJob> {
+  async getRoomSheetJob(jobId: string): Promise<RoomSheetJobInfo> {
     if (typeof jobId !== 'string' || !jobId.trim()) invalid('任务标识必须是非空文本。')
     const job = this.jobs.get(jobId)
     if (!job) throw new WorkbenchError('JOB_NOT_FOUND')
     return this.cloneJob(job.dto)
   }
 
-  async exportRoomSheets(input: ExportRoomSheetsInput): Promise<ExportResult> {
+  async exportRoomSheets(input: ExportRoomSheetsInput): Promise<RoomSheetExportResultInfo> {
     if (!isRecord(input)) invalid('导出参数格式无效。')
     if (typeof input.jobId !== 'string' || !input.jobId.trim()) invalid('缺少生成任务标识。')
     const job = this.jobs.get(input.jobId)
@@ -237,7 +246,14 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     }
 
     const ctx = this.createContext(project, summary.table.fingerprint, labels)
-    const planned: Array<{ item: SheetJobItem; sourceAbs: string; targetAbs: string; artifactSha256: string; artifactBytes: number }> = []
+    const planned: Array<{
+      item: RoomSheetJobItemInfo
+      sourceAbs: string
+      targetAbs: string
+      artifactSha256: string
+      artifactBytes: number
+      review: RoomSheetReviewInfo
+    }> = []
     for (const item of selected) {
       const label = labels.get(item.roomId)
       if (label === undefined) {
@@ -257,6 +273,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
         targetAbs,
         artifactSha256: evaluation.artifactSha256,
         artifactBytes: sourceInfo.size,
+        review: evaluation.review,
       })
     }
 
@@ -339,10 +356,16 @@ class RoomSheetsServiceImpl implements RoomSheetService {
       throw error
     }
 
-    const files = planned.map((entry) => {
+    const files: RoomSheetExportedFileInfo[] = planned.map((entry) => {
       const filePath = entry.targetAbs
       this.registerFileSafe({ projectId: job.dto.projectId, path: filePath, label: `${entry.item.roomLabel} 计算书` })
-      return { roomId: entry.item.roomId, roomLabel: entry.item.roomLabel, filePath }
+      return {
+        roomId: entry.item.roomId,
+        roomLabel: entry.item.roomLabel,
+        filePath,
+        warnings: entry.review.warnings.map((w) => ({ ...w })),
+        needsReview: entry.review.needsReview,
+      }
     })
     return { jobId: job.dto.jobId, directory: destination, files }
   }
@@ -391,13 +414,16 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     }
   }
 
-  private cloneJob(job: SheetJob): SheetJob {
+  private cloneJob(job: RoomSheetJobInfo): RoomSheetJobInfo {
     return {
       jobId: job.jobId,
       projectId: job.projectId,
       summaryFingerprint: job.summaryFingerprint,
       status: job.status,
-      items: job.items.map((item) => ({ ...item })),
+      items: job.items.map((item) => ({
+        ...item,
+        ...(item.warnings !== undefined ? { warnings: item.warnings.map((w) => ({ ...w })) } : {}),
+      })),
       startedAt: job.startedAt,
       ...(job.finishedAt !== undefined ? { finishedAt: job.finishedAt } : {}),
     }
@@ -516,13 +542,21 @@ class RoomSheetsServiceImpl implements RoomSheetService {
       if (!staleReason) {
         const integrity = await verifyRecordIntegrity(projectDir, record)
         if (integrity.ok) {
-          const state: RoomSheetState = { roomId, state: 'current', filePath: integrity.artifactAbs }
+          // 口径评估与 verify 结果分列：warnings/needsReview 追加在 current 状态上（旧记录按“未评估”处理）。
+          const review = reviewInfoFromRecord(record)
+          const state: RoomSheetStateInfo = {
+            roomId,
+            state: 'current',
+            filePath: integrity.artifactAbs,
+            warnings: review.warnings,
+            needsReview: review.needsReview,
+          }
           this.registerFileSafe({
             projectId: ctx.project.id,
             path: integrity.artifactAbs,
             label: `${roomLabel || record.roomLabel || roomId} 计算书`,
           })
-          return { kind: 'current', state, code: record.roomCode, artifactSha256: record.artifactSha256 }
+          return { kind: 'current', state, code: record.roomCode, artifactSha256: record.artifactSha256, review }
         }
         staleReason = `${integrity.reason}，需要重新生成。`
         if (integrity.artifactExists && integrity.artifactAbs) staleArtifactAbs = integrity.artifactAbs
@@ -530,7 +564,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     }
 
     if (staleReason) {
-      const state: RoomSheetState = {
+      const state: RoomSheetStateInfo = {
         roomId,
         state: 'stale',
         reason: staleReason,
@@ -584,6 +618,8 @@ class RoomSheetsServiceImpl implements RoomSheetService {
           const outcome = await this.produceItem(job, item, controller.signal)
           item.status = 'succeeded'
           item.filePath = outcome.filePath
+          item.warnings = outcome.warnings
+          item.needsReview = outcome.needsReview
           delete item.message
         } catch (error) {
           item.status = 'failed'
@@ -602,7 +638,11 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     }
   }
 
-  private async produceItem(job: InternalJob, item: SheetJobItem, signal: AbortSignal): Promise<{ filePath: string }> {
+  private async produceItem(
+    job: InternalJob,
+    item: RoomSheetJobItemInfo,
+    signal: AbortSignal,
+  ): Promise<{ filePath: string; warnings: RoomSheetWarning[]; needsReview: boolean }> {
     // 每间开始前都重新取工程与当前简略表并校验任务指纹：中途结果更新则旧任务不能继续产出。
     const project = await this.deps.getProject(job.dto.projectId)
     const summary = await this.readySummary(project.id, job.dto.summaryFingerprint)
@@ -616,24 +656,28 @@ class RoomSheetsServiceImpl implements RoomSheetService {
     if (evaluation.kind === 'current') {
       job.codes.set(item.roomId, evaluation.code)
       this.registerFileSafe({ projectId: project.id, path: evaluation.state.filePath as string, label: `${label} 计算书` })
-      return { filePath: evaluation.state.filePath as string }
+      return {
+        filePath: evaluation.state.filePath as string,
+        warnings: evaluation.review.warnings.map((w) => ({ ...w })),
+        needsReview: evaluation.review.needsReview,
+      }
     }
     if (evaluation.kind === 'unavailable') {
       throw new WorkbenchError('SHEET_GENERATOR_UNAVAILABLE', evaluation.state.reason ?? '没有可用的计算书生成器。')
     }
-    const { filePath, code } = await this.generate(project, ctx, item, label, signal)
+    const { filePath, code, warnings, needsReview } = await this.generate(project, ctx, item, label, signal)
     job.codes.set(item.roomId, code)
     this.registerFileSafe({ projectId: project.id, path: filePath, label: `${label} 计算书` })
-    return { filePath }
+    return { filePath, warnings, needsReview }
   }
 
   private async generate(
     project: ProjectRecord,
     ctx: EvaluationContext,
-    item: SheetJobItem,
+    item: RoomSheetJobItemInfo,
     roomLabel: string,
     signal: AbortSignal,
-  ): Promise<{ filePath: string; code: string }> {
+  ): Promise<{ filePath: string; code: string; warnings: RoomSheetWarning[]; needsReview: boolean }> {
     const projectDir = ctx.projectDir
     if (!projectDir) throw new WorkbenchError('SHEET_GENERATION_FAILED', '工程目录无效，无法生成计算书。')
     const codeInfo = await this.resolveRoomCode(project, item.roomId, roomLabel)
@@ -690,6 +734,12 @@ class RoomSheetsServiceImpl implements RoomSheetService {
         signal,
       })
       this.assertToolSucceeded(fill, '生成')
+      // 口径评估：05 前置检查（只读 raw，不改数）+ 生成器 stdout 的 `!` 告警逐条分类保留。
+      // 它只表达“输入口径是否仍需确认”，不改变 verify 的结论、也不改变任务的成败。
+      const cityTemps = await lookupCityWinterTemps(toolchain.cityDatabase, candidate.raw.city).catch(() => null)
+      const review = reviewInfoFromWarnings(
+        collectRoomSheetWarnings({ raw: candidate.raw, stdout: fill.stdout ?? '', cityTemps }),
+      )
 
       // 2) 在隔离的暂存目录里确认输出：恰好一个 xlsx 与其校验侧车。
       const outNames = await readdir(outDir).catch(() => [] as string[])
@@ -789,6 +839,8 @@ class RoomSheetsServiceImpl implements RoomSheetService {
         sidecarSha256,
         generator: { tool: 'fill_room_detail.py', sha256: generatorSha256 },
         verification: { tool: 'verify_detail.py', passed: true, exitCode: 0, totalFails: 0, checks },
+        warnings: review.warnings,
+        needsReview: review.needsReview,
         createdAt: this.nowIso(),
       }
       try {
@@ -801,7 +853,7 @@ class RoomSheetsServiceImpl implements RoomSheetService {
       // 成功入账后才清理旧版本产物与暂存目录；失败路径不触碰旧产物/旧记录。
       await this.cleanupOtherBuilds(artifactDir, path.basename(finalDir)).catch(() => undefined)
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined)
-      return { filePath: finalXlsx, code }
+      return { filePath: finalXlsx, code, warnings: review.warnings, needsReview: review.needsReview }
     } catch (error) {
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined)
       throw error

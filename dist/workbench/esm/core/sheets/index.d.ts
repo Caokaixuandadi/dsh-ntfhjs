@@ -9,5 +9,7 @@ export { createRoomSheetsService } from './service.js';
 export { resolveRoomSheetToolchain, runToolProcess, childEnvironment } from './toolchain.js';
 export type { RoomSheetToolchainOptions } from './toolchain.js';
 export { buildRoomCatalog, roomCodeProblem, parseRoomFile } from './rooms.js';
+export { ROOM_SHEET_WARNING_CODES, classifyGeneratorWarning, collectRoomSheetWarnings, lookupCityWinterTemps, mergeGeneratorWarnings, parseGeneratorWarningLines, precheckRoomInput, reviewInfoFromRecord, reviewInfoFromWarnings, } from './warnings.js';
+export type { CityWinterTemps, RoomSheetPrecheckOptions } from './warnings.js';
 export { WORKBENCH_STATE_DIRECTORY, ROOM_SHEET_RECORD_SCHEMA, recordShapeProblem, readRecord, verifyRecordIntegrity, resolveRecordPaths, sheetsRoot, recordsDirectory, artifactsDirectory, stagingDirectory, recordFile, } from './store.js';
-export type { RoomSheetFileRegistration, RoomSheetLogger, RoomSheetRecord, RoomSheetService, RoomSheetServiceDependencies, RoomSheetToolInvocation, RoomSheetToolResult, RoomSheetToolRunner, RoomSheetToolchain, RoomSheetToolchainResolution, RoomCatalog, RoomInputCandidate, } from './types.js';
+export type { RoomSheetFileRegistration, RoomSheetLogger, RoomSheetRecord, RoomSheetService, RoomSheetServiceDependencies, RoomSheetStateInfo, RoomSheetJobInfo, RoomSheetJobItemInfo, RoomSheetExportedFileInfo, RoomSheetExportResultInfo, RoomSheetReviewInfo, RoomSheetWarning, RoomSheetToolInvocation, RoomSheetToolResult, RoomSheetToolRunner, RoomSheetToolchain, RoomSheetToolchainResolution, RoomCatalog, RoomInputCandidate, } from './types.js';

@@ -7,6 +7,7 @@ import { dedupeIds, errorMessage, invalid, isNodeError, isRecord, roomKeyOf, sha
 import { buildRoomCatalog, roomCodeProblem } from './rooms.js';
 import { ROOM_SHEET_RECORD_SCHEMA, artifactsDirectory, readRecord, resolveRecordPaths, stagingDirectory, verifyRecordIntegrity, writeRecordAtomic, } from './store.js';
 import { childEnvironment, resolveRoomSheetToolchain, runToolProcess } from './toolchain.js';
+import { collectRoomSheetWarnings, lookupCityWinterTemps, reviewInfoFromRecord, reviewInfoFromWarnings, } from './warnings.js';
 const DEFAULT_TIMEOUT_MS = 180_000;
 function safeLogger(logger, message, details) {
     try {
@@ -189,6 +190,7 @@ class RoomSheetsServiceImpl {
                 targetAbs,
                 artifactSha256: evaluation.artifactSha256,
                 artifactBytes: sourceInfo.size,
+                review: evaluation.review,
             });
         }
         // 同名目标冲突在任何写入之前整体拒绝；大小写不敏感平台按小写比较。
@@ -270,7 +272,13 @@ class RoomSheetsServiceImpl {
         const files = planned.map((entry) => {
             const filePath = entry.targetAbs;
             this.registerFileSafe({ projectId: job.dto.projectId, path: filePath, label: `${entry.item.roomLabel} 计算书` });
-            return { roomId: entry.item.roomId, roomLabel: entry.item.roomLabel, filePath };
+            return {
+                roomId: entry.item.roomId,
+                roomLabel: entry.item.roomLabel,
+                filePath,
+                warnings: entry.review.warnings.map((w) => ({ ...w })),
+                needsReview: entry.review.needsReview,
+            };
         });
         return { jobId: job.dto.jobId, directory: destination, files };
     }
@@ -324,7 +332,10 @@ class RoomSheetsServiceImpl {
             projectId: job.projectId,
             summaryFingerprint: job.summaryFingerprint,
             status: job.status,
-            items: job.items.map((item) => ({ ...item })),
+            items: job.items.map((item) => ({
+                ...item,
+                ...(item.warnings !== undefined ? { warnings: item.warnings.map((w) => ({ ...w })) } : {}),
+            })),
             startedAt: job.startedAt,
             ...(job.finishedAt !== undefined ? { finishedAt: job.finishedAt } : {}),
         };
@@ -452,13 +463,21 @@ class RoomSheetsServiceImpl {
             if (!staleReason) {
                 const integrity = await verifyRecordIntegrity(projectDir, record);
                 if (integrity.ok) {
-                    const state = { roomId, state: 'current', filePath: integrity.artifactAbs };
+                    // 口径评估与 verify 结果分列：warnings/needsReview 追加在 current 状态上（旧记录按“未评估”处理）。
+                    const review = reviewInfoFromRecord(record);
+                    const state = {
+                        roomId,
+                        state: 'current',
+                        filePath: integrity.artifactAbs,
+                        warnings: review.warnings,
+                        needsReview: review.needsReview,
+                    };
                     this.registerFileSafe({
                         projectId: ctx.project.id,
                         path: integrity.artifactAbs,
                         label: `${roomLabel || record.roomLabel || roomId} 计算书`,
                     });
-                    return { kind: 'current', state, code: record.roomCode, artifactSha256: record.artifactSha256 };
+                    return { kind: 'current', state, code: record.roomCode, artifactSha256: record.artifactSha256, review };
                 }
                 staleReason = `${integrity.reason}，需要重新生成。`;
                 if (integrity.artifactExists && integrity.artifactAbs)
@@ -523,6 +542,8 @@ class RoomSheetsServiceImpl {
                     const outcome = await this.produceItem(job, item, controller.signal);
                     item.status = 'succeeded';
                     item.filePath = outcome.filePath;
+                    item.warnings = outcome.warnings;
+                    item.needsReview = outcome.needsReview;
                     delete item.message;
                 }
                 catch (error) {
@@ -556,15 +577,19 @@ class RoomSheetsServiceImpl {
         if (evaluation.kind === 'current') {
             job.codes.set(item.roomId, evaluation.code);
             this.registerFileSafe({ projectId: project.id, path: evaluation.state.filePath, label: `${label} 计算书` });
-            return { filePath: evaluation.state.filePath };
+            return {
+                filePath: evaluation.state.filePath,
+                warnings: evaluation.review.warnings.map((w) => ({ ...w })),
+                needsReview: evaluation.review.needsReview,
+            };
         }
         if (evaluation.kind === 'unavailable') {
             throw new WorkbenchError('SHEET_GENERATOR_UNAVAILABLE', evaluation.state.reason ?? '没有可用的计算书生成器。');
         }
-        const { filePath, code } = await this.generate(project, ctx, item, label, signal);
+        const { filePath, code, warnings, needsReview } = await this.generate(project, ctx, item, label, signal);
         job.codes.set(item.roomId, code);
         this.registerFileSafe({ projectId: project.id, path: filePath, label: `${label} 计算书` });
-        return { filePath };
+        return { filePath, warnings, needsReview };
     }
     async generate(project, ctx, item, roomLabel, signal) {
         const projectDir = ctx.projectDir;
@@ -625,6 +650,10 @@ class RoomSheetsServiceImpl {
                 signal,
             });
             this.assertToolSucceeded(fill, '生成');
+            // 口径评估：05 前置检查（只读 raw，不改数）+ 生成器 stdout 的 `!` 告警逐条分类保留。
+            // 它只表达“输入口径是否仍需确认”，不改变 verify 的结论、也不改变任务的成败。
+            const cityTemps = await lookupCityWinterTemps(toolchain.cityDatabase, candidate.raw.city).catch(() => null);
+            const review = reviewInfoFromWarnings(collectRoomSheetWarnings({ raw: candidate.raw, stdout: fill.stdout ?? '', cityTemps }));
             // 2) 在隔离的暂存目录里确认输出：恰好一个 xlsx 与其校验侧车。
             const outNames = await readdir(outDir).catch(() => []);
             const xlsxNames = outNames.filter((name) => name.toLowerCase().endsWith('.xlsx') && !name.startsWith('~$'));
@@ -720,6 +749,8 @@ class RoomSheetsServiceImpl {
                 sidecarSha256,
                 generator: { tool: 'fill_room_detail.py', sha256: generatorSha256 },
                 verification: { tool: 'verify_detail.py', passed: true, exitCode: 0, totalFails: 0, checks },
+                warnings: review.warnings,
+                needsReview: review.needsReview,
                 createdAt: this.nowIso(),
             };
             try {
@@ -732,7 +763,7 @@ class RoomSheetsServiceImpl {
             // 成功入账后才清理旧版本产物与暂存目录；失败路径不触碰旧产物/旧记录。
             await this.cleanupOtherBuilds(artifactDir, path.basename(finalDir)).catch(() => undefined);
             await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
-            return { filePath: finalXlsx, code };
+            return { filePath: finalXlsx, code, warnings: review.warnings, needsReview: review.needsReview };
         }
         catch (error) {
             await rm(workDir, { recursive: true, force: true }).catch(() => undefined);

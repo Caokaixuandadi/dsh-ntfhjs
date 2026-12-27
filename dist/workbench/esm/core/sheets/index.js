@@ -8,4 +8,5 @@
 export { createRoomSheetsService } from './service.js';
 export { resolveRoomSheetToolchain, runToolProcess, childEnvironment } from './toolchain.js';
 export { buildRoomCatalog, roomCodeProblem, parseRoomFile } from './rooms.js';
+export { ROOM_SHEET_WARNING_CODES, classifyGeneratorWarning, collectRoomSheetWarnings, lookupCityWinterTemps, mergeGeneratorWarnings, parseGeneratorWarningLines, precheckRoomInput, reviewInfoFromRecord, reviewInfoFromWarnings, } from './warnings.js';
 export { WORKBENCH_STATE_DIRECTORY, ROOM_SHEET_RECORD_SCHEMA, recordShapeProblem, readRecord, verifyRecordIntegrity, resolveRecordPaths, sheetsRoot, recordsDirectory, artifactsDirectory, stagingDirectory, recordFile, } from './store.js';

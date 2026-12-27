@@ -15,16 +15,25 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  ROOM_SHEET_WARNING_CODES,
   artifactsDirectory,
   buildRoomCatalog,
+  classifyGeneratorWarning,
+  collectRoomSheetWarnings,
   createRoomSheetsService,
+  lookupCityWinterTemps,
+  mergeGeneratorWarnings,
   parseRoomFile,
+  parseGeneratorWarningLines,
+  precheckRoomInput,
   readRecord,
   recordFile,
   recordShapeProblem,
   recordsDirectory,
   resolveRecordPaths,
   resolveRoomSheetToolchain,
+  reviewInfoFromRecord,
+  reviewInfoFromWarnings,
   roomCodeProblem,
   sheetsRoot,
   stagingDirectory,
@@ -810,7 +819,13 @@ test('简略表指纹变化：旧结果 stale、旧任务拒绝导出，重新�
   // 模拟重启：新服务实例只靠磁盘记录就能识别 current，旧任务只存在内存 → JOB_NOT_FOUND。
   world.restart()
   const afterRestart = await world.states([LOBBY.code])
-  assert.deepEqual(afterRestart, [{ roomId: LOBBY.code, state: 'current', filePath: newLobby }])
+  // current 状态是 05 的读取通道之一：追加的 warnings/needsReview 会随记录一起恢复（见口径评估测试）。
+  assert.equal(afterRestart.length, 1)
+  assert.equal(afterRestart[0].roomId, LOBBY.code)
+  assert.equal(afterRestart[0].state, 'current')
+  assert.equal(afterRestart[0].filePath, newLobby)
+  assert.equal(afterRestart[0].needsReview, true)
+  assert.ok(Array.isArray(afterRestart[0].warnings))
   assert.equal(world.calls.length, callsBefore + 2)
   await rejectsWith(world.service.getRoomSheetJob(job2.jobId), 'JOB_NOT_FOUND')
   const restartedOffice = await world.states([OFFICE.code])
@@ -854,7 +869,11 @@ test('房间负荷输入变化：键序重排不失效；数值变化变 stale �
   const newRecord = (await readRecord(world.projectDir, LOBBY.code)).record
   assert.notEqual(newRecord.inputSha256, oldRecord.inputSha256)
   assert.equal(newRecord.artifactSha256, oldRecord.artifactSha256, '替身夹具内容相同，只是输入散列不同')
-  assert.deepEqual((await world.states([LOBBY.code]))[0], { roomId: LOBBY.code, state: 'current', filePath: newFile })
+  const regeneratedState = (await world.states([LOBBY.code]))[0]
+  assert.equal(regeneratedState.roomId, LOBBY.code)
+  assert.equal(regeneratedState.state, 'current')
+  assert.equal(regeneratedState.filePath, newFile)
+  assert.equal(regeneratedState.needsReview, true)
 
   // 参数文件被移走后：原结果 stale。
   await rm(world.roomsFile, { force: true })
@@ -1106,4 +1125,451 @@ test('队列串行与中止：同房间并发任务只生成一次；dispose 中
     'SHEET_GENERATION_FAILED',
     '计算书服务已停止，无法开始新的生成。',
   )
+})
+
+// ---------------------------------------------------------------------------
+// 口径评估（warnings / needsReview）：只警告、不改数；verify 通过 ≠ 口径已确认。
+// ---------------------------------------------------------------------------
+
+/** 无口径风险的对照房间：把原始 1F-01 中被检查的六处输入逐项补齐/改对（仅测试用，不是生产默认值）。 */
+function makeCleanRoom(base) {
+  const room = JSON.parse(JSON.stringify(base))
+  room.use_hours = '8:00-18:00'
+  delete room.people.clq
+  delete room.light.X
+  delete room.equip.X
+  room.light.scheme = 3
+  room.light.n0 = 0.35
+  room.height = 4
+  room.envelope.wall[0].orient = 'E'
+  room.winter.twn = -9.9
+  return room
+}
+
+const BEIJING_TEMPS = { acTempC: -9.9, heatingTempC: -7.6 }
+
+test('口径前置检查（纯函数）：六类风险逐条可读、只警告不改数；无风险输入零告警', () => {
+  const raw = JSON.parse(JSON.stringify(LOBBY))
+  const snapshot = JSON.stringify(raw)
+  const warnings = precheckRoomInput(raw)
+  assert.deepEqual(
+    warnings.map((w) => w.code),
+    [
+      ROOM_SHEET_WARNING_CODES.useHoursMissing,
+      ROOM_SHEET_WARNING_CODES.legacyHourlyFieldsIgnored,
+      ROOM_SHEET_WARNING_CODES.lightingN0Mismatch,
+      ROOM_SHEET_WARNING_CODES.roomHeightMissing,
+      ROOM_SHEET_WARNING_CODES.wallOrientationInferred,
+    ],
+  )
+  for (const w of warnings) {
+    assert.equal(w.source, 'input')
+    assert.ok(w.message.length > 40, `${w.code} 的说明应写清实际值/影响/确认人`)
+    assert.ok(typeof w.evidence === 'string' && w.evidence.length > 0, `${w.code} 应带证据`)
+  }
+  assert.equal(JSON.stringify(raw), snapshot, '前置检查不得修改输入')
+  assert.equal(raw.light.n0, 0.8)
+  assert.equal(raw.winter.twn, -7.6)
+
+  const byCode = Object.fromEntries(warnings.map((w) => [w.code, w]))
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.useHoursMissing].message, /24 小时全开/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.useHoursMissing].message, /use_hours/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.useHoursMissing].message, /H\.0\.5/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.legacyHourlyFieldsIgnored].message, /不再读取/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.legacyHourlyFieldsIgnored].message, /people\.clq、light\.X、equip\.X/)
+  assert.equal(byCode[ROOM_SHEET_WARNING_CODES.legacyHourlyFieldsIgnored].evidence, 'people.clq, light.X, equip.X')
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.lightingN0Mismatch].message, /0\.8/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.lightingN0Mismatch].message, /0\.35/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.lightingN0Mismatch].message, /2\.286/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.lightingN0Mismatch].message, /不会自动把 0\.8 改成 0\.35/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.roomHeightMissing].message, /360 m² × 3\.3 m = 1188 m³/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.roomHeightMissing].message, /房高附加按 0/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.wallOrientationInferred].message, /orient/)
+  assert.match(byCode[ROOM_SHEET_WARNING_CODES.wallOrientationInferred].evidence, /F=116 m²/)
+
+  // needsReview 只由 warnings 派生；返回的警告是拷贝。
+  const info = reviewInfoFromWarnings(warnings)
+  assert.equal(info.needsReview, true)
+  assert.deepEqual(info.warnings, warnings)
+  assert.notEqual(info.warnings[0], warnings[0])
+  assert.deepEqual(reviewInfoFromWarnings([]), { warnings: [], needsReview: false })
+
+  // 冬季 t_w 口径：输入 -7.6（供暖温度）≠ 技能要求的空调温度 -9.9 → 只警告。
+  const withCity = precheckRoomInput(raw, { cityTemps: BEIJING_TEMPS })
+  assert.deepEqual(
+    withCity.map((w) => w.code),
+    [...warnings.map((w) => w.code), ROOM_SHEET_WARNING_CODES.winterTwnCaliber],
+  )
+  const twn = withCity.at(-1)
+  assert.equal(twn.source, 'input')
+  assert.match(twn.message, /-7\.6/)
+  assert.match(twn.message, /-9\.9/)
+  assert.match(twn.message, /偏低/)
+  assert.match(twn.message, /heating_temp_C/)
+  assert.match(twn.message, /不会自动改成 -9\.9/)
+  assert.match(twn.evidence, /room\.winter\.twn=-7\.6/)
+  assert.match(twn.evidence, /ac_temp_C=-9\.9/)
+  assert.equal(JSON.stringify(raw), snapshot, '城市口径检查也不得修改输入')
+  // twn 已是空调温度口径 → 无该条告警；城市温度未知（null）→ 跳过该检查。
+  assert.equal(
+    precheckRoomInput(raw, { cityTemps: { acTempC: -7.6, heatingTempC: -7.6 } }).some(
+      (w) => w.code === ROOM_SHEET_WARNING_CODES.winterTwnCaliber,
+    ),
+    false,
+  )
+  assert.equal(
+    precheckRoomInput(raw, { cityTemps: null }).some((w) => w.code === ROOM_SHEET_WARNING_CODES.winterTwnCaliber),
+    false,
+  )
+
+  // 已补齐的正常房间：一条都不报（对无警告的正常输入不误报）。
+  const clean = makeCleanRoom(LOBBY)
+  assert.deepEqual(precheckRoomInput(clean, { cityTemps: BEIJING_TEMPS }), [])
+  assert.equal(reviewInfoFromWarnings(precheckRoomInput(clean)).needsReview, false)
+  // 有 use_hours 时旧字段仍被忽略，但提示的口径改为 use_hours；仅 scheme=3 才检查 n0。
+  const withHours = JSON.parse(JSON.stringify(LOBBY))
+  withHours.use_hours = '8:00-18:00'
+  const withHoursCodes = precheckRoomInput(withHours).map((w) => w.code)
+  assert.equal(withHoursCodes.includes(ROOM_SHEET_WARNING_CODES.useHoursMissing), false)
+  assert.equal(withHoursCodes.includes(ROOM_SHEET_WARNING_CODES.legacyHourlyFieldsIgnored), true)
+  const scheme2 = JSON.parse(JSON.stringify(LOBBY))
+  scheme2.light.scheme = 2
+  assert.equal(
+    precheckRoomInput(scheme2).some((w) => w.code === ROOM_SHEET_WARNING_CODES.lightingN0Mismatch),
+    false,
+  )
+})
+
+test('生成器 stdout 告警：解析 ! 行、归类、同码合并进证据、未知提示保留但不计公式失败', () => {
+  const raw = JSON.parse(JSON.stringify(LOBBY))
+  const lines = [
+    '开始生成 1F-01',
+    '  ! 1F-01 未给净高（room.height / winter.height）：冬季房高附加按 0 计、换气体积按 面积×3.3 估算，请在侧车补净高',
+    '! 外墙没有写朝向，已按「窗在哪面墙、墙就是那个朝向」分配外墙面积：东 18.0 m²、南 80.0 m²、西 18.0 m²（要精确请给 wall 每项加 orient）',
+    '! h_w 用 JSON 给的 89.0 kJ/kg 与按「33.5℃、含湿量 18.91 g/kg」重算的 82.2 差 6.8，已按温度+湿度重算（湿度变了它会跟着变）',
+    '! 1F-01 冷风渗透 1 项合计 5633 W → 参数表 D52(Q) 与 C59；l1/a1/b/ΔCf 等逐项参数留空（多窗合并时无法对应单组参数）',
+    '! 一条尚未见过的新提示',
+    '普通日志行不收集',
+  ]
+  const stdout = `\uFEFF${lines.join('\r\n')}`
+  const parsed = parseGeneratorWarningLines(stdout)
+  assert.equal(parsed.length, 5)
+  assert.equal(parsed[0].startsWith('1F-01 未给净高'), true)
+  assert.equal(parsed[4], '一条尚未见过的新提示')
+
+  assert.equal(classifyGeneratorWarning(parsed[0]).code, ROOM_SHEET_WARNING_CODES.roomHeightMissing)
+  assert.equal(classifyGeneratorWarning(parsed[1]).code, ROOM_SHEET_WARNING_CODES.wallOrientationInferred)
+  assert.equal(classifyGeneratorWarning(parsed[2]).code, ROOM_SHEET_WARNING_CODES.freshEnthalpyRecomputed)
+  assert.equal(classifyGeneratorWarning(parsed[3]).code, ROOM_SHEET_WARNING_CODES.infiltrationParamsMerged)
+  assert.deepEqual(classifyGeneratorWarning(parsed[4]), {
+    code: ROOM_SHEET_WARNING_CODES.generatorUnclassified,
+    shared: false,
+  })
+
+  const warnings = collectRoomSheetWarnings({ raw, stdout })
+  const byCode = new Map(warnings.map((w) => [w.code, w]))
+  assert.equal(warnings.length, 8, '5 条前置检查 + 3 条前端未覆盖的生成器提示（净高/朝向已合并，不重复计条）')
+  for (const code of Object.values(ROOM_SHEET_WARNING_CODES)) {
+    assert.equal(
+      warnings.some((w) => w.code === code) || ![ROOM_SHEET_WARNING_CODES.roomHeightMissing, ROOM_SHEET_WARNING_CODES.wallOrientationInferred].includes(code),
+      true,
+      `${code} 应为稳定告警码`,
+    )
+  }
+  // 与前置检查同码：保留 input 来源的说明，生成器原文追加进 evidence。
+  const height = byCode.get(ROOM_SHEET_WARNING_CODES.roomHeightMissing)
+  assert.equal(height.source, 'input')
+  assert.match(height.evidence, /未给净高/)
+  assert.match(height.evidence, /生成器原文：1F-01 未给净高/)
+  const orientation = byCode.get(ROOM_SHEET_WARNING_CODES.wallOrientationInferred)
+  assert.equal(orientation.source, 'input')
+  assert.match(orientation.evidence, /生成器原文：外墙没有写朝向/)
+  // 新风焓被忽略：原文保留，说明写清实际按重算值、输入被忽略。
+  const enthalpy = byCode.get(ROOM_SHEET_WARNING_CODES.freshEnthalpyRecomputed)
+  assert.equal(enthalpy.source, 'generator')
+  assert.equal(enthalpy.evidence, parsed[2])
+  assert.match(enthalpy.message, /重算/)
+  assert.match(enthalpy.message, /被忽略/)
+  assert.match(enthalpy.message, /89\.0/)
+  // 渗透参数合并写入：属于呈现口径提示，不是公式失败。
+  const infiltration = byCode.get(ROOM_SHEET_WARNING_CODES.infiltrationParamsMerged)
+  assert.equal(infiltration.source, 'generator')
+  assert.equal(infiltration.evidence, parsed[3])
+  assert.match(infiltration.message, /D52\(Q\)/)
+  assert.match(infiltration.message, /通过 verify/)
+  // 未归类提示：不吞掉原文。
+  const unclassified = byCode.get(ROOM_SHEET_WARNING_CODES.generatorUnclassified)
+  assert.equal(unclassified.source, 'generator')
+  assert.equal(unclassified.evidence, '一条尚未见过的新提示')
+  assert.match(unclassified.message, /尚未被 05 归类/)
+  assert.match(unclassified.message, /不计入 verify 的公式失败/)
+  assert.equal(reviewInfoFromWarnings(warnings).needsReview, true)
+
+  // 重复 stdout：非合并类告警只收一次；合并类不会把同一原文重复追加进 evidence。
+  const twice = collectRoomSheetWarnings({ raw, stdout: `${stdout}\r\n${stdout}` })
+  assert.equal(twice.filter((w) => w.code === ROOM_SHEET_WARNING_CODES.freshEnthalpyRecomputed).length, 1)
+  assert.equal(twice.filter((w) => w.code === ROOM_SHEET_WARNING_CODES.generatorUnclassified).length, 1)
+  const heightTwice = twice.find((w) => w.code === ROOM_SHEET_WARNING_CODES.roomHeightMissing)
+  assert.equal(heightTwice.evidence.split('生成器原文：1F-01 未给净高').length - 1, 1)
+
+  // 防御性：生成器单独报了前置检查没覆盖到的「净高」，也要收下而不是丢掉。
+  const onlyGenerator = mergeGeneratorWarnings([], `  ! ${parsed[0]}`)
+  assert.equal(onlyGenerator.length, 1)
+  assert.equal(onlyGenerator[0].code, ROOM_SHEET_WARNING_CODES.roomHeightMissing)
+  assert.equal(onlyGenerator[0].source, 'generator')
+})
+
+test('城市气象库冬季温度查找：只读容错，坏文件/缺城市一律返回 null', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ntfhjs-05-city-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const db = path.join(root, '城市气象库.json')
+  await writeFile(
+    db,
+    JSON.stringify({
+      cities: {
+        bj: { name: '北京市', winter: { ac_temp_C: -9.9, heating_temp_C: -7.6 } },
+        gz: { name: '广州', winter: { ac_temp_C: 6.3 } },
+        none: { name: '无温度', winter: {} },
+      },
+    }),
+    'utf8',
+  )
+  assert.deepEqual(await lookupCityWinterTemps(db, '北京'), BEIJING_TEMPS)
+  assert.deepEqual(await lookupCityWinterTemps(db, '北京市'), BEIJING_TEMPS, '城市名末尾的「市」应兼容')
+  assert.deepEqual(await lookupCityWinterTemps(db, '广州市'), { acTempC: 6.3, heatingTempC: null })
+  assert.equal(await lookupCityWinterTemps(db, '不存在'), null)
+  assert.equal(await lookupCityWinterTemps(db, '无温度'), null)
+  assert.equal(await lookupCityWinterTemps(path.join(root, 'missing.json'), '北京'), null)
+  const bad = path.join(root, 'bad.json')
+  await writeFile(bad, '{ 这不是 JSON', 'utf8')
+  assert.equal(await lookupCityWinterTemps(bad, '北京'), null)
+  assert.equal(await lookupCityWinterTemps(db, '   '), null)
+  assert.equal(await lookupCityWinterTemps(undefined, '北京'), null)
+})
+
+test('口径警告经 job/状态/读取/导出全通道可见；verify 仍 passed；05 不改写发给生成器的原始输入', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY, OFFICE] })
+  const job = await world.runJob([LOBBY.code, OFFICE.code])
+  assert.equal(job.status, 'completed')
+  const expected = {
+    [LOBBY.code]: precheckRoomInput(LOBBY),
+    [OFFICE.code]: precheckRoomInput(OFFICE),
+  }
+  for (const item of job.items) {
+    assert.equal(item.status, 'succeeded')
+    // 公式复核通过 与 业务口径已确认 是两件事：两者同时成立也不矛盾。
+    const record = (await readRecord(world.projectDir, item.roomId)).record
+    assert.equal(record.verification.passed, true)
+    assert.equal(record.verification.exitCode, 0)
+    assert.equal(record.verification.totalFails, 0)
+    assert.equal(record.verification.checks, 43)
+    assert.equal(record.needsReview, true)
+    assert.deepEqual(record.warnings, expected[item.roomId])
+    assert.ok(record.warnings.length >= 5)
+    assert.ok(record.warnings.every((w) => w.source === 'input' && typeof w.message === 'string' && w.message.length > 0))
+    // job 通道
+    assert.equal(item.needsReview, true)
+    assert.deepEqual(item.warnings, record.warnings)
+    assert.ok(item.warnings.some((w) => w.code === ROOM_SHEET_WARNING_CODES.useHoursMissing))
+    assert.ok(item.warnings.some((w) => w.code === ROOM_SHEET_WARNING_CODES.lightingN0Mismatch))
+    assert.ok(item.warnings.some((w) => w.code === ROOM_SHEET_WARNING_CODES.winterTwnCaliber) === false, '测试替身没有真实城市库，twn 检查不可用时不误报')
+  }
+  // 发给生成器的是未经改动的原始房间 JSON：n0 仍是 0.8、没有 use_hours / height、twn 仍是 -7.6。
+  assert.deepEqual(world.fillInputs[0], [LOBBY])
+  assert.deepEqual(world.fillInputs[1], [OFFICE])
+  assert.equal(world.fillInputs[0][0].light.n0, 0.8)
+  assert.equal(world.fillInputs[0][0].winter.twn, -7.6)
+  assert.equal('use_hours' in world.fillInputs[0][0], false)
+  assert.equal('height' in world.fillInputs[0][0], false)
+
+  // 状态通道
+  const states = await world.states([LOBBY.code, OFFICE.code])
+  for (const state of states) {
+    assert.equal(state.state, 'current')
+    assert.equal(state.needsReview, true)
+    assert.deepEqual(state.warnings, expected[state.roomId])
+  }
+
+  // job DTO 是深拷贝：调用方改了拿到的数组/条目，不影响服务内存中的任务。
+  const got = await world.service.getRoomSheetJob(job.jobId)
+  const originalMessage = got.items[0].warnings[0].message
+  got.items[0].warnings[0].message = '被调用方改写'
+  got.items[0].warnings.push({ code: 'x', source: 'input', message: 'x' })
+  got.items[0].needsReview = false
+  const again = await world.service.getRoomSheetJob(job.jobId)
+  assert.equal(again.items[0].warnings[0].message, originalMessage)
+  assert.deepEqual(again.items[0].warnings, expected[LOBBY.code])
+  assert.equal(again.items[0].needsReview, true)
+
+  // 重启后复用 current：不重新生成，警告仍随记录恢复。
+  world.restart()
+  const callsBefore = world.calls.length
+  const reused = await world.runJob([LOBBY.code])
+  assert.equal(world.calls.length, callsBefore, '带警告的 current 结果仍可直接复用，不需要也无权自动重算')
+  assert.equal(reused.status, 'completed')
+  assert.equal(reused.items[0].filePath, job.items[0].filePath)
+  assert.equal(reused.items[0].needsReview, true)
+  assert.deepEqual(reused.items[0].warnings, expected[LOBBY.code])
+
+  // 导出通道
+  const dest = path.join(world.root, '导出-带警告')
+  const exported = await world.service.exportRoomSheets({ jobId: reused.jobId, destinationDirectory: dest })
+  assert.equal(exported.files.length, 1)
+  assert.equal(exported.files[0].roomId, LOBBY.code)
+  assert.equal(exported.files[0].needsReview, true)
+  assert.deepEqual(exported.files[0].warnings, expected[LOBBY.code])
+  assert.deepEqual(await readdir(dest), ['房间负荷计算明细_1F-01.xlsx'], '导出目录仍只放计算书 xlsx')
+})
+
+test('旧记录兼容：无 warnings/needsReview 的历史记录仍判 current，但读出标 record.legacy_unassessed，不误报为无保留通过', async (t) => {
+  const world = await makeWorld(t, { rooms: [LOBBY] })
+  const job = await world.runJob([LOBBY.code])
+  assert.equal(job.items[0].needsReview, true)
+  const recordPath = recordFile(world.projectDir, LOBBY.code)
+  const stored = JSON.parse(await readFile(recordPath, 'utf8'))
+  delete stored.warnings
+  delete stored.needsReview
+  await writeFile(recordPath, JSON.stringify(stored, null, 2), 'utf8')
+
+  // 旧字段缺失：形状校验通过、readRecord 仍 ok。
+  const legacyRead = await readRecord(world.projectDir, LOBBY.code)
+  assert.equal(legacyRead.status, 'ok')
+  assert.equal('warnings' in legacyRead.record, false)
+  assert.equal('needsReview' in legacyRead.record, false)
+  assert.equal(recordShapeProblem(legacyRead.record), null)
+
+  // 状态通道：仍是 current（兼容），但必须标出无法确认口径。
+  world.restart()
+  const callsBefore = world.calls.length
+  const states = await world.states([LOBBY.code])
+  assert.equal(states.length, 1)
+  assert.equal(states[0].state, 'current')
+  assert.equal(states[0].filePath, job.items[0].filePath)
+  assert.equal(states[0].needsReview, true)
+  assert.equal(states[0].warnings.length, 1)
+  assert.equal(states[0].warnings[0].code, ROOM_SHEET_WARNING_CODES.legacyRecordUnassessed)
+  assert.equal(states[0].warnings[0].source, 'record')
+  assert.match(states[0].warnings[0].message, /旧版 05/)
+  assert.match(states[0].warnings[0].message, /不等于业务口径已确认/)
+
+  // 任务通道：旧 current 记录直接复用（不悄悄重生成），但结果标 needsReview。
+  const reused = await world.runJob([LOBBY.code])
+  assert.equal(reused.status, 'completed')
+  assert.equal(reused.items[0].status, 'succeeded')
+  assert.equal(world.calls.length, callsBefore, '兼容旧记录：可直接复用，不重新调用生成器')
+  assert.equal(reused.items[0].filePath, job.items[0].filePath)
+  assert.equal(reused.items[0].needsReview, true)
+  assert.deepEqual(reused.items[0].warnings.map((w) => w.code), [ROOM_SHEET_WARNING_CODES.legacyRecordUnassessed])
+
+  // 导出通道同样带 needsReview，不谎称无保留通过。
+  const exported = await world.service.exportRoomSheets({
+    jobId: reused.jobId,
+    destinationDirectory: path.join(world.root, '旧记录导出'),
+  })
+  assert.equal(exported.files.length, 1)
+  assert.equal(exported.files[0].needsReview, true)
+  assert.deepEqual(exported.files[0].warnings.map((w) => w.code), [ROOM_SHEET_WARNING_CODES.legacyRecordUnassessed])
+
+  // 读/状态/复用不会偷偷回写记录；只有真正重新生成才写入新格式。
+  const stillOld = JSON.parse(await readFile(recordPath, 'utf8'))
+  assert.equal('warnings' in stillOld, false)
+  assert.equal('needsReview' in stillOld, false)
+  const changedRoom = { ...LOBBY, area: 361 }
+  await writeFile(world.roomsFile, JSON.stringify([changedRoom], null, 2), 'utf8')
+  const regenerated = await world.service.startRoomSheets({
+    projectId: world.project.id,
+    roomIds: [LOBBY.code],
+    summaryFingerprint: world.fingerprint,
+  })
+  await world.service.waitForIdle()
+  const regeneratedJob = await world.service.getRoomSheetJob(regenerated.jobId)
+  assert.equal(regeneratedJob.status, 'completed')
+  assert.equal(regeneratedJob.items[0].status, 'succeeded')
+  assert.equal(regeneratedJob.items[0].needsReview, true)
+  assert.equal(
+    regeneratedJob.items[0].warnings.some((w) => w.code === ROOM_SHEET_WARNING_CODES.legacyRecordUnassessed),
+    false,
+    '重新生成后应写入真实的输入口径评估，而非 legacy 占位告警',
+  )
+  assert.ok(regeneratedJob.items[0].warnings.some((w) => w.code === ROOM_SHEET_WARNING_CODES.useHoursMissing))
+  const fresh = JSON.parse(await readFile(recordPath, 'utf8'))
+  assert.equal(fresh.needsReview, true)
+  assert.deepEqual(fresh.warnings, regeneratedJob.items[0].warnings)
+})
+
+test('记录口径字段形状校验：新记录可带 warnings/needsReview，字段非法判记录无效；缺失仍兼容', async (t) => {
+  const world = await makeWorld(t, { rooms: [OFFICE] })
+  const job = await world.runJob([OFFICE.code])
+  assert.equal(job.items[0].status, 'succeeded')
+  const record = (await readRecord(world.projectDir, OFFICE.code)).record
+  assert.equal(recordShapeProblem(record), null)
+  const { warnings: _warnings, needsReview: _needsReview, ...legacy } = record
+  assert.equal(recordShapeProblem(legacy), null)
+  assert.equal(recordShapeProblem({ ...record, warnings: [] }), null)
+  assert.equal(recordShapeProblem({ ...record, warnings: 'not-an-array' }), '记录字段 warnings 无效')
+  assert.equal(recordShapeProblem({ ...record, warnings: [null] }), '记录字段 warnings 无效')
+  assert.equal(
+    recordShapeProblem({ ...record, warnings: [{ code: 'x', source: '别的来源', message: 'm' }] }),
+    '记录字段 warnings 无效',
+  )
+  assert.equal(recordShapeProblem({ ...record, warnings: [{ code: 'x', source: 'input' }] }), '记录字段 warnings 无效')
+  assert.equal(recordShapeProblem({ ...record, warnings: [{ code: '', source: 'input', message: 'm' }] }), '记录字段 warnings 无效')
+  assert.equal(
+    recordShapeProblem({ ...record, warnings: [{ code: 'x', source: 'input', message: 'm', evidence: 5 }] }),
+    '记录字段 warnings 无效',
+  )
+  assert.equal(recordShapeProblem({ ...record, needsReview: 'yes' }), '记录字段 needsReview 无效')
+
+  // reviewInfoFromRecord：新记录原样恢复；空告警且未标复核 → 无保留；空告警但标了 needsReview → 保守保留。
+  const recovered = reviewInfoFromRecord(record)
+  assert.equal(recovered.needsReview, true)
+  assert.deepEqual(recovered.warnings, record.warnings)
+  assert.notEqual(recovered.warnings[0], record.warnings[0], '应为拷贝')
+  assert.equal(reviewInfoFromRecord({ ...record, warnings: [], needsReview: false }).needsReview, false)
+  assert.deepEqual(reviewInfoFromRecord({ ...record, warnings: [], needsReview: false }).warnings, [])
+  assert.equal(reviewInfoFromRecord({ ...record, warnings: [], needsReview: true }).needsReview, true)
+  const legacyInfo = reviewInfoFromRecord(legacy)
+  assert.equal(legacyInfo.needsReview, true)
+  assert.equal(legacyInfo.warnings.length, 1)
+  assert.equal(legacyInfo.warnings[0].code, ROOM_SHEET_WARNING_CODES.legacyRecordUnassessed)
+  assert.equal(legacyInfo.warnings[0].source, 'record')
+
+  // 篡改落盘记录里的口径字段 → readRecord 判 invalid（不把畸形告警当成正常记录展示）。
+  const recordPath = recordFile(world.projectDir, OFFICE.code)
+  const tampered = JSON.parse(await readFile(recordPath, 'utf8'))
+  tampered.warnings = [{ code: 'x', source: 'input', message: 'm' }]
+  tampered.warnings[0].source = '伪造来源'
+  await writeFile(recordPath, JSON.stringify(tampered), 'utf8')
+  assert.equal((await readRecord(world.projectDir, OFFICE.code)).status, 'invalid')
+})
+
+test('无口径风险的正常房间不退化：warnings=[]、needsReview=false，各通道字段存在且为空', async (t) => {
+  const clean = makeCleanRoom(LOBBY)
+  const world = await makeWorld(t, { rooms: [clean] })
+  const job = await world.runJob([clean.code])
+  assert.equal(job.status, 'completed')
+  assert.equal(job.items[0].status, 'succeeded')
+  assert.equal(job.items[0].needsReview, false)
+  assert.deepEqual(job.items[0].warnings, [])
+  const record = (await readRecord(world.projectDir, clean.code)).record
+  assert.equal(record.verification.passed, true)
+  assert.equal(record.verification.totalFails, 0)
+  assert.equal(record.needsReview, false)
+  assert.deepEqual(record.warnings, [])
+
+  const states = await world.states([clean.code])
+  assert.equal(states[0].state, 'current')
+  assert.equal(states[0].needsReview, false)
+  assert.deepEqual(states[0].warnings, [])
+
+  world.restart()
+  const reused = await world.runJob([clean.code])
+  assert.equal(reused.items[0].needsReview, false)
+  assert.deepEqual(reused.items[0].warnings, [])
+  const exported = await world.service.exportRoomSheets({
+    jobId: reused.jobId,
+    destinationDirectory: path.join(world.root, '干净导出'),
+  })
+  assert.equal(exported.files[0].needsReview, false)
+  assert.deepEqual(exported.files[0].warnings, [])
 })
