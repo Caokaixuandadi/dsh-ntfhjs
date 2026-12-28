@@ -45,4 +45,5 @@
 ## 版本与许可
 
 - 当前版本：**2.0.0**。
+- GitHub 已发布 [`v2.0.0-workbench` Release](https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/tag/v2.0.0-workbench)，提供 `dsh-ntfhjs-2.0.0.tgz` 与 `SHA256SUMS.txt` 供离线安装；npm registry 的 `latest` 仍为 `1.7.0`，本版尚未发布到 npm。
 - 本插件是专有软件，允许安装和按许可使用；完整条款见仓库根目录 `LICENSE`。

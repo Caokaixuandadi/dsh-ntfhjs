@@ -1,6 +1,6 @@
 # 暖通空调负荷计算工作台 · 09 集成验收与发布记录
 
-> 当前版本：`dsh-ntfhjs@2.0.0`（对外版本号，改号自内部验收候选 2.2.0；本地包已校验，npm 发布未完成）
+> 当前版本：`dsh-ntfhjs@2.0.0`（对外版本号，改号自内部验收候选 2.2.0；GitHub Release 与离线安装包已发布，npm 发布未完成）
 >
 > 验收日期：2026-12-28（v2.0.0、v2.1.2）、2026-12-27（v2.1.1）　环境：Windows、DeepSeek Harness 桌面端 Web GUI、随 DSH 的 Node.js 24
 > 范围：在既有项目库、阶段指引、简略表、房间计算书与结果组件上，接入真实围护 v7 / 热源 v18 的参数录入工作台；不修改技能的计算公式、05 的 `warnings` / `needsReview` 口径判断、模板源文件或简略表源文件。
@@ -40,11 +40,11 @@
 
 - **未做真实 Excel/WPS 打开重算与下游计算**：发布后的缓存为空且设置重算标志；实际重算结果、依赖公式的警告转绿与后续负荷计算未在本轮实测，不把“保留公式 + 清缓存”表述为“已经重算通过”。草稿/发布也不会自动推进项目阶段或确认全部工程假设。
 - 本轮真实 GUI 覆盖同一台 Windows 上隔离安装的桌面 DSH；未做另一台干净机器、macOS/Linux 实机。既有 v2.1.x 的未验证项（真实模型会话触发阶段工具、Windows 文件关联程序实开计算书等）不由本轮参数功能实测替代，仍按下方历史证据的边界保留。
-- **npm 发布未完成。** 本轮生成本地包 `dsh-ntfhjs@2.0.0`；复用本机 npm 配置时 `pnpm whoami` 返回 HTTP 401，实际 `pnpm publish` 对 `https://registry.npmjs.org/dsh-ntfhjs` 的 PUT 返回 HTTP 404；发布尝试后查询 registry 的 latest 仍为 1.7.0，versions 中没有 2.0.0。需先更新 npm 认证（该账号写发布还需要可交互的 2FA 授权）再重新发布。未推送 GitHub 或插件商店；未覆盖旧标签/旧候选包，未改用户真实工程或模板源。
+- **GitHub 已发布，npm 尚未发布。** 分支 `feat/workbench-parameter-forms` 的发布提交 `258a30a00088a3a3a11d133666577a284ec24644` 与附注标签 `v2.0.0-workbench` 已推送并核对远端。公开 Release：`https://github.com/Caokaixuandadi/dsh-ntfhjs/releases/tag/v2.0.0-workbench`，附 `dsh-ntfhjs-2.0.0.tgz` 与 `SHA256SUMS.txt`；资产 digest 与交付校验文件一致（具体值以 Release 附件、`release\12-ntfhjs-2.0.0\SHA256SUMS.txt` 为准）。npm registry 仍为本轮所见的 `latest=1.7.0`、无 `2.0.0`；本机 `pnpm whoami` 仍返回 HTTP 401，历史 publish PUT 返回 HTTP 404，需更新凭据并在可交互终端完成 2FA 后另行发布。未发布到插件商店；未覆盖旧标签/旧候选包，未改用户真实工程或模板源。
 
 ### 打包与发布状态
 
-- 本地待发布的打包目录 `E:\dshgongzuo\creativework\release\12-ntfhjs-2.0.0\`：`dsh-ntfhjs-2.0.0.tgz` + `SHA256SUMS.txt` + `交接说明.md`。包版本 2.0.0，已核验包内版本、入口/客户端构建产物及必需文件；校验值以该目录 `SHA256SUMS.txt` 为准。npm registry 尚未上线该版本。
+- 交付的打包目录 `E:\dshgongzuo\creativework\release\12-ntfhjs-2.0.0\`：`dsh-ntfhjs-2.0.0.tgz` + `SHA256SUMS.txt` + `交接说明.md`。包版本 2.0.0，已核验包内版本、入口/客户端构建产物及必需文件；校验值以该目录 `SHA256SUMS.txt` 及 GitHub Release 资产为准。GitHub Release 已上线该离线包；npm registry 尚未上线该版本。
 - 回滚：npm registry 的上一公开版本为 `1.7.0`；此前内部验收候选 tgz 与旧标签原样保留，便于本机受控回退。旧本地标签 `v2.0.0`（历史 .ldb 直写）不动，本次新发布提交另用不冲突的发布标记。
 
 ## v2.1.2（历史）：原生文件夹选择器
