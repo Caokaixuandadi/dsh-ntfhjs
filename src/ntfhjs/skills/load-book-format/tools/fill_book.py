@@ -21,11 +21,11 @@ fill_book.py —— 把《房间负荷计算明细》的侧车 JSON 灌进《工
     围护结构 = wall + roof + curtain + solar + inner + slab + ground
     照明     = light
     人体     = 显热 + 潜热（两边都写，合计行 = 两者之和）
-    食物     = 显热（n·q·X）+ 潜热（n·q_fl，q_fl = 散湿量·2500/3.6）
-    设备     = 电热 / 电动 / 单位面积 三种做法，选中的那行写负荷，其余两行写 0
+    食物     = 显热（n·q·X）+ 潜热（n·q_fl，q_fl = 散湿量g/h × 700 W/(kg/h) / 1000）
+    设备     = 电热 / 电动 / 单位面积 三种做法可同时存在，三类逐时都写并相加
     新风     = fresh
     最大冷负荷 = max(围护+照明+人体+食物+设备)       ← 不含新风
-    总冷负荷   = max(上述 + 新风) = results.peak     ← 含新风
+    总冷负荷   = max(上述 + 新风 + 渗透)             ← 含新风
     总湿负荷   = 人体散湿 + 食物散湿 + 新风湿负荷   (kg/h)
     总热负荷   = winter.total          (W → kW)
 
@@ -180,6 +180,7 @@ LABEL_KEYS = {
     '外墙K': 'K_wall', '外窗K': 'K_win', '屋面K': 'K_roof', '天窗K': 'K_sky',
     '内墙K': 'K_inner_wall', '楼板K': 'K_slab',
     '窗墙比东': 'wwr_E', '窗墙比南': 'wwr_S', '窗墙比西': 'wwr_W', '窗墙比北': 'wwr_N',
+    '玻璃太阳得热系数SHGC': 'SHGC',
     '玻璃遮阳系数SC': 'SC', '玻璃修正系数Cs': 'C_s',
     '外遮阳修正Cw': 'C_w', '内遮阳修正Cn': 'C_n', '综合修正系数Cz': 'C_z',
     '外表面放热系数αw': 'alpha_w',
@@ -495,6 +496,9 @@ def load_details(rooms_path: str, details_dir: Optional[str]) -> Dict[str, dict]
             d = json.load(open(f, encoding='utf-8'))
         except Exception:
             continue
+        if not isinstance(d, dict):
+            # 目录里混进 rooms.json（数组）等无关 JSON 时跳过，不要整本崩掉
+            continue
         code = pick(d.get('room') or {}, 'code') or ''
         if not code:
             m = re.search(r'(?:明细_)?([A-Za-z0-9]+-\d+)', os.path.basename(f))
@@ -561,7 +565,15 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 
     sc = 0.0
     for it in as_list(env.get('curtain')):
-        if isinstance(it, dict) and pick(it, 'SC') is not None:
+        if not isinstance(it, dict):
+            continue
+        # 新模板（围护 v7）给 SHGC；GB50736 的 C_s 公式仍用 SC，
+        # 按 GB55015 的约定换算 SC = SHGC / 0.87。
+        shgc = pick(it, 'SHGC')
+        if shgc is not None:
+            sc = float(shgc) / 0.87
+            break
+        if pick(it, 'SC') is not None:
             sc = float(pick(it, 'SC'))
             break
     c_s = sc / 0.99 if sc else 0.0
@@ -570,6 +582,11 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 
     scheme = int(pick(light, 'scheme', default=1) or 1)
     light_n = float(pick(light, 'N', default=0) or 0)
+    if not light_n:
+        # v18 热源表按功率密度（W/m²）填：N(W) = 密度 × 面积
+        dens = pick(light, 'power_density', 'density', 'LPD', 'lpd', 'q_f')
+        if dens not in (None, '') and area:
+            light_n = float(dens) * area
     lpd = light_n / area if area else 0.0
 
     use_hours = parse_hours(pick(room, 'use_hours', 'hours')) or parse_hours(meta.get('use_hours'))
@@ -591,22 +608,27 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
 
     w_total = float(pick(winter, 'total', default=0) or 0)
 
-    # 设备三种做法（《手册》20.9）：单位面积功率 q_f·F / 电动 N/η / 电热 N·n4。
-    # 计算书 body 里三行都留着，采用的那行写负荷，其余两行写 0。
-    q_f_e = float(pick(equip, 'q_f', default=0) or 0)
+    # 设备三种做法（《手册》20.9）可以同时存在：单位面积 q_f·F + 电动 N/η + 电热 N·n1·n2·n3·n4。
+    # 计算书 body 里三行都保留，三类都算；模板合计行自动相加，不能只取一种。
+    q_f_e = float(pick(equip, 'q_f', 'power_density', 'density', default=0) or 0)
     e_N = float(pick(equip, 'N', default=0) or 0)
     e_n1 = float(pick(equip, 'n1', default=1.0) or 1.0)
     e_n2 = float(pick(equip, 'n2', default=1.0) or 1.0)
     e_n3 = float(pick(equip, 'n3', default=1.0) or 1.0)
     e_n4 = float(pick(equip, 'n4', default=1.0) or 1.0)
-    e_eta = float(pick(equip, 'eta', default=0.9) or 0.9)
+    e_eta = max(float(pick(equip, 'eta', default=0.9) or 0.9), 1e-6)
+    e_is_motor = str(pick(equip, 'kind', default='')) == 'motor'
+    eq_electric_w = (e_n1 * e_n2 * e_n3 * e_n4 * e_N) if (e_N and not e_is_motor) else 0.0
+    eq_motor_w = (e_n1 * e_n2 * e_n3 * e_N / e_eta) if (e_N and e_is_motor) else 0.0
+    eq_area_w = q_f_e * area
+    _eq_parts = []
+    if eq_electric_w:
+        _eq_parts.append('电热设备')
+    if eq_motor_w:
+        _eq_parts.append('电动设备')
     if q_f_e:
-        equip_mode = 'area'
-    elif e_N and str(pick(equip, 'kind', default='')) == 'motor':
-        equip_mode = 'motor'
-    else:
-        equip_mode = 'electric'
-    equip_type_cn = {'area': '单位面积功率', 'motor': '电动设备', 'electric': '电热设备'}[equip_mode]
+        _eq_parts.append('单位面积功率')
+    equip_type_cn = '+'.join(_eq_parts) or '电热设备'
 
     # 没写使用时段时：若房间的冷负荷系数全是 24h（全天恒定），就注明「按 24 h 系数」
     _all24 = all(str(pick(d, k, default='24h')).strip() == '24h'
@@ -640,7 +662,7 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
         'light_N': light_n,
         'lpd': round(lpd, 2),
         'light_n1': float(pick(light, 'n1', default=1.0) or 1.0),
-        'light_n0': float(pick(light, 'n0', default=0.8) or 0.8),
+        'light_n0': float(pick(light, 'n0', default=0.35) or 0.35),
         'light_X': round(scalar24(pick(light, 'X', default=None), idx=0, default=1.0), 3),
         'equip_type': equip_type_cn,
         'equip_N': float(pick(equip, 'N', default=0) or 0),
@@ -668,6 +690,7 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
         'wwr_W': round(curtain['W'] / wall['W'], 3) if wall['W'] else 0.0,
         'wwr_N': round(curtain['N'] / wall['N'], 3) if wall['N'] else 0.0,
         'SC': sc,
+        'SHGC': round(sc * 0.87, 4),
         'C_s': round(c_s, 3),
         'C_w': c_w,
         'C_n': c_n,
@@ -699,21 +722,24 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
     series_out['人体·潜热'] = series_out['人体潜热']
 
     # 食物：显热 = n·q·X（q 缺省 17.4 W/人，手册 20.11），潜热 = n·q_fl（恒定），
-    # q_fl = 散湿量 g·2500/3.6（g 缺省 12 g/(h·人)，手册 20.12.3）
+    # 潜热 = 散湿量 × 700 W/(kg/h)（g 缺省 12 g/(h·人)，手册 20.12.3）
     fpp_ = float(pick(food, 'per_person', default=17.4) or 17.4)
     fpg_ = float(food_g if food_g not in (None, '') else 12.0)
-    lat_food = food_n * fpg_ * 2500.0 / 3600.0
-    sh_food = max(food_n * fpp_ - lat_food, 0.0)
+    fqq_ = pick(food, 'q_q', 'latent', 'qq_per_person')
+    fqq_ = float(fqq_) if fqq_ not in (None, '') else 8.4
+    fqs_ = pick(food, 'q_s', 'sensible', 'qs_per_person')
+    fqs_ = float(fqs_) if fqs_ not in (None, '') else max(fpp_ - fqq_, 0.0)
+    # 散湿量 g/(h·人) → 潜热 W/人：1 kg/h 潜热≈700 W（Δh≈2450 kJ/kg）
+    lat_food = food_n * (fpg_ * 700.0 / 1000.0)
+    sh_food = max(food_n * (fpp_ - lat_food / max(food_n, 1e-9)), 0.0) if food_n else 0.0
+    # 显热/潜热按配置比例拆侧车逐时值，保证两者之和与明细逐时一致
+    food_share_lat = (fqq_ / (fqs_ + fqq_)) if (fqs_ + fqq_) > 0 else 0.0
     fx = [scalar24(pick(food, 'X', default=None), idx=i, default=1.0) for i in range(HOURS)]
     if any(series_out['食物']):
-        # 侧车有逐时食物负荷：按「潜热 = min(n·g·2500/3600, 该时刻食物负荷)，
-        # 显热 = 余量」拆，保证 显热+潜热 与明细逐时一致（营业时段外两者都是 0）
-        series_out['食物·潜热'] = [min(lat_food, max(series_out['食物'][i], 0.0)) for i in range(HOURS)]
-        series_out['食物·显热'] = [max(series_out['食物'][i] - series_out['食物·潜热'][i], 0.0)
+        series_out['食物·潜热'] = [max(series_out['食物'][i], 0.0) * food_share_lat for i in range(HOURS)]
+        series_out['食物·显热'] = [max(series_out['食物'][i], 0.0) - series_out['食物·潜热'][i]
                                     for i in range(HOURS)]
     else:
-        lat_food = food_n * fpg_ * 2500.0 / 3600.0
-        sh_food = max(food_n * fpp_ - lat_food, 0.0)
         series_out['食物·潜热'] = [lat_food * fx[i] for i in range(HOURS)]
         series_out['食物·显热'] = [sh_food * fx[i] for i in range(HOURS)]
     series_out['食物显热'] = series_out['食物·显热']
@@ -721,27 +747,34 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
     if food_n and not any(series_out['食物']):
         series_out['食物'] = [series_out['食物显热'][i] + series_out['食物潜热'][i] for i in range(HOURS)]
 
-    # 设备三种做法：只给采用的那一种算负荷，另外两种写 0（计算书要求“不是该做法填 0”）
+    # 设备三种做法可同时存在：三类逐时都写，合计为三者之和
     ex = [scalar24(pick(equip, 'X', default=None), idx=i, default=1.0) for i in range(HOURS)]
-    if equip_mode == 'area':
-        qs_equip = q_f_e * area
-    elif equip_mode == 'motor':
-        qs_equip = e_n1 * e_n2 * e_n3 * e_N / max(e_eta, 1e-6)
-    else:
-        qs_equip = e_n1 * e_n2 * e_n3 * e_n4 * e_N
-    series_out['设备·电热'] = [0.0] * HOURS
-    series_out['设备·电动'] = [0.0] * HOURS
-    series_out['设备·单位面积'] = [0.0] * HOURS
-    key_eq = {'electric': '设备·电热', 'motor': '设备·电动', 'area': '设备·单位面积'}[equip_mode]
-    series_out[key_eq] = [qs_equip * ex[i] for i in range(HOURS)]
-    series_out['设备'] = list(series_out[key_eq])
+    series_out['设备·电热'] = [eq_electric_w * ex[i] for i in range(HOURS)]
+    series_out['设备·电动'] = [eq_motor_w * ex[i] for i in range(HOURS)]
+    series_out['设备·单位面积'] = [eq_area_w * ex[i] for i in range(HOURS)]
+    kind_eq_keys = ('设备·电热', '设备·电动', '设备·单位面积')
+    series_out['设备'] = [sum(series_out[k][i] for k in kind_eq_keys) for i in range(HOURS)]
+    if any(series_out['设备']) and any(series.get('equip') or []):
+        side = [float(x) for x in series['equip'][:HOURS]]
+        if any(abs(series_out['设备'][i] - side[i]) > 2.0 for i in range(HOURS)):
+            print(f"  ! {pick(room, 'code', default='')} 计算书设备逐时与明细侧车不一致，"
+                  "请用新版 fill_room_detail 重算明细（设备需按三类叠加）")
 
-    total = hourly_sum(series, ['wall', 'roof', 'curtain', 'solar', 'inner', 'slab', 'ground',
-                                'people', 'light', 'equip', 'food', 'fresh'])
+    infil = series.get('infil')
+    infil_arr = [float(infil[i]) if i < len(infil) else 0.0 for i in range(HOURS)] if infil else [0.0] * HOURS
+    # 用写入计算书的各分项重新合成，保证模板 10 行相加 = 总负荷（侧车只用于核对）
+    total = [series_out['围护结构'][i] + series_out['照明'][i] + series_out['人体'][i]
+             + series_out['食物'][i] + series_out['设备'][i] + series_out['新风'][i] + infil_arr[i]
+             for i in range(HOURS)]
     indoor = [series_out['围护结构'][i] + series_out['照明'][i] + series_out['人体'][i]
               + series_out['食物'][i] + series_out['设备'][i] for i in range(HOURS)]
 
     warns = []
+    if any(abs(v) > 0.5 for v in infil_arr):
+        warns.append('明细含夏季渗透（模板无独立行），已计入总负荷与新风湿之外的总冷负荷')
+    side_total = [float(x) for x in (results.get('series') or {}).get('total', [])[:HOURS]]
+    if len(side_total) == HOURS and any(abs(side_total[i] - total[i]) > 2.0 for i in range(HOURS)):
+        warns.append('按分项重算的总负荷与明细侧车 total 不一致，请用新版 fill_room_detail 重算明细')
     env_hourly = series_out['围护结构']
     if any(v < -1.0 for v in env_hourly):
         warns.append('围护结构逐时出现负值（地面/邻室温差口径），请用 v1.3 及以上 fill_room_detail 重算明细')
@@ -756,11 +789,11 @@ def build_values(room: dict, side: dict, floor_no: int) -> dict:
     if area <= 0:
         warns.append('房间面积是 0：冷指标、窗墙比、人员密度都会按 0 输出')
 
-    peak_total = float(pick(results, 'peak', default=max(total)) or max(total))
+    peak_total = max(total)
     peak_indoor = max(indoor) if any(indoor) else 0.0
     peak_fresh = max(series_out['新风']) if any(series_out['新风']) else 0.0
-    peak_idx = total.index(max(total))
-    peak_hour = str(meta.get('peak_hour') or ('%02d:00' % ((8 + peak_idx) % 24)))
+    peak_idx = total.index(peak_total)
+    peak_hour = '%02d:00' % ((8 + peak_idx) % 24)
 
     # 冷负荷系数口径：非使用时段照算（不置 0），但 X / C_LQ 必须按真实使用时段的
     # 起点与时长取行。这里把口径写进「使用时段备注」，并在与侧车不一致时告警。

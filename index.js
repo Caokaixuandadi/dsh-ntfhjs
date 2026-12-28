@@ -54,8 +54,8 @@ const DATA_ITEMS = [
   { kind: '国标', key: 'GB50736-2012 民用建筑供暖通风与空气调节设计规范（附条文说明）(1).pdf', label: 'GB50736' },
   { kind: '国标', key: '实用供热空调设计手册_第二版_陆耀庆.pdf', label: '陆耀庆手册' },
   { kind: '国标', key: 'GB50189-2015_公共建筑节能设计标准.pdf', label: 'GB50189' },
-  { kind: '模板', key: '围护结构参数录入表_v7.xlsx', label: '围护结构参数录入表（最新 v7，围护参数页）' },
-  { kind: '模板', key: '室内热源参数表_v18.xlsx', label: '室内热源参数表（最新 v18）' },
+  { kind: '模板', key: '围护结构参数录入表_v7.xlsx', label: '围护结构参数录入表（最新 v7，含幕墙 SHGC 与围护结构详细页）' },
+  { kind: '模板', key: '室内热源参数表_v18.xlsx', label: '室内热源参数表（最新 v18，功率密度 W/m²，含规范密度取值参考页）' },
   { kind: '模板', key: '工程计算书_模板_v3.xlsx', label: '工程计算书模板（最新 v3）' },
   { kind: '模板', key: '房间负荷计算明细_模板v7.xlsx', label: '房间负荷计算明细模板（最新 v7）' },
   { kind: '_data', key: '城市气象库.json', label: '城市气象库.json' },
@@ -73,8 +73,9 @@ const STALE_TEMPLATES = [
   { key: '房间负荷计算明细_模板v6.xlsx', why: '旧版式，食物未拆显热/潜热、湿负荷未独立成表；改用随技能走的 v7' },
   { key: '室内热源参数表_v15.xlsx', why: '旧版式，最左边没有 A/B 房间名称与备注列' },
   { key: '室内热源参数表_v16.xlsx', why: '旧版式，缺少 F 列「使用时段备注」（使用时段不是 5–8 小时默认窗口时算不准）' },
-  { key: '围护结构参数录入表_v6.xlsx', why: '旧版式，列位与现行 v7 不一致；改用 v7 围护参数页，不要用旧脚本回填' },
-  { key: '室内热源参数表_v17.xlsx', why: '旧版式，沿用旧功能名/参数口径且没有 v18 的更新；改用现行 v18' },
+  { key: '围护结构参数录入表_v6.xlsx', why: '旧版式，幕墙列还是 SC 且没有「围护结构详细」页；改用围护结构参数录入表_v7.xlsx' },
+  { key: '室内热源参数表_v17.xlsx', why: '旧版式，照明/设备还是安装功率 N(W)；改用 v18 功率密度（W/m²）' },
+  { key: '室内热源参数表_v18_功率密度.xlsx', why: '文件名已统一为 室内热源参数表_v18.xlsx（内容相同），删掉旧名避免重复' },
   { key: '工程计算书模板.xlsx', why: '旧版式，没有简略表单位/房间参数表/汇总表；改用 工程计算书_模板_v3.xlsx' },
 ]
 
@@ -399,8 +400,10 @@ function dataReadmeText(root) {
     '',
     '模板\\   围护结构参数录入表_v7.xlsx、室内热源参数表_v18.xlsx、',
     '        工程计算书_模板_v3.xlsx、房间负荷计算明细_模板v7.xlsx（只放这四个最新版）',
+    '        围护表 v7：幕墙列改 SHGC（SHGC=0.87×SC），新增「围护结构详细」页；',
+    '        热源表 v18：照明/设备按功率密度（W/m²）填，N(W)=密度×面积；「规范密度取值」参考页为取值参考，不参与输入/公式；',
     '        明细模板 v7 与技能 assets 里那份是同一个文件，两处都留着方便你直接打开；',
-    '        旧版的 围护结构参数录入表_v6、热源表_v15/v16/v17、工程计算书模板.xlsx、明细模板 v4/v5/v6 可以直接删掉。',
+    '        旧版的 围护表_v6、热源表_v15/v16/v17、工程计算书模板.xlsx、明细模板 v4/v5/v6 可以直接删掉。',
     '        两张参数录入表由工作台接管：固定交接文件在工程内 工作台记录\\输入\\ 下，',
     '        用户在工作台填写、保存草稿并发布；Agent 读最新发布件，不覆盖、不要求用户导出 Excel。',
     '',
@@ -853,7 +856,7 @@ export function apply(ctx, config = {}) {
       )
     }
     if (status.data.found.length) logger.info('[ntfhjs] 依赖数据已就位：%s', status.data.found.join('、'))
-    if (status.data.stale.length) logger.info('[ntfhjs] 提示：%s 是旧版式，别拿它算（当前用 v3 计算书 / v7 围护参数 / v18 热源 / v7 明细）', status.data.stale.map((s) => s.key).join('、'))
+    if (status.data.stale.length) logger.info('[ntfhjs] 提示：%s 是旧版式，别拿它算（当前用 v7 围护 / v18 热源 / v3 计算书 / v7 明细）', status.data.stale.map((s) => s.key).join('、'))
     if (python?.ok && status.libs.missing.length) logger.info('[ntfhjs] 缺 Python 库：%s —— %s', status.libs.missing.map((l) => l.module).join('、'), status.libs.pip)
     if (file) logger.info('[ntfhjs] 自检结果 → %s', file)
     return report
