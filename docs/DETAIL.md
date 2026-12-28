@@ -2,11 +2,11 @@
 
 把「从建筑平面图到空调负荷计算书」这一整条链路装进 DSH：读图 → 框房间 → 染围护 → 算逐时 → 出明细 → 出计算书。
 
-## 当前口径（v2.2.0，全文档以此为准）
+## 当前口径（v2.0.0，全文档以此为准）
 
 下面的版本小节是各个版本当时的记录，凡是「依赖项数 / 技能数 / 模板版本 / 数据包名」跟这一节对不上的，**一律按这一节**：
 
-| 项 | v2.2.0 现状 |
+| 项 | v2.0.0 现状 |
 |---|---|
 | 技能 | **8 个**（含 `cad-batch-edit`，第 2 步框选之后横插改图） |
 | 依赖数据 | **10 项** = 国标 3 + 模板 4 + `_data` 3 |
@@ -590,9 +590,9 @@
 - 隔离真机（`DSH_HOME=_e2e09\dsh-home`，profile wb09，安装 2.1.2 tgz 后监听 50227）：新建项目对话框与导出表单都出现「选择文件夹…」；点击后页面显示「正在选择…」并锁定，只读进程查询看到 DeepSeek Harness 进程创建的原生窗口 `Select Workspace Directory`，随后重载页面关闭窗口。**未完成项（不冒充通过）**：CUA 对 DSH 桌面窗口的访问请求超时，未能在原生对话框中实际点选目录，因此「原生选择→回填→提交」真机链路未走完；该链路由 jsdom 中真实 React 事件 + 实际回调参数/API 参数测试覆盖。也没有跨平台实机验证。截图见 `docs/workbench/acceptance-09/09-25`～`09-28`。
 - 本地发布候选为 `release\10-ntfhjs-2.1.2\`（`dsh-ntfhjs-2.1.2.tgz` + 重算 `SHA256SUMS.txt` + 交接说明），tag `v2.1.2`；未移动 v2.1.0/v2.1.1 tag、未覆盖旧包、未发布 npm/远端、未改用户真实 `.dsh`。完整证据与限制见 `docs/workbench/ACCEPTANCE-09.md`。
 
-## v2.2.0：参数录入工作台（真实 v7 / v18 首表）
+## v2.0.0：负荷计算工作台与参数录入（真实 v7 / v18 首表）
 
 - 新增真实模板适配的“参数录入”页：围护 `围护参数!A5:AF44`、热源 `参数录入!A6:AH50` 可按真实字段/下拉/公式格编辑；硬错误阻止发布，提醒不阻止；保存草稿只写工程隔离工作副本，放弃回到上次发布/导入基线，切换工程不串数据。正式发布写入 `<工程>\工作台记录\输入\围护结构参数录入表_v7.xlsx` / `室内热源参数表_v18.xlsx`，以 OOXML/ZIP 定点补丁保留公式与其余工作表，处理外部修改/并发/写失败，清旧公式缓存并设置 Excel/WPS 打开时重算；发布≠确认全部假设、不自动完成阶段。
 - 核心 `src/workbench/core/parameters/`（schema/ooxml/zip/service）、UI `src/workbench/ui/parameters/`、公共契约/host/RPC/client/mock 接线、测试与构建产物同步；三个输入相关技能说明、`fill_enclosure.py` / `fill_heat.py` / `classify_rooms.py` 同步现行 v7/v18 预填与确认边界，计算公式不变。
 - 自动验证：build/tsc 通过，工作台 **206/206** 测试通过，Python 预填/保真 **9/9** 通过。隔离真实 DSH 中完成两表导入、逐字段修改草稿、自动保存、发布；独立 openpyxl 读回仅预期格变化、公式保留、缓存清空/打开重算标志为真。真实照片归档 `docs/workbench/acceptance-09/09-29`～`09-32`。**未验证**：真实 Excel/WPS 重算、重算后的下游计算及其他平台实机。
-- 本地候选 `release\11-ntfhjs-2.2.0\`（tgz + `SHA256SUMS.txt` + 交接说明），tag `v2.2.0` 只指向本轮交付提交；未发布 npm/远端、未改用户真实 `.dsh`。详见 `docs/workbench/PARAMETERS.md`、`docs/workbench/AGENT_CONTRACT.md` 第 11 节与 `docs/workbench/ACCEPTANCE-09.md` 顶部当前章。
+- 本版对外版本号为 `dsh-ntfhjs@2.0.0`（此前用内部候选号 2.2.0 完成验收；对外版号回归为 2.0 系）。本地发布包 `release\12-ntfhjs-2.0.0\`（tgz + `SHA256SUMS.txt` + 交接说明）已打包并校验；npm 发布未成功，不能视作已上线：复用本机 npm 凭据时 `whoami` 返回 HTTP 401，实际 `pnpm publish` 对 registry 的 PUT 返回 HTTP 404，发布后查询仍无 2.0.0。旧标签与旧候选包保留，不改用户真实 `.dsh`。详见 `docs/workbench/PARAMETERS.md`、`docs/workbench/AGENT_CONTRACT.md` 第 11 节与 `docs/workbench/ACCEPTANCE-09.md` 顶部当前章。

@@ -3,7 +3,7 @@
 > 面向 02–09。先读本文件，再读任务包里的 `00_共享接口约定.md`。
 > 逻辑语义以 00 为准；**可编译的类型、方法名、错误码、路由和装配入口以本文件及 `src/workbench/contracts/` 为准**。这里的路径都相对插件仓库根目录。
 >
-> **当前交付状态（v2.2.0）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录。`dsh-ntfhjs@2.1.0` 已由 09 接通真实后端；v2.1.0 因待核对警告未贯通与缺少真实重新生成入口被拒收，v2.1.1 已关闭两项阻断（旧标签与旧包都保留）；v2.1.2 新增原生文件夹选择器。当前候选 `dsh-ntfhjs@2.2.0` 在 2.1.2 上新增真实围护 v7 / 室内热源 v18 参数录入工作台（本文件第 11 节），完整验收、修复证据、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
+> **当前交付状态（v2.0.0）**：本文第 1 节和末尾 01 验证记录保留为底座阶段的历史记录。内部验收候选 2.1.0–2.2.0 已接通真实后端、原生文件夹选择器并新增真实围护 v7 / 室内热源 v18 参数录入工作台（本文件第 11 节）；对外发布统一命名 `dsh-ntfhjs@2.0.0`，内容与 2.2.0 验收版一致。完整验收、修复证据、未验证项与发布边界见 [`ACCEPTANCE-09.md`](./ACCEPTANCE-09.md)。
 
 ## 1. 这座底座现在是什么
 
@@ -222,7 +222,7 @@ node --test tests/workbench/contracts.test.mjs tests/workbench/mock.test.mjs tes
 - **真机与未验证边界**：DSH_HOME `_e2e09\dsh-home` / profile wb09 安装 `release\10-ntfhjs-2.1.2\dsh-ntfhjs-2.1.2.tgz`，监听 50227。新建项目对话框（09-25）与导出表单（09-26）都出现「选择文件夹…」，点击后（09-27/09-28）按钮变「正在选择…」、控件锁定；只读进程查询看到 DeepSeek Harness 进程的原生窗口 `Select Workspace Directory`，重载页面后关闭。CUA 访问 DSH 桌面窗口授权超时，未能在原生对话框内实际点选，因此回填/提交真机链路未走完，不冒充通过；由真实 React 事件+实际 API 参数自动测试覆盖。另：同次真机点单间「重新生成并复核」仍走真实 fill/verify，1F-01 新产物目录 `f26f1ec0-4ee6167955c5`，8 条 warnings/needsReview:true 保持不变，verify passed、0 失败。
 - **发布**：package.json 2.1.2；新候选 `release\10-ntfhjs-2.1.2\`，附注 tag `v2.1.2`；v2.1.0/v2.1.1 标签与旧包未动，未发布 npm/远端，未改用户真实 `.dsh`。
 
-## 11. v2.2.0 参数录入工作台契约
+## 11. v2.0.0 参数录入工作台契约
 
 ### 11.1 职责与唯一交接路径
 
@@ -260,9 +260,9 @@ publishParameterForm(projectId: string, kind: 'enclosure' | 'heat', input: { rev
 - `src/workbench/ui/parameters/` 与 `WorkbenchPage` 的“参数录入”页负责展示只读/可编辑字段、来源、警告、草稿与发布状态；`src/workbench/mock/parameters.ts` 仅提供明确标注的 mock 联调数据，生产主机不 import mock。
 - `tests/workbench/parameters.test.mjs` 用从依赖目录找到的真实 v7/v18 模板验证字段、草稿隔离/并发版本、外部修改/丢失、发布保真/缓存清理/失败不损旧版；`tests/workbench/parameters-ui.test.mjs` 用真实 React 事件验证警告/错误/发布交互。Python 预填工具按各自 `--help` 运行，并通过工作台读取其生成的交接副本做衔接验证；未在干净机器、真实 Excel/WPS 重算或原生多窗口界面中实跑的部分不冒充已验证。
 
-### 11.5 v2.2.0 验证与交付记录（2026-12-28）
+### 11.5 v2.0.0 验证与交付记录（2026-12-28）
 
 - **自动回归**：`pnpm run check:workbench` 的 build/typecheck 通过，`node --test tests/workbench/*.test.mjs` **206 / 206 通过**（0 失败、0 跳过、0 待办）；`tests/python/test_parameter_helpers.py` **9 / 9 通过**。
-- **真实隔离 GUI**：在只属于本次验收的 DSH_HOME、真实 Harness Web 客户端/桌面进程和隔离工程内，从实际安装的 2.2.0 包导入两表、编辑、自动保存草稿并“保存并发布”。围护实际改 `S5` 与 `AA5:AA7` 后发布；热源对三间房补齐必填并对客房 `G8` 填人数后发布。界面截图归档为 `docs/workbench/acceptance-09/09-29`～`09-32`，发布状态与重算提示可见。
-- **独立读回**：不使用 TypeScript OOXML 补丁代码，另用 openpyxl 读取固定交接文件并逐格比对：仅预期单元格变化、公式保留、非空公式缓存为 0、两文件 `calcPr` 含 `fullCalcOnLoad="1"`。交接文件 SHA-256 与修订号记录在 `ACCEPTANCE-09.md` 顶部 v2.2.0 章；**未执行真实 Excel/WPS 重算或下游负荷计算**，阶段也不会被自动推进。
-- **候选**：`release\11-ntfhjs-2.2.0\`（tgz、SHA256SUMS、交接说明）；未发布 npm/远端、未改用户真实 profile。命令与证据的完整说明见 `README.md`、`PARAMETERS.md` 与 `ACCEPTANCE-09.md`。
+- **真实隔离 GUI**：在只属于本次验收的 DSH_HOME、真实 Harness Web 客户端/桌面进程和隔离工程内，从实际安装的内部候选 2.2.0 包导入两表、编辑、自动保存草稿并“保存并发布”。围护实际改 `S5` 与 `AA5:AA7` 后发布；热源对三间房补齐必填并对客房 `G8` 填人数后发布。界面截图归档为 `docs/workbench/acceptance-09/09-29`～`09-32`，发布状态与重算提示可见。
+- **独立读回**：不使用 TypeScript OOXML 补丁代码，另用 openpyxl 读取固定交接文件并逐格比对：仅预期单元格变化、公式保留、非空公式缓存为 0、两文件 `calcPr` 含 `fullCalcOnLoad="1"`。交接文件 SHA-256 与修订号记录在 `ACCEPTANCE-09.md` 顶部 v2.0.0 章；**未执行真实 Excel/WPS 重算或下游负荷计算**，阶段也不会被自动推进。
+- **打包与发布状态**：本地包 `release\12-ntfhjs-2.0.0\`（tgz、SHA256SUMS、交接说明）已生成并校验，包版本 2.0.0；旧本地标签与原内部候选包保留。npm registry 发布未成功：`whoami` HTTP 401、实际 publish 的 PUT HTTP 404，registry 尚无 2.0.0；该包是待完成 registry 发布的本地构建，不表述为已上线。完整说明见 `README.md`、`PARAMETERS.md` 与 `ACCEPTANCE-09.md`。
